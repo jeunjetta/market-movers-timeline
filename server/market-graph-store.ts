@@ -1,0 +1,717 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as XLSX from 'xlsx';
+import type {
+  EntityKind,
+  EntityRelation,
+  MarketEventNode,
+  MarketGraphDataset,
+  MarketGraphEdge,
+  PricePoint,
+  RelationType,
+} from '../src/types/market-graph.js';
+import {
+  ATTACHED_SPREADSHEET_PATH,
+  buildSeedDataset,
+  normalizeCategory,
+  parseEventsSheetRows,
+  parseSpreadsheetDateTime,
+} from './seed-market-data.js';
+import {
+  fetchRealCoinbaseBtcHistory,
+  mergeRealCandlesWithSheetPrices,
+} from './btc-price-feed.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const APP_ROOT = path.resolve(__dirname, '..');
+const DATA_DIR = path.join(APP_ROOT, 'data');
+export const GRAPH_DATA_FILE = path.join(DATA_DIR, 'market_graph.json');
+
+const CURRENT_SCHEMA_VERSION = 3;
+
+type Listener = (dataset: MarketGraphDataset) => void;
+
+const VALID_RELATIONS = new Set<RelationType>([
+  'triggered',
+  'amplified',
+  'preceded',
+  'mitigated',
+  'occurred_on',
+  'involves',
+  'affiliated_with',
+  'acquaintance_of',
+  'competes_with',
+  'collaborates_with',
+]);
+
+const VALID_ENTITY_REL_TYPES = new Set([
+  'affiliated_with',
+  'acquaintance_of',
+  'competes_with',
+  'collaborates_with',
+] as const);
+
+function slugify(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+}
+
+function toFiniteNumber(raw: unknown): number | null {
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  if (typeof raw === 'string') {
+    const cleaned = raw.replace(/[$,%\s,]/g, '').replace(/[−–]/g, '-');
+    if (!cleaned) return null;
+    const n = Number(cleaned);
+    if (Number.isFinite(n)) return n;
+  }
+  return null;
+}
+
+function sortDataset(dataset: MarketGraphDataset): MarketGraphDataset {
+  const events = [...dataset.events].sort((a, b) => a.timestampMs - b.timestampMs);
+  const prices = [...dataset.prices].sort((a, b) => a.timestampMs - b.timestampMs);
+  const eventIds = new Set(events.map((e) => e.id));
+  const edges = dataset.edges.filter((edge) => eventIds.has(edge.source) && eventIds.has(edge.target));
+  return {
+    ...dataset,
+    events,
+    prices,
+    edges,
+  };
+}
+
+class MarketGraphStore {
+  private dataset: MarketGraphDataset;
+  private listeners = new Set<Listener>();
+  private watcher: fs.FSWatcher | null = null;
+  private sourceWatcher: fs.FSWatcher | null = null;
+  private writeLockUntil = 0;
+  private watchDebounce: ReturnType<typeof setTimeout> | null = null;
+  private feedTimer: ReturnType<typeof setInterval> | null = null;
+  private btcPriceTimer: ReturnType<typeof setInterval> | null = null;
+
+  constructor() {
+    this.dataset = this.loadFromDisk();
+    this.startFileWatchers();
+    this.scheduleFeedSync();
+    void this.refreshCoinbasePrices();
+    this.btcPriceTimer = setInterval(() => {
+      void this.refreshCoinbasePrices();
+    }, 30 * 60 * 1000);
+  }
+
+  public async refreshCoinbasePrices(): Promise<number> {
+    try {
+      const { points, source } = await fetchRealCoinbaseBtcHistory();
+      if (points.length < 20) return 0;
+      this.commit((current) => {
+        const merged = mergeRealCandlesWithSheetPrices(points, current.prices);
+        return {
+          ...current,
+          prices: merged,
+          sync: {
+            ...current.sync,
+            lastSyncMessage: `${current.events.length} events · ${merged.length} real ${source} points`,
+          },
+        };
+      });
+      return this.dataset.prices.length;
+    } catch {
+      // Keep existing spreadsheet/cached prices if Coinbase API is temporarily unavailable
+      return 0;
+    }
+  }
+
+  private loadFromDisk(): MarketGraphDataset {
+    try {
+      if (!fs.existsSync(DATA_DIR)) {
+        fs.mkdirSync(DATA_DIR, { recursive: true });
+      }
+      if (fs.existsSync(GRAPH_DATA_FILE)) {
+        const raw = fs.readFileSync(GRAPH_DATA_FILE, 'utf8');
+        const parsed = JSON.parse(raw) as Partial<MarketGraphDataset>;
+        // Automatically migrate old v1 placeholder seed to v2 real spreadsheet data
+        if (
+          typeof parsed.version === 'number' &&
+          parsed.version >= CURRENT_SCHEMA_VERSION &&
+          Array.isArray(parsed.events) &&
+          parsed.events.length > 0 &&
+          typeof parsed.events[0]?.timestampMs === 'number'
+        ) {
+          return sortDataset({
+            version: parsed.version,
+            updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
+            events: parsed.events,
+            edges: Array.isArray(parsed.edges) ? parsed.edges : [],
+            entityProfiles: Array.isArray(parsed.entityProfiles) ? parsed.entityProfiles : [],
+            entityRelations: Array.isArray(parsed.entityRelations) ? parsed.entityRelations : [],
+            prices: Array.isArray(parsed.prices) ? parsed.prices : [],
+            sync: parsed.sync ?? {
+              sourceName: 'Market Graph Store',
+              feedUrl: null,
+              autoRefreshMinutes: 60,
+              lastSyncedAt: null,
+              lastSyncStatus: 'idle',
+            },
+          });
+        }
+      }
+    } catch {
+      // Fall through to build directly from attached spreadsheet
+    }
+    const seed = sortDataset(buildSeedDataset());
+    this.persistToDisk(seed);
+    return seed;
+  }
+
+  private persistToDisk(next: MarketGraphDataset): void {
+    try {
+      if (!fs.existsSync(DATA_DIR)) {
+        fs.mkdirSync(DATA_DIR, { recursive: true });
+      }
+      this.writeLockUntil = Date.now() + 500;
+      fs.writeFileSync(GRAPH_DATA_FILE, JSON.stringify(next, null, 2), 'utf8');
+    } catch (err) {
+      console.error('[MarketGraphStore] Failed to persist market_graph.json:', err);
+    }
+  }
+
+  private startFileWatchers(): void {
+    try {
+      if (fs.existsSync(GRAPH_DATA_FILE)) {
+        this.watcher = fs.watch(GRAPH_DATA_FILE, () => {
+          if (Date.now() < this.writeLockUntil) return;
+          if (this.watchDebounce) clearTimeout(this.watchDebounce);
+          this.watchDebounce = setTimeout(() => {
+            try {
+              const raw = fs.readFileSync(GRAPH_DATA_FILE, 'utf8');
+              const parsed = JSON.parse(raw) as Partial<MarketGraphDataset>;
+              if (Array.isArray(parsed.events) && Array.isArray(parsed.prices)) {
+                this.dataset = sortDataset({
+                  ...this.dataset,
+                  ...parsed,
+                  version: Math.max(CURRENT_SCHEMA_VERSION, (this.dataset.version || 2) + 1),
+                  updatedAt: new Date().toISOString(),
+                });
+                this.broadcast();
+              }
+            } catch {
+              // Ignore partial external writes
+            }
+          }, 250);
+        });
+      }
+
+      if (fs.existsSync(ATTACHED_SPREADSHEET_PATH)) {
+        this.sourceWatcher = fs.watch(ATTACHED_SPREADSHEET_PATH, () => {
+          if (this.watchDebounce) clearTimeout(this.watchDebounce);
+          this.watchDebounce = setTimeout(() => {
+            const refreshed = sortDataset(buildSeedDataset());
+            this.dataset = {
+              ...refreshed,
+              version: Math.max(CURRENT_SCHEMA_VERSION, this.dataset.version + 1),
+              updatedAt: new Date().toISOString(),
+            };
+            this.persistToDisk(this.dataset);
+            this.broadcast();
+          }, 300);
+        });
+      }
+    } catch {
+      // fs.watch unavailable in restricted environments
+    }
+  }
+
+  private scheduleFeedSync(): void {
+    if (this.feedTimer) {
+      clearInterval(this.feedTimer);
+      this.feedTimer = null;
+    }
+    const { feedUrl, autoRefreshMinutes } = this.dataset.sync;
+    if (!feedUrl || autoRefreshMinutes <= 0) return;
+    const intervalMs = Math.max(5, Math.min(1440, autoRefreshMinutes)) * 60 * 1000;
+    this.feedTimer = setInterval(() => {
+      void this.syncFromFeedUrl(feedUrl);
+    }, intervalMs);
+  }
+
+  private broadcast(): void {
+    for (const listener of this.listeners) {
+      try {
+        listener(this.dataset);
+      } catch {
+        // Ignore individual listener errors
+      }
+    }
+  }
+
+  private commit(mutator: (current: MarketGraphDataset) => MarketGraphDataset): MarketGraphDataset {
+    const next = sortDataset({
+      ...mutator(this.dataset),
+      version: Math.max(CURRENT_SCHEMA_VERSION, this.dataset.version + 1),
+      updatedAt: new Date().toISOString(),
+    });
+    this.dataset = next;
+    this.persistToDisk(next);
+    this.broadcast();
+    return next;
+  }
+
+  public getDataset(): MarketGraphDataset {
+    return this.dataset;
+  }
+
+  public subscribe(listener: Listener): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  public addEvent(
+    input: Partial<MarketEventNode> & { title: string; date: string },
+    newEdges: Array<{
+      targetEventId: string;
+      direction: 'outgoing' | 'incoming';
+      type: RelationType;
+      label: string;
+      strength?: 1 | 2 | 3;
+    }> = []
+  ): { event: MarketEventNode; dataset: MarketGraphDataset } {
+    const parsed = parseSpreadsheetDateTime(input.date) ?? {
+      date: new Date().toISOString().slice(0, 10),
+      timestampMs: Date.now(),
+    };
+    const id =
+      input.id && input.id.trim()
+        ? input.id.trim()
+        : `evt-${parsed.date.replace(/-/g, '')}-${slugify(input.title)}-${Date.now().toString(36).slice(-3)}`;
+
+    const severityRaw = Number(input.severity ?? 3);
+    const severity = (Math.min(5, Math.max(1, Math.round(severityRaw))) || 3) as 1 | 2 | 3 | 4 | 5;
+    const btcPriceAtTime = toFiniteNumber(input.btcPriceAtTime);
+    const btcMove1hPct = toFiniteNumber(input.btcMove1hPct);
+    const btcMove24hPct = toFiniteNumber(input.btcMove24hPct);
+
+    const event: MarketEventNode = {
+      id,
+      kind: 'event',
+      title: input.title.trim(),
+      shortLabel: (input.shortLabel || input.title).trim().slice(0, 42),
+      date: parsed.date,
+      timestampMs: typeof input.timestampMs === 'number' ? input.timestampMs : parsed.timestampMs,
+      displayTimeUtc: input.displayTimeUtc || `${parsed.date} (UTC)`,
+      displayTimeAedt: input.displayTimeAedt || `${parsed.date} (AEDT)`,
+      displayTimeEt: input.displayTimeEt || `${parsed.date} (US ET)`,
+      status: input.status ?? 'occurred',
+      confidence: input.confidence ?? 'reported',
+      category: normalizeCategory(String(input.category ?? 'macro-fed')),
+      rawCategory: String(input.rawCategory ?? input.category ?? 'macro-fed'),
+      impactDirection:
+        input.impactDirection ??
+        (btcMove24hPct !== null ? (btcMove24hPct < 0 ? 'negative' : 'positive') : 'mixed'),
+      severity,
+      btcPriceAtTime,
+      btcMove1hPct,
+      btcMove24hPct,
+      actorRaw: (input.actorRaw || (Array.isArray(input.entities) ? input.entities.join(', ') : '') || 'Market').trim(),
+      summary: (input.summary || '').trim() || input.title.trim(),
+      whoBenefits: (input.whoBenefits || '').trim() || '—',
+      entities: Array.isArray(input.entities)
+        ? input.entities.map((e) => String(e).trim()).filter(Boolean)
+        : [],
+      sources: Array.isArray(input.sources) ? input.sources.filter((s) => s && s.title) : [],
+      addedBy: input.addedBy ?? 'user',
+      createdAt: new Date().toISOString(),
+    };
+
+    const dataset = this.commit((current) => {
+      const existingIdx = current.events.findIndex((e) => e.id === event.id);
+      const events =
+        existingIdx >= 0
+          ? current.events.map((e, idx) => (idx === existingIdx ? event : e))
+          : [...current.events, event];
+
+      const prices = [...current.prices];
+      if (event.btcPriceAtTime !== null && event.btcPriceAtTime > 1000) {
+        prices.push({
+          date: event.date,
+          timestampMs: event.timestampMs,
+          btc: event.btcPriceAtTime,
+          eventId: event.id,
+          label: event.shortLabel,
+        });
+      }
+
+      const edges = [...current.edges];
+      for (const link of newEdges) {
+        if (!link.targetEventId) continue;
+        const source = link.direction === 'outgoing' ? event.id : link.targetEventId;
+        const target = link.direction === 'outgoing' ? link.targetEventId : event.id;
+        if (source === target) continue;
+        const relType = VALID_RELATIONS.has(link.type) ? link.type : 'preceded';
+        if (!edges.some((ed) => ed.source === source && ed.target === target && ed.type === relType)) {
+          edges.push({
+            id: `edge-${slugify(source)}-${slugify(target)}-${Date.now().toString(36)}`,
+            source,
+            target,
+            type: relType,
+            label: link.label.trim() || 'Connected market sequence',
+            strength: link.strength ?? 2,
+          });
+        }
+      }
+
+      return { ...current, events, edges, prices };
+    });
+
+    return { event, dataset };
+  }
+
+  public deleteEvent(eventId: string): MarketGraphDataset {
+    return this.commit((current) => ({
+      ...current,
+      events: current.events.filter((e) => e.id !== eventId),
+      edges: current.edges.filter((ed) => ed.source !== eventId && ed.target !== eventId),
+      prices: current.prices.filter((p) => p.eventId !== eventId),
+    }));
+  }
+
+  public addEdge(edgeInput: {
+    source: string;
+    target: string;
+    type: RelationType;
+    label: string;
+    strength?: 1 | 2 | 3;
+    notes?: string;
+  }): MarketGraphDataset {
+    if (!edgeInput.source || !edgeInput.target || edgeInput.source === edgeInput.target) {
+      throw new Error('Edge requires two distinct event IDs.');
+    }
+    const relType = VALID_RELATIONS.has(edgeInput.type) ? edgeInput.type : 'preceded';
+    return this.commit((current) => {
+      if (current.edges.some((ed) => ed.source === edgeInput.source && ed.target === edgeInput.target && ed.type === relType)) {
+        return current;
+      }
+      const newEdge: MarketGraphEdge = {
+        id: `edge-${slugify(edgeInput.source)}-${slugify(edgeInput.target)}-${Date.now().toString(36)}`,
+        source: edgeInput.source,
+        target: edgeInput.target,
+        type: relType,
+        label: edgeInput.label.trim() || 'Causal market relationship',
+        strength: edgeInput.strength ?? 2,
+        notes: edgeInput.notes?.trim() || undefined,
+      };
+      return { ...current, edges: [...current.edges, newEdge] };
+    });
+  }
+
+  public deleteEdge(edgeId: string): MarketGraphDataset {
+    return this.commit((current) => ({
+      ...current,
+      edges: current.edges.filter((ed) => ed.id !== edgeId),
+    }));
+  }
+
+  public addEntityRelation(input: {
+    sourceEntity: string;
+    targetEntity: string;
+    sourceType?: EntityKind;
+    targetType?: EntityKind;
+    type: EntityRelation['type'];
+    label: string;
+  }): MarketGraphDataset {
+    const src = input.sourceEntity.trim();
+    const tgt = input.targetEntity.trim();
+    if (!src || !tgt || src.toLowerCase() === tgt.toLowerCase()) {
+      throw new Error('Two distinct entity names are required.');
+    }
+    const relType = VALID_ENTITY_REL_TYPES.has(input.type) ? input.type : 'acquaintance_of';
+
+    return this.commit((current) => {
+      const profiles = [...current.entityProfiles];
+      const ensureProfile = (name: string, kind?: EntityKind) => {
+        if (!profiles.some((p) => p.name.toLowerCase() === name.toLowerCase())) {
+          profiles.push({ name, entityType: kind ?? 'organisation' });
+        }
+      };
+      ensureProfile(src, input.sourceType);
+      ensureProfile(tgt, input.targetType);
+
+      const exists = current.entityRelations.some(
+        (r) =>
+          r.sourceEntity.toLowerCase() === src.toLowerCase() &&
+          r.targetEntity.toLowerCase() === tgt.toLowerCase() &&
+          r.type === relType
+      );
+      if (exists) return { ...current, entityProfiles: profiles };
+
+      const newRel: EntityRelation = {
+        id: `er-${slugify(src)}-${slugify(tgt)}-${Date.now().toString(36)}`,
+        sourceEntity: src,
+        targetEntity: tgt,
+        type: relType,
+        label: input.label.trim() || 'Connected network entity',
+      };
+      return {
+        ...current,
+        entityProfiles: profiles,
+        entityRelations: [...current.entityRelations, newRel],
+      };
+    });
+  }
+
+  public deleteEntityRelation(relId: string): MarketGraphDataset {
+    return this.commit((current) => ({
+      ...current,
+      entityRelations: current.entityRelations.filter((r) => r.id !== relId),
+    }));
+  }
+
+  public resetToSeed(): MarketGraphDataset {
+    const seed = sortDataset(buildSeedDataset());
+    this.dataset = {
+      ...seed,
+      version: Math.max(CURRENT_SCHEMA_VERSION, this.dataset.version + 1),
+      updatedAt: new Date().toISOString(),
+    };
+    this.persistToDisk(this.dataset);
+    this.broadcast();
+    return this.dataset;
+  }
+
+  public importFromBuffer(
+    fileName: string,
+    contentBase64OrText: string,
+    isBase64: boolean,
+    mode: 'merge' | 'replace' = 'merge'
+  ): {
+    addedEvents: number;
+    addedPrices: number;
+    addedEdges: number;
+    addedEntityRelations: number;
+    dataset: MarketGraphDataset;
+  } {
+    const lower = fileName.toLowerCase();
+    let importedEvents: MarketEventNode[] = [];
+    let importedPrices: PricePoint[] = [];
+    const importedEdges: MarketGraphEdge[] = [];
+    let importedEntityRelations: EntityRelation[] = [];
+
+    if (lower.endsWith('.json')) {
+      const text = isBase64
+        ? Buffer.from(contentBase64OrText, 'base64').toString('utf8')
+        : contentBase64OrText;
+      const parsed = JSON.parse(text) as Record<string, unknown>;
+      if (Array.isArray(parsed)) {
+        const res = parseEventsSheetRows(parsed as Record<string, unknown>[], 'import');
+        importedEvents = res.events;
+        importedPrices = res.prices;
+      } else {
+        if (Array.isArray(parsed.events)) {
+          const res = parseEventsSheetRows(parsed.events as Record<string, unknown>[], 'import');
+          importedEvents = res.events;
+          importedPrices.push(...res.prices);
+        }
+        if (Array.isArray(parsed.entityRelations)) {
+          importedEntityRelations = parsed.entityRelations as EntityRelation[];
+        }
+      }
+    } else {
+      const buf = isBase64
+        ? Buffer.from(contentBase64OrText, 'base64')
+        : Buffer.from(contentBase64OrText, 'utf8');
+      const workbook = XLSX.read(buf, { type: 'buffer' });
+      for (const sheetName of workbook.SheetNames) {
+        const sheet = workbook.Sheets[sheetName];
+        if (!sheet) continue;
+        const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {
+          defval: '',
+          raw: false,
+        });
+        if (rows.length === 0) continue;
+
+        const keys = Object.keys(rows[0]!).map((k) => k.toLowerCase().trim());
+        const isEntitySheet =
+          keys.some((k) => k.includes('organisation') || k.includes('organization') || k.includes('acquaintance') || k.includes('player') || k.includes('entity')) &&
+          !keys.some((k) => k === 'event' || k.includes('date/time'));
+        const isEdgeSheet =
+          keys.some((k) => k === 'source' || k === 'from') &&
+          keys.some((k) => k === 'target' || k === 'to');
+
+        if (isEntitySheet) {
+          for (const r of rows) {
+            const name = String(r['Name'] ?? r['Player'] ?? r['Entity'] ?? r['Actor'] ?? '').trim();
+            const org = String(r['Organisation'] ?? r['Organization'] ?? r['Org'] ?? r['Affiliation'] ?? '').trim();
+            const acq = String(r['Acquaintances'] ?? r['Connected To'] ?? r['Links'] ?? '').trim();
+            const role = String(r['Role'] ?? r['Notes'] ?? r['Description'] ?? '').trim();
+            if (name && org && name.toLowerCase() !== org.toLowerCase()) {
+              importedEntityRelations.push({
+                id: `er-imp-${slugify(name)}-${slugify(org)}`,
+                sourceEntity: name,
+                targetEntity: org,
+                type: 'affiliated_with',
+                label: role || `Affiliated with ${org}`,
+              });
+            }
+            if (name && acq) {
+              for (const other of acq.split(/[,;|]/).map((s) => s.trim()).filter(Boolean)) {
+                importedEntityRelations.push({
+                  id: `er-acq-${slugify(name)}-${slugify(other)}`,
+                  sourceEntity: name,
+                  targetEntity: other,
+                  type: 'acquaintance_of',
+                  label: role || 'Connected in players sheet',
+                });
+              }
+            }
+          }
+        } else if (isEdgeSheet) {
+          for (const r of rows) {
+            const source = String(r['source'] ?? r['Source'] ?? r['from'] ?? r['From'] ?? '').trim();
+            const target = String(r['target'] ?? r['Target'] ?? r['to'] ?? r['To'] ?? '').trim();
+            if (!source || !target) continue;
+            importedEdges.push({
+              id: `edge-imp-${slugify(source)}-${slugify(target)}`,
+              source,
+              target,
+              type: 'preceded',
+              label: String(r['label'] ?? r['Label'] ?? r['Notes'] ?? 'Imported link').trim(),
+              strength: 2,
+            });
+          }
+        } else {
+          const parsed = parseEventsSheetRows(rows, 'import');
+          importedEvents.push(...parsed.events);
+          importedPrices.push(...parsed.prices);
+        }
+      }
+    }
+
+    const dataset = this.commit((current) => {
+      const baseEvents = mode === 'replace' ? [] : current.events;
+      const basePrices = mode === 'replace' ? [] : current.prices;
+      const baseEdges = mode === 'replace' ? [] : current.edges;
+      const baseEntRels = mode === 'replace' ? [] : current.entityRelations;
+
+      const eventMap = new Map<string, MarketEventNode>();
+      for (const e of baseEvents) eventMap.set(`${e.date}|${e.shortLabel.toLowerCase()}`, e);
+      for (const e of importedEvents) eventMap.set(`${e.date}|${e.shortLabel.toLowerCase()}`, e);
+
+      const priceMap = new Map<number, PricePoint>();
+      for (const p of basePrices) priceMap.set(p.timestampMs, p);
+      for (const p of importedPrices) priceMap.set(p.timestampMs, p);
+
+      const edgeMap = new Map<string, MarketGraphEdge>();
+      for (const ed of baseEdges) edgeMap.set(`${ed.source}->${ed.target}:${ed.type}`, ed);
+      for (const ed of importedEdges) edgeMap.set(`${ed.source}->${ed.target}:${ed.type}`, ed);
+
+      const entRelMap = new Map<string, EntityRelation>();
+      for (const r of baseEntRels) entRelMap.set(`${r.sourceEntity.toLowerCase()}->${r.targetEntity.toLowerCase()}`, r);
+      for (const r of importedEntityRelations) {
+        entRelMap.set(`${r.sourceEntity.toLowerCase()}->${r.targetEntity.toLowerCase()}`, r);
+      }
+
+      return {
+        ...current,
+        events: Array.from(eventMap.values()),
+        prices: Array.from(priceMap.values()),
+        edges: Array.from(edgeMap.values()),
+        entityRelations: Array.from(entRelMap.values()),
+        sync: {
+          ...current.sync,
+          sourceName: fileName,
+          lastSyncedAt: new Date().toISOString(),
+          lastSyncStatus: 'ok',
+          lastSyncMessage: `Imported ${fileName}`,
+        },
+      };
+    });
+
+    return {
+      addedEvents: importedEvents.length,
+      addedPrices: importedPrices.length,
+      addedEdges: importedEdges.length,
+      addedEntityRelations: importedEntityRelations.length,
+      dataset,
+    };
+  }
+
+  public async configureAndSyncFeed(
+    feedUrl: string | null,
+    autoRefreshMinutes: number
+  ): Promise<{ dataset: MarketGraphDataset; synced: boolean; message: string }> {
+    const cleanUrl = feedUrl?.trim() || null;
+    if (cleanUrl) {
+      let parsed: URL;
+      try {
+        parsed = new URL(cleanUrl);
+      } catch {
+        throw new Error('Please provide a valid https:// feed URL.');
+      }
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+        throw new Error('Feed URL must use http:// or https://.');
+      }
+    }
+
+    this.commit((current) => ({
+      ...current,
+      sync: {
+        ...current.sync,
+        feedUrl: cleanUrl,
+        autoRefreshMinutes: Math.max(0, Math.min(1440, Math.round(autoRefreshMinutes))),
+      },
+    }));
+    this.scheduleFeedSync();
+
+    if (cleanUrl) {
+      const result = await this.syncFromFeedUrl(cleanUrl);
+      return { dataset: this.dataset, synced: result.ok, message: result.message };
+    }
+    return { dataset: this.dataset, synced: false, message: 'Auto-sync feed cleared.' };
+  }
+
+  public async syncFromFeedUrl(url: string): Promise<{ ok: boolean; message: string }> {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 12000);
+      const resp = await fetch(url, { signal: controller.signal });
+      clearTimeout(timeout);
+      if (!resp.ok) throw new Error(`Feed responded with HTTP ${resp.status}`);
+      const contentType = resp.headers.get('content-type') || '';
+      const text = await resp.text();
+      const fileName = contentType.includes('json') || url.toLowerCase().includes('.json') ? 'feed.json' : 'feed.csv';
+      const result = this.importFromBuffer(fileName, text, false, 'merge');
+      const msg = `Synced ${result.addedEvents} events, ${result.addedPrices} price points`;
+      this.commit((current) => ({
+        ...current,
+        sync: {
+          ...current.sync,
+          lastSyncedAt: new Date().toISOString(),
+          lastSyncStatus: 'ok',
+          lastSyncMessage: msg,
+        },
+      }));
+      return { ok: true, message: msg };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Feed sync failed';
+      this.commit((current) => ({
+        ...current,
+        sync: {
+          ...current.sync,
+          lastSyncedAt: new Date().toISOString(),
+          lastSyncStatus: 'error',
+          lastSyncMessage: message,
+        },
+      }));
+      return { ok: false, message };
+    }
+  }
+}
+
+export const marketGraphStore = new MarketGraphStore();

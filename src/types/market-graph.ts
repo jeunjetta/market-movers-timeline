@@ -1,0 +1,371 @@
+export type MarketEventCategory =
+  | 'macro-fed'
+  | 'macro-europe'
+  | 'market-liquidation'
+  | 'etf-flows'
+  | 'payments-rails'
+  | 'policy-regulation'
+  | 'security-regulation'
+  | 'hack'
+  | 'on-chain-whale'
+  | 'corporate'
+  | 'ipo'
+  | 'stocks'
+  | 'exchange-rules'
+  | 'derivatives'
+  | 'banking'
+  | 'politics'
+  | 'macro-geopolitics'
+  | 'token-unlocks';
+
+export type ImpactDirection = 'negative' | 'positive' | 'mixed';
+
+export type EventStatus = 'occurred' | 'scheduled' | 'watch' | 'estimated' | 'hypothesis';
+
+export type ConfidenceLevel = 'fact' | 'reported' | 'speculation';
+
+export type EntityKind = 'organisation' | 'person' | 'regulator' | 'market_group';
+
+export type RelationType =
+  | 'triggered'
+  | 'amplified'
+  | 'preceded'
+  | 'mitigated'
+  | 'occurred_on'
+  | 'involves'
+  | 'affiliated_with'
+  | 'acquaintance_of'
+  | 'competes_with'
+  | 'collaborates_with';
+
+export type DisplayTimezone = 'UTC' | 'AEDT' | 'ET';
+
+export interface EventSourceRef {
+  title: string;
+  url?: string;
+}
+
+export interface MarketEventNode {
+  id: string;
+  kind: 'event';
+  title: string;
+  shortLabel: string;
+  date: string; // YYYY-MM-DD (UTC)
+  timestampMs: number; // Exact UTC epoch ms for precise intraday ordering
+  displayTimeUtc: string;
+  displayTimeAedt: string;
+  displayTimeEt: string;
+  status: EventStatus;
+  confidence: ConfidenceLevel;
+  confidenceNote?: string;
+  category: MarketEventCategory;
+  rawCategory: string;
+  impactDirection: ImpactDirection;
+  severity: 1 | 2 | 3 | 4 | 5;
+  isCommentary?: boolean;
+  btcPriceAtTime: number | null;
+  btcMove1hPct: number | null;
+  btcMove24hPct: number | null;
+  actorRaw: string;
+  summary: string;
+  whoBenefits: string;
+  entities: string[];
+  sources: EventSourceRef[];
+  addedBy: 'sheet' | 'user' | 'search' | 'import';
+  createdAt: string;
+}
+
+export interface DateGraphNode {
+  id: string; // e.g. "date:2026-12-03"
+  kind: 'date';
+  date: string; // YYYY-MM-DD
+  label: string; // e.g. "Dec 3, 2026"
+  eventCount: number;
+}
+
+export interface EntityGraphNode {
+  id: string; // e.g. "entity:nvidia"
+  kind: 'entity';
+  name: string;
+  entityType: EntityKind;
+  role?: string;
+  eventCount: number;
+}
+
+export type AnyGraphNode = MarketEventNode | DateGraphNode | EntityGraphNode;
+
+export interface MarketGraphEdge {
+  id: string;
+  source: string;
+  target: string;
+  type: RelationType;
+  label: string;
+  strength: 1 | 2 | 3;
+  notes?: string;
+}
+
+export interface EntityRelation {
+  id: string;
+  sourceEntity: string; // Entity display name
+  targetEntity: string; // Entity display name
+  type: 'affiliated_with' | 'acquaintance_of' | 'competes_with' | 'collaborates_with';
+  label: string;
+}
+
+export interface EntityProfile {
+  name: string;
+  entityType: EntityKind;
+  role?: string;
+}
+
+export interface PricePoint {
+  date: string; // YYYY-MM-DD
+  timestampMs: number;
+  btc: number;
+  eventId?: string;
+  label?: string;
+}
+
+export interface SyncConfig {
+  sourceName: string;
+  feedUrl: string | null;
+  autoRefreshMinutes: number;
+  lastSyncedAt: string | null;
+  lastSyncStatus: 'idle' | 'ok' | 'error';
+  lastSyncMessage?: string;
+}
+
+export interface MarketGraphDataset {
+  version: number;
+  updatedAt: string;
+  events: MarketEventNode[];
+  edges: MarketGraphEdge[];
+  entityProfiles: EntityProfile[];
+  entityRelations: EntityRelation[];
+  prices: PricePoint[];
+  sync: SyncConfig;
+}
+
+export interface DiscoveredLink {
+  id: string;
+  sourceEventId: string;
+  targetEventId: string;
+  suggestedType: 'triggered' | 'amplified' | 'preceded' | 'mitigated';
+  reason: string;
+  confidence: 'high' | 'medium';
+  dayGap: number;
+  sharedEntities: string[];
+}
+
+export interface SearchEventCandidate {
+  title: string;
+  shortLabel: string;
+  date: string;
+  category: MarketEventCategory;
+  impactDirection: ImpactDirection;
+  severity: 1 | 2 | 3 | 4 | 5;
+  btcPriceAtTime: number | null;
+  btcMove1hPct: number | null;
+  btcMove24hPct: number | null;
+  summary: string;
+  whoBenefits: string;
+  entities: string[];
+  suggestedLinks: {
+    targetEventId: string;
+    targetTitle: string;
+    direction: 'outgoing' | 'incoming';
+    type: 'triggered' | 'amplified' | 'preceded' | 'mitigated';
+    reason: string;
+  }[];
+}
+
+export interface WebResearchResult {
+  query: string;
+  answer: string;
+  sources: EventSourceRef[];
+  candidates: SearchEventCandidate[];
+  searchedAt: string;
+}
+
+export interface CategoryMeta {
+  key: MarketEventCategory;
+  label: string;
+  shortLabel: string;
+  group: 'macro' | 'markets' | 'rails' | 'tech' | 'risk';
+  color: string;
+  softBg: string;
+}
+
+// Calm, institutional cool-slate / indigo / teal / plum / rose palette (zero orange, zero yellow)
+export const CATEGORY_META: Record<MarketEventCategory, CategoryMeta> = {
+  'macro-fed': {
+    key: 'macro-fed',
+    label: 'Macro & Fed',
+    shortLabel: 'Macro Fed',
+    group: 'macro',
+    color: '#3B5BDB',
+    softBg: '#EEF2FF',
+  },
+  'macro-europe': {
+    key: 'macro-europe',
+    label: 'Macro Europe / ECB',
+    shortLabel: 'Macro EU',
+    group: 'macro',
+    color: '#2563EB',
+    softBg: '#EFF6FF',
+  },
+  'macro-geopolitics': {
+    key: 'macro-geopolitics',
+    label: 'Geopolitics',
+    shortLabel: 'Geopolitics',
+    group: 'macro',
+    color: '#1D4ED8',
+    softBg: '#EFF6FF',
+  },
+  'market-liquidation': {
+    key: 'market-liquidation',
+    label: 'Market & Liquidations',
+    shortLabel: 'Liquidations',
+    group: 'markets',
+    color: '#BE123C',
+    softBg: '#FFF1F2',
+  },
+  'etf-flows': {
+    key: 'etf-flows',
+    label: 'ETF Flows',
+    shortLabel: 'ETF Flows',
+    group: 'markets',
+    color: '#0E7490',
+    softBg: '#ECFEFF',
+  },
+  'on-chain-whale': {
+    key: 'on-chain-whale',
+    label: 'On-Chain & Whales',
+    shortLabel: 'On-Chain',
+    group: 'markets',
+    color: '#0F766E',
+    softBg: '#F0FDFA',
+  },
+  derivatives: {
+    key: 'derivatives',
+    label: 'Derivatives & Options',
+    shortLabel: 'Derivatives',
+    group: 'markets',
+    color: '#4338CA',
+    softBg: '#EEF2FF',
+  },
+  'payments-rails': {
+    key: 'payments-rails',
+    label: 'Payments & Stablecoins',
+    shortLabel: 'Payments',
+    group: 'rails',
+    color: '#15803D',
+    softBg: '#F0FDF4',
+  },
+  'policy-regulation': {
+    key: 'policy-regulation',
+    label: 'Policy & Regulation',
+    shortLabel: 'Regulation',
+    group: 'rails',
+    color: '#6D28D9',
+    softBg: '#F5F3FF',
+  },
+  'exchange-rules': {
+    key: 'exchange-rules',
+    label: 'Exchange Rules',
+    shortLabel: 'Exchanges',
+    group: 'rails',
+    color: '#475569',
+    softBg: '#F1F5F9',
+  },
+  'security-regulation': {
+    key: 'security-regulation',
+    label: 'Security & Quantum',
+    shortLabel: 'Security/PQC',
+    group: 'risk',
+    color: '#9F1239',
+    softBg: '#FFF1F2',
+  },
+  hack: {
+    key: 'hack',
+    label: 'Hacks & Exploits',
+    shortLabel: 'Hack',
+    group: 'risk',
+    color: '#881337',
+    softBg: '#FFE4E6',
+  },
+  banking: {
+    key: 'banking',
+    label: 'Banking Stress',
+    shortLabel: 'Banking',
+    group: 'risk',
+    color: '#9D174D',
+    softBg: '#FDF2F8',
+  },
+  stocks: {
+    key: 'stocks',
+    label: 'Equities & Semis',
+    shortLabel: 'Stocks',
+    group: 'tech',
+    color: '#334155',
+    softBg: '#F8FAFC',
+  },
+  ipo: {
+    key: 'ipo',
+    label: 'IPOs & Lockups',
+    shortLabel: 'IPO',
+    group: 'tech',
+    color: '#7E22CE',
+    softBg: '#FAF5FF',
+  },
+  corporate: {
+    key: 'corporate',
+    label: 'Corporate & Treasury',
+    shortLabel: 'Corporate',
+    group: 'tech',
+    color: '#1E40AF',
+    softBg: '#EFF6FF',
+  },
+  politics: {
+    key: 'politics',
+    label: 'Politics',
+    shortLabel: 'Politics',
+    group: 'macro',
+    color: '#5B21B6',
+    softBg: '#F5F3FF',
+  },
+  'token-unlocks': {
+    key: 'token-unlocks',
+    label: 'Token Unlocks',
+    shortLabel: 'Unlocks',
+    group: 'markets',
+    color: '#047857',
+    softBg: '#ECFDF5',
+  },
+};
+
+export const CATEGORY_GROUPS: Array<{
+  key: 'all' | 'macro' | 'markets' | 'rails' | 'tech' | 'risk';
+  label: string;
+  color: string;
+}> = [
+  { key: 'all', label: 'All Events', color: '#142130' },
+  { key: 'macro', label: 'Macro & Policy', color: '#3B5BDB' },
+  { key: 'markets', label: 'Liquidations & Flows', color: '#0E7490' },
+  { key: 'risk', label: 'Hacks & Quantum', color: '#9F1239' },
+  { key: 'tech', label: 'Equities & IPOs', color: '#7E22CE' },
+  { key: 'rails', label: 'Rails & Regulation', color: '#15803D' },
+];
+
+export const RELATION_LABELS: Record<RelationType, string> = {
+  triggered: 'Triggered',
+  amplified: 'Amplified',
+  preceded: 'Preceded',
+  mitigated: 'Countered',
+  occurred_on: 'Occurred On',
+  involves: 'Involves',
+  affiliated_with: 'Affiliated With',
+  acquaintance_of: 'Connected / Acquaintance',
+  competes_with: 'Competes With',
+  collaborates_with: 'Partners / Deals With',
+};

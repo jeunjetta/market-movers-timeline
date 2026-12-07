@@ -1,0 +1,970 @@
+import React, { useMemo, useState } from 'react';
+import {
+  ArrowRight,
+  Building2,
+  Calendar,
+  ExternalLink,
+  GitCompare,
+  Link2,
+  Plus,
+  Sparkles,
+  Trash2,
+  User,
+  X,
+} from 'lucide-react';
+import {
+  CATEGORY_META,
+  RELATION_LABELS,
+  type DiscoveredLink,
+  type DisplayTimezone,
+  type EntityProfile,
+  type EntityRelation,
+  type MarketEventNode,
+  type MarketGraphEdge,
+  type PricePoint,
+} from '../types/market-graph';
+import {
+  formatBtcPrice,
+  formatEventTime,
+  formatPct,
+  formatShortDate,
+  getEventPriceWindow,
+} from '../lib/graph-analytics';
+
+export interface EventDetailPanelProps {
+  selectedEvent: MarketEventNode | null;
+  selectedEntityName: string | null;
+  selectedDate: string | null;
+  allEvents: readonly MarketEventNode[];
+  edges: readonly MarketGraphEdge[];
+  entityProfiles: readonly EntityProfile[];
+  entityRelations: readonly EntityRelation[];
+  prices: readonly PricePoint[];
+  timezone: DisplayTimezone;
+  compareEventIds: readonly string[];
+  discoveredLinks: readonly DiscoveredLink[];
+  onSelectEvent: (id: string) => void;
+  onSelectEntity: (name: string) => void;
+  onSelectDate: (date: string) => void;
+  onToggleCompare: (id: string) => void;
+  onClearCompare: () => void;
+  onCreateLink: (payload: {
+    source: string;
+    target: string;
+    type: 'triggered' | 'amplified' | 'preceded' | 'mitigated';
+    label: string;
+  }) => Promise<void>;
+  onDeleteLink: (edgeId: string) => Promise<void>;
+  onDeleteEvent: (eventId: string) => Promise<void>;
+  onCreateEntityRelation: (payload: {
+    sourceEntity: string;
+    targetEntity: string;
+    type: 'affiliated_with' | 'acquaintance_of' | 'competes_with' | 'collaborates_with';
+    label: string;
+  }) => Promise<void>;
+  onDeleteEntityRelation: (id: string) => Promise<void>;
+}
+
+const MiniWindowSparkline: React.FC<{
+  prices: readonly PricePoint[];
+  timestampMs: number;
+  color: string;
+}> = ({ prices, timestampMs, color }) => {
+  const { points } = useMemo(
+    () => getEventPriceWindow(prices, timestampMs, 4, 4),
+    [prices, timestampMs]
+  );
+
+  if (points.length < 2) {
+    return (
+      <div className="h-[46px] flex items-center text-[10.5px] font-mono text-[#64748B]">
+        Upcoming / outside Coinbase BTC window
+      </div>
+    );
+  }
+
+  const w = 180;
+  const h = 46;
+  const minP = Math.min(...points.map((p) => p.pctFromEvent), -2);
+  const maxP = Math.max(...points.map((p) => p.pctFromEvent), 2);
+  const spanP = Math.max(2, maxP - minP);
+  const minHr = points[0]!.hourOffset;
+  const maxHr = points[points.length - 1]!.hourOffset;
+  const spanHr = Math.max(1, maxHr - minHr);
+
+  const mapX = (hr: number) => 4 + ((hr - minHr) / spanHr) * (w - 8);
+  const mapY = (pct: number) => h - 6 - ((pct - minP) / spanP) * (h - 12);
+
+  const pathD = points
+    .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${mapX(pt.hourOffset).toFixed(1)} ${mapY(pt.pctFromEvent).toFixed(1)}`)
+    .join(' ');
+  const zeroX = mapX(0);
+  const zeroY = mapY(0);
+
+  return (
+    <svg width={w} height={h} className="block overflow-visible">
+      <line x1={4} x2={w - 4} y1={zeroY} y2={zeroY} stroke="#E2E8F0" strokeDasharray="2 2" />
+      <line x1={zeroX} x2={zeroX} y1={2} y2={h - 2} stroke="#94A3B8" strokeDasharray="2 2" />
+      <path d={pathD} fill="none" stroke={color} strokeWidth={1.7} strokeLinejoin="round" />
+      <circle cx={zeroX} cy={zeroY} r={2.8} fill={color} stroke="#FFFFFF" strokeWidth={1.2} />
+    </svg>
+  );
+};
+
+export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
+  selectedEvent,
+  selectedEntityName,
+  selectedDate,
+  allEvents,
+  edges,
+  entityProfiles,
+  entityRelations,
+  prices,
+  timezone,
+  compareEventIds,
+  discoveredLinks,
+  onSelectEvent,
+  onSelectEntity,
+  onSelectDate,
+  onToggleCompare,
+  onClearCompare,
+  onCreateLink,
+  onDeleteLink,
+  onDeleteEvent,
+  onCreateEntityRelation,
+  onDeleteEntityRelation,
+}) => {
+  // Event causal link creation state
+  const [linkTargetId, setLinkTargetId] = useState<string>('');
+  const [linkDirection, setLinkDirection] = useState<'outgoing' | 'incoming'>('outgoing');
+  const [linkType, setLinkType] = useState<'triggered' | 'amplified' | 'preceded' | 'mitigated'>(
+    'triggered'
+  );
+  const [linkLabel, setLinkLabel] = useState<string>('');
+  const [submittingLink, setSubmittingLink] = useState(false);
+
+  // Entity-to-entity relation creation state
+  const [relTargetEntity, setRelTargetEntity] = useState<string>('');
+  const [relType, setRelType] = useState<
+    'affiliated_with' | 'acquaintance_of' | 'competes_with' | 'collaborates_with'
+  >('affiliated_with');
+  const [relLabel, setRelLabel] = useState<string>('');
+  const [submittingRel, setSubmittingRel] = useState(false);
+
+  const eventMap = useMemo(() => new Map(allEvents.map((e) => [e.id, e])), [allEvents]);
+  const compareEvents = useMemo(
+    () => compareEventIds.map((id) => eventMap.get(id)).filter((e): e is MarketEventNode => Boolean(e)),
+    [compareEventIds, eventMap]
+  );
+
+  const allEntityNames = useMemo(() => {
+    const set = new Set<string>();
+    entityProfiles.forEach((p) => set.add(p.name));
+    allEvents.forEach((e) => e.entities.forEach((ent) => set.add(ent)));
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [entityProfiles, allEvents]);
+
+  // 1. SIDE-BY-SIDE COMPARISON MODE (when 2+ events are pinned)
+  if (compareEvents.length >= 2) {
+    return (
+      <aside className="bg-white border border-[#DDE4EC] rounded-xl overflow-hidden">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-[#E5ECF2] bg-[#FAFBFD]">
+          <div className="flex items-center gap-2">
+            <GitCompare className="w-4 h-4 text-[#0F766E]" />
+            <h2 className="text-sm font-semibold text-[#142130]">
+              Side-by-Side Event Comparison ({compareEvents.length})
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClearCompare}
+            className="text-xs font-medium text-[#526478] hover:text-[#142130]"
+          >
+            Clear pinned
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[#E5ECF2]">
+          {compareEvents.map((ev) => {
+            const cat = CATEGORY_META[ev.category];
+            return (
+              <div key={ev.id} className="p-4 flex flex-col justify-between gap-3">
+                <div>
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-[#526478] mb-1">
+                    <span className="font-mono tabular-nums">{formatEventTime(ev, timezone)}</span>
+                    <button
+                      type="button"
+                      onClick={() => onToggleCompare(ev.id)}
+                      aria-label="Remove from comparison"
+                      className="text-[#94A3B8] hover:text-[#142130]"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onSelectEvent(ev.id)}
+                    className="text-left text-sm font-semibold text-[#142130] hover:text-[#0F766E] leading-snug"
+                  >
+                    {ev.shortLabel}
+                  </button>
+                  <p className="text-xs text-[#526478] mt-1 leading-relaxed">{ev.summary}</p>
+                </div>
+
+                <div className="space-y-2.5 pt-2.5 border-t border-[#EDF1F5]">
+                  <div className="grid grid-cols-3 gap-2 font-mono text-xs tabular-nums">
+                    <div>
+                      <span className="block text-[10px] font-sans text-[#64748B]">BTC Spot</span>
+                      <span className="font-semibold text-[#142130]">
+                        {formatBtcPrice(ev.btcPriceAtTime)}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="block text-[10px] font-sans text-[#64748B]">1h Move</span>
+                      <span
+                        className={`font-semibold ${
+                          (ev.btcMove1hPct ?? 0) < 0
+                            ? 'text-[#BE123C]'
+                            : (ev.btcMove1hPct ?? 0) > 0
+                              ? 'text-[#0F766E]'
+                              : 'text-[#64748B]'
+                        }`}
+                      >
+                        {formatPct(ev.btcMove1hPct)}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="block text-[10px] font-sans text-[#64748B]">24h Move</span>
+                      <span
+                        className={`font-semibold ${
+                          (ev.btcMove24hPct ?? 0) < 0
+                            ? 'text-[#BE123C]'
+                            : (ev.btcMove24hPct ?? 0) > 0
+                              ? 'text-[#0F766E]'
+                              : 'text-[#64748B]'
+                        }`}
+                      >
+                        {formatPct(ev.btcMove24hPct)}
+                      </span>
+                    </div>
+                  </div>
+                  <div>
+                    <span className="block text-[10px] text-[#64748B] mb-1">
+                      ±4d Coinbase BTC trajectory
+                    </span>
+                    <MiniWindowSparkline
+                      prices={prices}
+                      timestampMs={ev.timestampMs}
+                      color={cat.color}
+                    />
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </aside>
+    );
+  }
+
+  // 2. ENTITY / ORGANISATION / PERSON / ACQUAINTANCE INSPECTOR
+  if (selectedEntityName) {
+    const lower = selectedEntityName.toLowerCase();
+    const profile = entityProfiles.find((p) => p.name.toLowerCase() === lower);
+    const linkedRelations = entityRelations.filter(
+      (r) => r.sourceEntity.toLowerCase() === lower || r.targetEntity.toLowerCase() === lower
+    );
+    const linkedEvents = allEvents
+      .filter((e) => e.entities.some((ent) => ent.toLowerCase() === lower))
+      .sort((a, b) => b.timestampMs - a.timestampMs);
+
+    const handleAddRel = async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!relTargetEntity.trim()) return;
+      setSubmittingRel(true);
+      try {
+        await onCreateEntityRelation({
+          sourceEntity: profile?.name ?? selectedEntityName,
+          targetEntity: relTargetEntity.trim(),
+          type: relType,
+          label: relLabel.trim() || RELATION_LABELS[relType],
+        });
+        setRelTargetEntity('');
+        setRelLabel('');
+      } finally {
+        setSubmittingRel(false);
+      }
+    };
+
+    return (
+      <aside className="bg-white border border-[#DDE4EC] rounded-xl overflow-hidden flex flex-col">
+        <div className="px-4 py-3.5 border-b border-[#E5ECF2] bg-[#FAFBFD]">
+          <div className="flex items-center justify-between gap-2 text-[11px] font-mono uppercase tracking-wider text-[#526478] mb-1">
+            <span className="inline-flex items-center gap-1.5 text-[#0F766E] font-semibold">
+              {profile?.entityType === 'person' ? (
+                <User className="w-3.5 h-3.5" />
+              ) : (
+                <Building2 className="w-3.5 h-3.5" />
+              )}
+              {profile?.entityType?.replace('_', ' ') ?? 'Organisation / Player'}
+            </span>
+            <span>{linkedEvents.length} events</span>
+          </div>
+          <h2 className="text-base font-bold text-[#142130] tracking-tight">
+            {profile?.name ?? selectedEntityName}
+          </h2>
+          {profile?.role && (
+            <p className="text-xs text-[#526478] mt-0.5">{profile.role}</p>
+          )}
+        </div>
+
+        <div className="p-4 space-y-5 overflow-y-auto max-h-[680px]">
+          {/* Linked Organisations, People & Acquaintances */}
+          <div>
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-[#526478] mb-2">
+              Organisations, Acquaintances & Rivals ({linkedRelations.length})
+            </h3>
+            {linkedRelations.length === 0 ? (
+              <p className="text-xs text-[#64748B]">
+                No direct organisation or acquaintance links yet. Add one below to enrich the network.
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {linkedRelations.map((rel) => {
+                  const isSource = rel.sourceEntity.toLowerCase() === lower;
+                  const other = isSource ? rel.targetEntity : rel.sourceEntity;
+                  return (
+                    <div
+                      key={rel.id}
+                      className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border border-[#E5ECF2] bg-[#FAFBFD]"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onSelectEntity(other)}
+                        className="text-left min-w-0 flex-1"
+                      >
+                        <span className="block text-xs font-semibold text-[#142130] hover:text-[#0F766E] truncate">
+                          {other}
+                        </span>
+                        <span className="block text-[11px] text-[#526478]">
+                          {RELATION_LABELS[rel.type]} · {rel.label}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Remove entity link"
+                        onClick={() => onDeleteEntityRelation(rel.id)}
+                        className="p-1 text-[#94A3B8] hover:text-[#BE123C]"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Add Entity Link Form */}
+            <form
+              onSubmit={handleAddRel}
+              className="mt-3 p-3 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] space-y-2"
+            >
+              <span className="block text-[11px] font-semibold text-[#334155]">
+                Link to Organisation or Acquaintance
+              </span>
+              <div className="grid grid-cols-1 gap-2">
+                <input
+                  type="text"
+                  list="entity-suggestions"
+                  value={relTargetEntity}
+                  onChange={(e) => setRelTargetEntity(e.target.value)}
+                  placeholder="Pick or type person / organisation..."
+                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-[#CBD5E1] rounded-md text-[#142130] focus:outline-none focus:border-[#0F766E]"
+                />
+                <datalist id="entity-suggestions">
+                  {allEntityNames
+                    .filter((n) => n.toLowerCase() !== lower)
+                    .map((n) => (
+                      <option key={n} value={n} />
+                    ))}
+                </datalist>
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    value={relType}
+                    onChange={(e) =>
+                      setRelType(
+                        e.target.value as
+                          | 'affiliated_with'
+                          | 'acquaintance_of'
+                          | 'competes_with'
+                          | 'collaborates_with'
+                      )
+                    }
+                    className="px-2 py-1.5 text-xs bg-white border border-[#CBD5E1] rounded-md text-[#142130]"
+                  >
+                    <option value="affiliated_with">Affiliated With</option>
+                    <option value="acquaintance_of">Acquaintance / Connected</option>
+                    <option value="collaborates_with">Partners / Deals</option>
+                    <option value="competes_with">Competes / Rivals</option>
+                  </select>
+                  <input
+                    type="text"
+                    value={relLabel}
+                    onChange={(e) => setRelLabel(e.target.value)}
+                    placeholder="Role / note (optional)"
+                    className="px-2.5 py-1.5 text-xs bg-white border border-[#CBD5E1] rounded-md text-[#142130]"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={submittingRel || !relTargetEntity.trim()}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#142130] text-white rounded-md hover:bg-[#1E293B] disabled:opacity-50"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Save Network Connection
+                </button>
+              </div>
+            </form>
+          </div>
+
+          {/* Events involving this Entity */}
+          <div>
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-[#526478] mb-2">
+              Linked Market Events ({linkedEvents.length})
+            </h3>
+            <div className="space-y-2">
+              {linkedEvents.slice(0, 14).map((ev) => (
+                <button
+                  key={ev.id}
+                  type="button"
+                  onClick={() => onSelectEvent(ev.id)}
+                  className="w-full text-left p-2.5 rounded-lg border border-[#E5ECF2] hover:border-[#0F766E] bg-white transition-colors"
+                >
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-[#526478] mb-0.5">
+                    <span>{formatShortDate(ev.date)}</span>
+                    <span
+                      className={
+                        (ev.btcMove24hPct ?? 0) < 0
+                          ? 'text-[#BE123C] font-semibold'
+                          : (ev.btcMove24hPct ?? 0) > 0
+                            ? 'text-[#0F766E] font-semibold'
+                            : ''
+                      }
+                    >
+                      {ev.btcMove24hPct !== null
+                        ? `${formatPct(ev.btcMove24hPct)} (24h)`
+                        : formatBtcPrice(ev.btcPriceAtTime)}
+                    </span>
+                  </div>
+                  <span className="block text-xs font-semibold text-[#142130] leading-snug">
+                    {ev.shortLabel}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </aside>
+    );
+  }
+
+  // 3. DATE NODE INSPECTOR
+  if (selectedDate) {
+    const dayEvents = allEvents
+      .filter((e) => e.date === selectedDate)
+      .sort((a, b) => a.timestampMs - b.timestampMs);
+
+    return (
+      <aside className="bg-white border border-[#DDE4EC] rounded-xl overflow-hidden flex flex-col">
+        <div className="px-4 py-3.5 border-b border-[#E5ECF2] bg-[#FAFBFD]">
+          <div className="flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-[#526478] mb-1">
+            <Calendar className="w-3.5 h-3.5 text-[#2546A6]" />
+            Date Graph Node
+          </div>
+          <h2 className="text-base font-bold text-[#142130]">{formatShortDate(selectedDate)}</h2>
+          <p className="text-xs text-[#526478]">
+            {dayEvents.length} {dayEvents.length === 1 ? 'event' : 'events'} recorded on this UTC date
+          </p>
+        </div>
+
+        <div className="p-4 space-y-2.5 overflow-y-auto max-h-[680px]">
+          {dayEvents.map((ev) => (
+            <button
+              key={ev.id}
+              type="button"
+              onClick={() => onSelectEvent(ev.id)}
+              className="w-full text-left p-3 rounded-lg border border-[#E5ECF2] hover:border-[#0F766E] bg-white transition-colors"
+            >
+              <div className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-[#526478] mb-1">
+                <span>{formatEventTime(ev, timezone)}</span>
+                <span
+                  className={
+                    (ev.btcMove24hPct ?? 0) < 0
+                      ? 'text-[#BE123C] font-semibold'
+                      : (ev.btcMove24hPct ?? 0) > 0
+                        ? 'text-[#0F766E] font-semibold'
+                        : ''
+                  }
+                >
+                  {formatBtcPrice(ev.btcPriceAtTime)} · {formatPct(ev.btcMove24hPct)}
+                </span>
+              </div>
+              <p className="text-xs font-semibold text-[#142130] leading-snug">{ev.shortLabel}</p>
+              <p className="text-[11px] text-[#526478] mt-1 line-clamp-2">{ev.summary}</p>
+            </button>
+          ))}
+        </div>
+      </aside>
+    );
+  }
+
+  // 4. EVENT INSPECTOR (DEFAULT)
+  if (!selectedEvent) {
+    return (
+      <aside className="bg-white border border-[#DDE4EC] rounded-xl p-5 text-sm text-[#526478]">
+        Select any event on the BTC timeline or any card in the network graph to inspect market impact,
+        linked organisations, and causal sequences.
+      </aside>
+    );
+  }
+
+  const cat = CATEGORY_META[selectedEvent.category];
+  const isCompared = compareEventIds.includes(selectedEvent.id);
+  const incoming = edges.filter((e) => e.target === selectedEvent.id && eventMap.has(e.source));
+  const outgoing = edges.filter((e) => e.source === selectedEvent.id && eventMap.has(e.target));
+
+  const relevantDiscovered = discoveredLinks.filter(
+    (d) => d.sourceEventId === selectedEvent.id || d.targetEventId === selectedEvent.id
+  );
+
+  const handleLinkSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!linkTargetId) return;
+    setSubmittingLink(true);
+    try {
+      await onCreateLink({
+        source: linkDirection === 'outgoing' ? selectedEvent.id : linkTargetId,
+        target: linkDirection === 'outgoing' ? linkTargetId : selectedEvent.id,
+        type: linkType,
+        label: linkLabel.trim() || RELATION_LABELS[linkType],
+      });
+      setLinkTargetId('');
+      setLinkLabel('');
+    } finally {
+      setSubmittingLink(false);
+    }
+  };
+
+  return (
+    <aside className="bg-white border border-[#DDE4EC] rounded-xl overflow-hidden flex flex-col">
+      {/* Event Header */}
+      <div className="px-4 py-3.5 border-b border-[#E5ECF2] bg-[#FAFBFD]">
+        <div className="flex items-center justify-between gap-2 text-[11px] text-[#526478] mb-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span
+              className="w-2 h-2 rounded-full shrink-0"
+              style={{ backgroundColor: cat.color }}
+            />
+            <span className="font-semibold" style={{ color: cat.color }}>
+              {cat.label}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="capitalize">{selectedEvent.confidence}</span>
+            {selectedEvent.status !== 'occurred' && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono uppercase text-[10px] font-semibold text-[#2546A6]">
+                  {selectedEvent.status}
+                </span>
+              </>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => onToggleCompare(selectedEvent.id)}
+            className={`px-2 py-0.5 text-[11px] font-medium rounded border transition-colors ${
+              isCompared
+                ? 'bg-[#0F766E] text-white border-[#0F766E]'
+                : 'bg-white text-[#475569] border-[#CBD5E1] hover:border-[#0F766E]'
+            }`}
+          >
+            {isCompared ? 'Pinned' : 'Compare'}
+          </button>
+        </div>
+
+        <h2 className="text-[15px] font-bold text-[#142130] leading-snug tracking-tight">
+          {selectedEvent.shortLabel}
+        </h2>
+
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1.5 text-[11px] font-mono text-[#526478] tabular-nums">
+          <button
+            type="button"
+            onClick={() => onSelectDate(selectedEvent.date)}
+            className="inline-flex items-center gap-1 hover:text-[#2546A6] underline decoration-[#CBD5E1] underline-offset-2"
+          >
+            <Calendar className="w-3 h-3" />
+            {formatEventTime(selectedEvent, timezone)}
+          </button>
+        </div>
+      </div>
+
+      <div className="p-4 space-y-4 overflow-y-auto max-h-[680px]">
+        {/* Market Reaction Snapshot */}
+        <div className="grid grid-cols-3 gap-2 p-3 rounded-lg bg-[#F8FAFC] border border-[#E5ECF2] font-mono tabular-nums">
+          <div>
+            <span className="block text-[10px] font-sans uppercase tracking-wider text-[#64748B]">
+              BTC Spot
+            </span>
+            <span className="text-sm font-bold text-[#142130]">
+              {formatBtcPrice(selectedEvent.btcPriceAtTime)}
+            </span>
+          </div>
+          <div>
+            <span className="block text-[10px] font-sans uppercase tracking-wider text-[#64748B]">
+              1h Move
+            </span>
+            <span
+              className={`text-sm font-bold ${
+                (selectedEvent.btcMove1hPct ?? 0) < 0
+                  ? 'text-[#BE123C]'
+                  : (selectedEvent.btcMove1hPct ?? 0) > 0
+                    ? 'text-[#0F766E]'
+                    : 'text-[#64748B]'
+              }`}
+            >
+              {formatPct(selectedEvent.btcMove1hPct)}
+            </span>
+          </div>
+          <div>
+            <span className="block text-[10px] font-sans uppercase tracking-wider text-[#64748B]">
+              24h Move
+            </span>
+            <span
+              className={`text-sm font-bold ${
+                (selectedEvent.btcMove24hPct ?? 0) < 0
+                  ? 'text-[#BE123C]'
+                  : (selectedEvent.btcMove24hPct ?? 0) > 0
+                    ? 'text-[#0F766E]'
+                    : 'text-[#64748B]'
+              }`}
+            >
+              {formatPct(selectedEvent.btcMove24hPct)}
+            </span>
+          </div>
+        </div>
+
+        {/* Local ±4d Trajectory */}
+        <div className="flex items-center justify-between gap-2 px-1">
+          <div>
+            <span className="block text-[11px] font-semibold text-[#334155]">
+              ±4d BTC Reaction Curve
+            </span>
+            <span className="block text-[10.5px] text-[#64748B]">
+              Coinbase spot centered at event
+            </span>
+          </div>
+          <MiniWindowSparkline
+            prices={prices}
+            timestampMs={selectedEvent.timestampMs}
+            color={cat.color}
+          />
+        </div>
+
+        {/* Full Spreadsheet Description */}
+        <div>
+          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#526478] mb-1">
+            Event Details
+          </h3>
+          <p className="text-xs text-[#1E293B] leading-relaxed">{selectedEvent.summary}</p>
+          {selectedEvent.confidenceNote && (
+            <p className="text-[11px] text-[#64748B] mt-1.5 italic">
+              Confidence note: {selectedEvent.confidenceNote}
+            </p>
+          )}
+        </div>
+
+        {/* Who Benefits / Competing Solution */}
+        {selectedEvent.whoBenefits && (
+          <div className="p-3 rounded-lg bg-[#F4F8FB] border border-[#E2EAF2]">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#334155] mb-1">
+              Who Benefits / Competing Solution
+            </h3>
+            <p className="text-xs text-[#1E293B] leading-relaxed">{selectedEvent.whoBenefits}</p>
+          </div>
+        )}
+
+        {/* Clickable Entities / Players (Pivot directly into Entity Network!) */}
+        <div>
+          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#526478] mb-1.5">
+            Players, People & Organisations
+          </h3>
+          <div className="flex flex-wrap gap-1.5">
+            {selectedEvent.entities.map((ent) => {
+              const prof = entityProfiles.find(
+                (p) => p.name.toLowerCase() === ent.toLowerCase()
+              );
+              const relCount = entityRelations.filter(
+                (r) =>
+                  r.sourceEntity.toLowerCase() === ent.toLowerCase() ||
+                  r.targetEntity.toLowerCase() === ent.toLowerCase()
+              ).length;
+              return (
+                <button
+                  key={ent}
+                  type="button"
+                  onClick={() => onSelectEntity(ent)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md border border-[#CBD5E1] bg-white text-[#142130] hover:border-[#0F766E] hover:text-[#0F766E] transition-colors"
+                >
+                  {prof?.entityType === 'person' ? (
+                    <User className="w-3 h-3 text-[#0F766E]" />
+                  ) : (
+                    <Building2 className="w-3 h-3 text-[#2546A6]" />
+                  )}
+                  <span>{ent}</span>
+                  {relCount > 0 && (
+                    <span className="font-mono text-[10px] text-[#64748B]">({relCount})</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Causal Sequence Links */}
+        <div className="space-y-2.5 pt-2 border-t border-[#EDF1F5]">
+          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#526478]">
+            Causal Event Chain ({incoming.length + outgoing.length})
+          </h3>
+
+          {incoming.length > 0 && (
+            <div className="space-y-1.5">
+              <span className="block text-[10.5px] font-medium text-[#64748B]">
+                Upstream Drivers
+              </span>
+              {incoming.map((ed) => {
+                const src = eventMap.get(ed.source);
+                if (!src) return null;
+                return (
+                  <div
+                    key={ed.id}
+                    className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md border border-[#E5ECF2] bg-[#FAFBFD]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onSelectEvent(src.id)}
+                      className="text-left min-w-0 flex-1"
+                    >
+                      <span className="block text-[10.5px] font-mono text-[#526478]">
+                        {formatShortDate(src.date)} · {RELATION_LABELS[ed.type]}
+                      </span>
+                      <span className="block text-xs font-semibold text-[#142130] hover:text-[#0F766E] truncate">
+                        {src.shortLabel}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Delete causal link"
+                      onClick={() => onDeleteLink(ed.id)}
+                      className="p-1 text-[#94A3B8] hover:text-[#BE123C]"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {outgoing.length > 0 && (
+            <div className="space-y-1.5">
+              <span className="block text-[10.5px] font-medium text-[#64748B]">
+                Downstream Effects
+              </span>
+              {outgoing.map((ed) => {
+                const tgt = eventMap.get(ed.target);
+                if (!tgt) return null;
+                return (
+                  <div
+                    key={ed.id}
+                    className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md border border-[#E5ECF2] bg-[#FAFBFD]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onSelectEvent(tgt.id)}
+                      className="text-left min-w-0 flex-1"
+                    >
+                      <span className="block text-[10.5px] font-mono text-[#BE123C]">
+                        {RELATION_LABELS[ed.type]} → {formatShortDate(tgt.date)}
+                      </span>
+                      <span className="block text-xs font-semibold text-[#142130] hover:text-[#0F766E] truncate">
+                        {tgt.shortLabel}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Delete causal link"
+                      onClick={() => onDeleteLink(ed.id)}
+                      className="p-1 text-[#94A3B8] hover:text-[#BE123C]"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Graph-discovered candidate links */}
+          {relevantDiscovered.length > 0 && (
+            <div className="space-y-1.5 pt-1">
+              <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[#0F766E]">
+                <Sparkles className="w-3 h-3" />
+                Suggested Connections
+              </span>
+              {relevantDiscovered.slice(0, 3).map((d) => {
+                const otherId =
+                  d.sourceEventId === selectedEvent.id ? d.targetEventId : d.sourceEventId;
+                const other = eventMap.get(otherId);
+                if (!other) return null;
+                return (
+                  <div
+                    key={d.id}
+                    className="flex items-center justify-between gap-2 p-2 rounded-md border border-dashed border-[#CBD5E1] bg-white"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <span className="block text-xs font-medium text-[#142130] truncate">
+                        {other.shortLabel}
+                      </span>
+                      <span className="block text-[10.5px] text-[#64748B]">{d.reason}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onCreateLink({
+                          source: d.sourceEventId,
+                          target: d.targetEventId,
+                          type: d.suggestedType,
+                          label: d.reason,
+                        })
+                      }
+                      className="shrink-0 px-2 py-1 text-[11px] font-medium rounded bg-[#EDF7F6] text-[#0F766E] hover:bg-[#0F766E] hover:text-white transition-colors"
+                    >
+                      Link
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Add Manual Causal Link */}
+          <form
+            onSubmit={handleLinkSubmit}
+            className="p-2.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] space-y-2"
+          >
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#334155]">
+              <Link2 className="w-3 h-3" />
+              Add Causal Link
+            </span>
+            <div className="grid grid-cols-2 gap-1.5">
+              <select
+                value={linkDirection}
+                onChange={(e) => setLinkDirection(e.target.value as 'outgoing' | 'incoming')}
+                className="px-2 py-1 text-xs bg-white border border-[#CBD5E1] rounded"
+              >
+                <option value="outgoing">This event →</option>
+                <option value="incoming">← Driven by</option>
+              </select>
+              <select
+                value={linkType}
+                onChange={(e) =>
+                  setLinkType(
+                    e.target.value as 'triggered' | 'amplified' | 'preceded' | 'mitigated'
+                  )
+                }
+                className="px-2 py-1 text-xs bg-white border border-[#CBD5E1] rounded"
+              >
+                <option value="triggered">Triggered</option>
+                <option value="amplified">Amplified</option>
+                <option value="preceded">Preceded</option>
+                <option value="mitigated">Countered</option>
+              </select>
+            </div>
+            <select
+              value={linkTargetId}
+              onChange={(e) => setLinkTargetId(e.target.value)}
+              className="w-full px-2 py-1 text-xs bg-white border border-[#CBD5E1] rounded"
+            >
+              <option value="">Select target event...</option>
+              {allEvents
+                .filter((e) => e.id !== selectedEvent.id)
+                .map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.date} — {e.shortLabel}
+                  </option>
+                ))}
+            </select>
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={linkLabel}
+                onChange={(e) => setLinkLabel(e.target.value)}
+                placeholder="Mechanism note (optional)"
+                className="flex-1 px-2 py-1 text-xs bg-white border border-[#CBD5E1] rounded"
+              />
+              <button
+                type="submit"
+                disabled={!linkTargetId || submittingLink}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-[#142130] text-white rounded hover:bg-[#1E293B] disabled:opacity-50"
+              >
+                <ArrowRight className="w-3 h-3" />
+                Add
+              </button>
+            </div>
+          </form>
+        </div>
+
+        {/* Sources & Actions */}
+        {selectedEvent.sources.length > 0 && (
+          <div className="pt-2 border-t border-[#EDF1F5]">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#526478] mb-1.5">
+              Sources ({selectedEvent.sources.length})
+            </h3>
+            <ul className="space-y-1">
+              {selectedEvent.sources.map((src, idx) => (
+                <li key={idx} className="text-xs">
+                  {src.url ? (
+                    <a
+                      href={src.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[#2546A6] hover:underline break-all"
+                    >
+                      <ExternalLink className="w-3 h-3 shrink-0" />
+                      {src.title}
+                    </a>
+                  ) : (
+                    <span className="text-[#526478]">{src.title}</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {selectedEvent.addedBy !== 'sheet' && (
+          <div className="pt-2 border-t border-[#EDF1F5] flex justify-end">
+            <button
+              type="button"
+              onClick={() => onDeleteEvent(selectedEvent.id)}
+              className="inline-flex items-center gap-1 text-xs text-[#BE123C] hover:underline"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Remove added event
+            </button>
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+};

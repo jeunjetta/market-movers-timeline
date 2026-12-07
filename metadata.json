@@ -1,0 +1,8 @@
+{
+  "name": "MarketMoversTimeline",
+  "description": "Use the data provided in all the sheets of the attached spreadsheet. The image is a rudimentary example of the timeline visualisation with bitcoin pice (in this case) as comparison backdrop",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

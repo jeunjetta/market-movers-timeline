@@ -1,0 +1,62 @@
+# Design Choices & Architecture Decisions (ADRs)
+
+## System Overview
+
+```
+Browser (React 19 SPA)
+  ├─ src/App.tsx                        — Workspace shell (Compare / Timeline / Network / Ledger)
+  ├─ src/components/MarketTimeline.tsx  — Coinbase BTC chart, 1h/24h histogram, lenses, search, feed
+  ├─ src/components/CausalGraphView.tsx — Interactive SVG architectural-card knowledge graph
+  ├─ src/components/EventDetailPanel.tsx— Event dossier, local +/-5d BTC window, compare & link tools
+  ├─ src/components/EventsLedgerView.tsx— Full sortable/filterable spreadsheet ledger
+  └─ src/components/ResearchAndAddModal.tsx — Online Gemini research, manual entry, CSV/XLSX import, feed sync
+          │  REST (/api/market/*) + Live SSE (/api/market/stream)
+          ▼
+Node Full-Stack Server (server.ts → server/index.ts)
+  ├─ server/market-graph-store.ts — File-backed store (data/market_graph.json), fs.watch, SSE fanout, feed poller
+  ├─ server/seed-market-data.ts   — Multi-sheet XLSX/CSV ingestion, canonical entity profiles & causal edges
+  ├─ server/btc-price-feed.ts     — Real Coinbase Exchange BTC-USD candle fetcher + disk cache
+  └─ server/market-research.ts    — Gemini web-grounded event research & extraction
+```
+
+---
+
+## Architecture Decision Records
+
+### ADR-001: Calm Institutional Visual Palette (Zero Orange / Yellow)
+- **Context**: The finance timeline template used loud orange/yellow styling; user wanted a cleaner, calmer, trustworthy aesthetic that isn't overly stiff.
+- **Decision**: Cool neutral slate canvas (`#F7F9FB` / `#FFFFFF`), hairline borders (`#DDE4EC`), deep teal primary (`#0F766E`), steel indigo price curve (`#2546A6`), muted rose crimson negative shocks (`#BE123C`). Strictly zero orange/yellow accents, zero hand-drawn/cartoon aesthetics, and `tabular-nums` on all prices, percentages, and dates.
+- **Consequences**: High legibility for prolonged analytical reading; clear semantic color contrast between positive moves (teal) and negative drawdowns (rose).
+
+### ADR-002: Real Continuous Coinbase Exchange BTC-USD Candles
+- **Context**: Plotting BTC solely from sparse event-row prices produced jagged approximations that hid true drawdown trajectories.
+- **Decision**: Fetch real continuous candles directly from `https://api.exchange.coinbase.com/products/BTC-USD/candles` (`6h` granularity from Sep 1, 2026 to 14 days ago; `1h` granularity for the latest 14 days), cache to `data/btc_candles_cache.json`, refresh every 30 minutes, and merge with exact event-row spreadsheet quotes.
+- **Consequences**: Accurate hourly precision during sharp shocks (e.g., Dec 1–7 cryptography selloff) with graceful offline fallback to cached candles or spreadsheet quotes if Coinbase is unreachable.
+
+### ADR-003: Exact Spreadsheet Ingestion (`raw: false` + Header Exclusion)
+- **Context**: SheetJS (`xlsx`) defaults to `raw: true`, turning `-13.90%` into `-0.139`, and naive substring header matching (`'1h'`) accidentally matched `'BTC price at the time (prior 1h close)'`.
+- **Decision**: Parse sheets with `{ defval: '', raw: false }` and explicit `exclude` header filters (`exclude: ['price', 'coinbase']`). Support multi-sheet workbooks (Events sheet, Players/Entities sheet, Edges sheet) with deduplication on `date|shortLabel`.
+- **Consequences**: Exact `1h` and `24h` move percentages match the user's spreadsheet to two decimals; dropping in updated spreadsheets works without manual pre-formatting.
+
+### ADR-004: Zero-Overlap Tablet-First Timeline Chart
+- **Context**: Inline SVG text callouts overlapped and truncated to 3–4 words on split-screen tablets and smaller devices.
+- **Decision**: Replace inline SVG text boxes with collision-free numbered catalyst pins (`1`–`6`, enforced ≥38px apart), paired with:
+  1. A full-sentence live readout bar directly above the chart, and
+  2. A clickable full-sentence **Key Catalysts** list directly beneath the SVG.
+  For windows with zero historical BTC points (future scheduled events), replace the empty dollar grid with a hatched scheduled timeline track, auto-select the matched event on `Zoom`, and show a 1-tap **Back to Live BTC** banner.
+- **Consequences**: Complete readability on phones, split-screen tablets, and wide monitors with zero clipped text.
+
+### ADR-005: Architectural Card Knowledge Graph
+- **Context**: Force-directed circular blobs created unreadable hairballs and looked informal.
+- **Decision**: Render crisp architectural cards (`244×80` / `264×88` for events with dates in the card header, `226×70` for entities, `216×66` for dates) across three clean structured modes: **Focused Neighborhood**, **People & Orgs**, and **Causal Chains**, plus pan/zoom and click-to-inspect.
+- **Consequences**: Dates, actors, and causal arrows remain legible without overlapping nodes; easy to trace upstream triggers and downstream cascades.
+
+### ADR-006: Signal-Over-Noise Filtering & Semantic Search
+- **Context**: Raw spreadsheets contain ~193 rows including running commentary/rumors that visually clutter the BTC curve; natural queries like `"cryptography"` or `"RSI"` missed rows phrased as `"PQC"`, `"lattice"`, or `"P=BQP"`.
+- **Decision**: Default to **Key Movers** mode (hides commentary unless accompanied by ≥5% 24h or ≥2% 1h move) with 1-click toggles for **Major Shocks** and **All Rows**. Add **Storyline Lenses** with 4-step **Crux Summaries** and synonym-expanded search (`SEARCH_SYNONYM_GROUPS`).
+- **Consequences**: Users immediately see what moved the market and can isolate specific narratives (e.g., the Dec 1–5 Cryptography & AI scare) in one click.
+
+### ADR-007: Live Real-Time Updates via SSE & File Watchers
+- **Context**: Dataset is updated frequently (daily spreadsheet edits, manual additions, AI research additions, or auto-sync feeds).
+- **Decision**: `MarketGraphStore` persists to `data/market_graph.json`, watches both `market_graph.json` and the attached spreadsheet with `fs.watch`, polls optional remote feed URLs, and broadcasts updates over Server-Sent Events (`GET /api/market/stream`).
+- **Consequences**: Open browser sessions update live without refreshing. *(Trade-off on Cloud Run: local disk is ephemeral across container restarts; see `docs/DEPLOYMENT.md` and `docs/TASKS.md`.)*

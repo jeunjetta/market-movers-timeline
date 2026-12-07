@@ -1,0 +1,782 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  FileSpreadsheet,
+  Globe,
+  Plus,
+  Search,
+  X,
+} from 'lucide-react';
+import {
+  CATEGORY_GROUPS,
+  CATEGORY_META,
+  type ConfidenceLevel,
+  type DisplayTimezone,
+  type EventStatus,
+  type ImpactDirection,
+  type MarketEventCategory,
+  type MarketGraphDataset,
+} from './types/market-graph';
+import {
+  discoverPotentialRelationships,
+  getDatasetSummaryStats,
+  isEventMatchingSignal,
+  matchesEventSearch,
+  matchesStorylineLens,
+  type SignalFilterMode,
+  type StorylineLensId,
+} from './lib/graph-analytics';
+import { MarketTimeline, type TimelineOrientation } from './components/MarketTimeline';
+import { CausalGraphView } from './components/CausalGraphView';
+import { EventDetailPanel } from './components/EventDetailPanel';
+import { EventsLedgerView } from './components/EventsLedgerView';
+import { ResearchAndAddModal, type ModalTab } from './components/ResearchAndAddModal';
+
+type WorkspaceView = 'split' | 'timeline' | 'graph' | 'ledger';
+type CategoryGroupKey = 'all' | 'macro' | 'markets' | 'rails' | 'tech' | 'risk';
+type StatusFilter = 'all' | 'occurred' | 'upcoming';
+
+export default function App() {
+  const [dataset, setDataset] = useState<MarketGraphDataset | null>(null);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [view, setView] = useState<WorkspaceView>('split');
+  const [timelineOrientation, setTimelineOrientation] =
+    useState<TimelineOrientation>('horizontal');
+  const [timezone, setTimezone] = useState<DisplayTimezone>('AEDT');
+
+  // Filters (default to Key Movers so running commentary & noisy rows stay hidden unless requested)
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [categoryGroup, setCategoryGroup] = useState<CategoryGroupKey>('all');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [signalMode, setSignalMode] = useState<SignalFilterMode>('movers');
+  const [storylineLens, setStorylineLens] = useState<StorylineLensId>('all');
+
+  // Synchronized Selection across Timeline, Network Graph, Ledger & Inspector
+  const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
+  const [selectedEntityName, setSelectedEntityName] = useState<string | null>(null);
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [hoveredEventId, setHoveredEventId] = useState<string | null>(null);
+  const [compareEventIds, setCompareEventIds] = useState<string[]>([]);
+
+  // Modal state
+  const [modalOpen, setModalOpen] = useState<boolean>(false);
+  const [modalTab, setModalTab] = useState<ModalTab>('research');
+
+  const pickDefaultEventId = useCallback((data: MarketGraphDataset): string | null => {
+    // Prefer a high-impact real event with rich causal & entity connections (Dec 3 NSA/CISA PQC statement or Dec 4 $41.6k crash)
+    const preferred =
+      data.events.find((e) => /nsa\/cisa\/oncd/i.test(e.summary)) ??
+      data.events.find((e) => /shkreli|41,?679/i.test(e.summary)) ??
+      data.events.find((e) => /binance.*6\.3b|lazarus/i.test(e.summary)) ??
+      data.events.find((e) => e.severity >= 5) ??
+      data.events[0];
+    return preferred?.id ?? null;
+  }, []);
+
+  const fetchDataset = useCallback(async () => {
+    try {
+      const res = await fetch('/api/market/graph');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = (await res.json()) as MarketGraphDataset;
+      setDataset(json);
+      setSelectedEventId((prev) => {
+        if (prev && json.events.some((e) => e.id === prev)) return prev;
+        return pickDefaultEventId(json);
+      });
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load market graph.');
+    } finally {
+      setLoading(false);
+    }
+  }, [pickDefaultEventId]);
+
+  useEffect(() => {
+    void fetchDataset();
+  }, [fetchDataset]);
+
+  // Real-time SSE live updates when spreadsheet or data file updates
+  useEffect(() => {
+    const es = new EventSource('/api/market/stream');
+    es.addEventListener('graph-updated', () => {
+      void fetchDataset();
+    });
+    return () => {
+      es.close();
+    };
+  }, [fetchDataset]);
+
+  const handleSelectEvent = useCallback((id: string) => {
+    setSelectedEventId(id);
+    setSelectedEntityName(null);
+    setSelectedDate(null);
+  }, []);
+
+  const handleSelectEntity = useCallback((name: string) => {
+    setSelectedEntityName(name);
+    setSelectedDate(null);
+  }, []);
+
+  const handleSelectDate = useCallback((date: string) => {
+    setSelectedDate(date);
+    setSelectedEntityName(null);
+  }, []);
+
+  const handleToggleCompare = useCallback((id: string) => {
+    setCompareEventIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev.slice(-2), id]
+    );
+  }, []);
+
+  const handleChangeStorylineLens = useCallback(
+    (lens: StorylineLensId) => {
+      setStorylineLens(lens);
+      if (!dataset) return;
+      if (lens === 'crypto-ai-scare') {
+        const anchor =
+          dataset.events.find((e) => /nsa\/cisa\/oncd/i.test(e.summary)) ??
+          dataset.events.find((e) => /41,?679/i.test(e.summary));
+        if (anchor) handleSelectEvent(anchor.id);
+      } else if (lens === 'nov-cascade') {
+        const anchor =
+          dataset.events.find((e) => /binance.*6\.3b/i.test(e.summary)) ??
+          dataset.events.find((e) => /jensen huang resigns/i.test(e.summary));
+        if (anchor) handleSelectEvent(anchor.id);
+      }
+    },
+    [dataset, handleSelectEvent]
+  );
+
+  // Filtered events (when user explicitly searches or picks a storyline lens, keep matching rows even if low-move)
+  const filteredEvents = useMemo(() => {
+    if (!dataset) return [];
+    const hasSearch = searchQuery.trim().length > 0;
+    return dataset.events.filter((ev) => {
+      if (!matchesStorylineLens(ev, storylineLens)) return false;
+      if (!hasSearch && storylineLens === 'all' && !isEventMatchingSignal(ev, signalMode)) {
+        return false;
+      }
+      if (hasSearch && !matchesEventSearch(ev, searchQuery)) return false;
+      if (categoryGroup !== 'all') {
+        const meta = CATEGORY_META[ev.category];
+        if (meta.group !== categoryGroup) return false;
+      }
+      if (statusFilter === 'occurred' && ev.status !== 'occurred') return false;
+      if (statusFilter === 'upcoming' && ev.status === 'occurred') return false;
+      return true;
+    });
+  }, [dataset, categoryGroup, statusFilter, searchQuery, signalMode, storylineLens]);
+
+  const filteredEventIdSet = useMemo(
+    () => new Set(filteredEvents.map((e) => e.id)),
+    [filteredEvents]
+  );
+
+  const filteredEdges = useMemo(() => {
+    if (!dataset) return [];
+    return dataset.edges.filter(
+      (ed) => filteredEventIdSet.has(ed.source) && filteredEventIdSet.has(ed.target)
+    );
+  }, [dataset, filteredEventIdSet]);
+
+  const selectedEvent = useMemo(() => {
+    if (!dataset || !selectedEventId) return null;
+    return dataset.events.find((e) => e.id === selectedEventId) ?? null;
+  }, [dataset, selectedEventId]);
+
+  const discoveredLinks = useMemo(() => {
+    if (!dataset) return [];
+    return discoverPotentialRelationships(dataset.events, dataset.edges, selectedEventId);
+  }, [dataset, selectedEventId]);
+
+  const summaryStats = useMemo(
+    () => (dataset ? getDatasetSummaryStats(dataset) : null),
+    [dataset]
+  );
+
+  // API Mutations
+  const handleAddEvent = async (payload: {
+    title: string;
+    shortLabel?: string;
+    date: string;
+    category: MarketEventCategory;
+    impactDirection: ImpactDirection;
+    severity: 1 | 2 | 3 | 4 | 5;
+    status?: EventStatus;
+    confidence?: ConfidenceLevel;
+    btcPriceAtTime: number | null;
+    btcMove1hPct: number | null;
+    btcMove24hPct: number | null;
+    summary: string;
+    whoBenefits: string;
+    entities: string[];
+    sources?: { title: string; url?: string }[];
+    addedBy: 'user' | 'search';
+    links?: {
+      targetEventId: string;
+      direction: 'outgoing' | 'incoming';
+      type: 'triggered' | 'amplified' | 'preceded' | 'mitigated';
+      label: string;
+    }[];
+  }) => {
+    const res = await fetch('/api/market/events', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error || 'Failed to add event');
+    if (json.dataset) setDataset(json.dataset as MarketGraphDataset);
+    if (json.event?.id) handleSelectEvent(json.event.id as string);
+  };
+
+  const handleDeleteEvent = async (eventId: string) => {
+    const res = await fetch(`/api/market/events/${encodeURIComponent(eventId)}`, {
+      method: 'DELETE',
+    });
+    const json = await res.json();
+    if (res.ok && json.dataset) {
+      const next = json.dataset as MarketGraphDataset;
+      setDataset(next);
+      setSelectedEventId(pickDefaultEventId(next));
+    }
+  };
+
+  const handleCreateLink = async (payload: {
+    source: string;
+    target: string;
+    type: 'triggered' | 'amplified' | 'preceded' | 'mitigated';
+    label: string;
+  }) => {
+    const res = await fetch('/api/market/edges', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const json = await res.json();
+    if (res.ok && json.dataset) setDataset(json.dataset as MarketGraphDataset);
+  };
+
+  const handleDeleteLink = async (edgeId: string) => {
+    const res = await fetch(`/api/market/edges/${encodeURIComponent(edgeId)}`, {
+      method: 'DELETE',
+    });
+    const json = await res.json();
+    if (res.ok && json.dataset) setDataset(json.dataset as MarketGraphDataset);
+  };
+
+  const handleCreateEntityRelation = async (payload: {
+    sourceEntity: string;
+    targetEntity: string;
+    type: 'affiliated_with' | 'acquaintance_of' | 'competes_with' | 'collaborates_with';
+    label: string;
+  }) => {
+    const res = await fetch('/api/market/entity-relations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const json = await res.json();
+    if (res.ok && json.dataset) setDataset(json.dataset as MarketGraphDataset);
+  };
+
+  const handleDeleteEntityRelation = async (id: string) => {
+    const res = await fetch(`/api/market/entity-relations/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    const json = await res.json();
+    if (res.ok && json.dataset) setDataset(json.dataset as MarketGraphDataset);
+  };
+
+  const handleUploadFile = async (file: File, replaceExisting: boolean) => {
+    const buffer = await file.arrayBuffer();
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i++) {
+      binary += String.fromCharCode(bytes[i]!);
+    }
+    const base64 = btoa(binary);
+
+    const res = await fetch('/api/market/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        filename: file.name,
+        contentBase64: base64,
+        replaceExisting,
+      }),
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error || 'Import failed');
+    if (json.dataset) setDataset(json.dataset as MarketGraphDataset);
+    return {
+      addedEvents: Number(json.addedEvents ?? 0),
+      addedEdges: Number(json.addedEdges ?? 0),
+      addedPrices: Number(json.addedPrices ?? 0),
+      addedEntityRelations: Number(json.addedEntityRelations ?? 0),
+    };
+  };
+
+  const handleConfigureFeed = async (feedUrl: string | null, autoRefreshMinutes: number) => {
+    const res = await fetch('/api/market/sync-config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ feedUrl, autoRefreshMinutes }),
+    });
+    const json = await res.json();
+    if (res.ok && json.dataset) setDataset(json.dataset as MarketGraphDataset);
+  };
+
+  const handleSyncNow = async () => {
+    const res = await fetch('/api/market/sync-now', { method: 'POST' });
+    const json = await res.json();
+    if (res.ok && json.dataset) setDataset(json.dataset as MarketGraphDataset);
+  };
+
+  return (
+    <div className="min-h-screen bg-[#F3F6FA] text-[#142130] flex flex-col">
+      {/* Strict 3-Zone Top Navigation Bar (Clean, Zero Clipping) */}
+      <header className="sticky top-0 z-30 bg-white border-b border-[#DDE4EC]">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5 shrink-0">
+            <span className="font-bold text-[15px] tracking-tight text-[#142130]">
+              MarketMovers
+            </span>
+          </div>
+
+          <nav
+            aria-label="Primary views"
+            className="flex items-center gap-4 sm:gap-6 overflow-x-auto"
+          >
+            {(
+              [
+                { id: 'split', label: 'Compare' },
+                { id: 'timeline', label: 'Timeline' },
+                { id: 'graph', label: 'Network' },
+                { id: 'ledger', label: 'Ledger' },
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setView(item.id)}
+                className={`relative py-4 text-xs sm:text-[13px] font-medium whitespace-nowrap transition-colors ${
+                  view === item.id
+                    ? 'text-[#142130] font-semibold'
+                    : 'text-[#526478] hover:text-[#142130]'
+                }`}
+              >
+                {item.label}
+                {view === item.id && (
+                  <span className="absolute inset-x-0 bottom-0 h-0.5 bg-[#0F766E]" />
+                )}
+              </button>
+            ))}
+          </nav>
+
+          <button
+            type="button"
+            onClick={() => {
+              setModalTab('research');
+              setModalOpen(true);
+            }}
+            className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors whitespace-nowrap"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Add Event
+          </button>
+        </div>
+      </header>
+
+      {/* Main Workspace */}
+      <main className="flex-1 max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-4 space-y-4">
+        {/* Clean Workspace Filter & Action Strip */}
+        <div className="bg-white border border-[#DDE4EC] rounded-xl px-4 py-3 flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {/* Search Box */}
+            <div className="relative flex-1 min-w-[220px] max-w-md">
+              <Search className="w-3.5 h-3.5 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search cryptography, RSA, AI, Fed, Nvidia, hacks..."
+                className="w-full pl-8 pr-8 py-1.5 text-xs bg-[#F8FAFC] border border-[#DDE4EC] rounded-lg text-[#142130] placeholder:text-[#64748B] focus:outline-none focus:bg-white focus:border-[#0F766E]"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#94A3B8] hover:text-[#142130]"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            {/* Dataset Summary Readout (clean plain text with middot separators) */}
+            {summaryStats && (
+              <div className="hidden xl:flex items-center gap-2 text-xs text-[#526478] font-mono tabular-nums">
+                <span className="font-semibold text-[#142130]">
+                  {filteredEvents.length} shown
+                </span>
+                <span aria-hidden="true">/</span>
+                <span>{summaryStats.totalEvents} total</span>
+                <span aria-hidden="true">·</span>
+                <span>{summaryStats.uniqueEntities} players</span>
+                <span aria-hidden="true">·</span>
+                <span>{summaryStats.entityRelationsCount} org links</span>
+              </div>
+            )}
+
+            {/* Right Controls: Timezone + Web Research + Import */}
+            <div className="flex flex-wrap items-center gap-2">
+              <div
+                aria-label="Display timezone"
+                className="inline-flex items-center p-0.5 bg-[#EDF2F7] rounded-lg text-[11px] font-mono"
+              >
+                {(['AEDT', 'UTC', 'ET'] as const).map((tz) => (
+                  <button
+                    key={tz}
+                    type="button"
+                    onClick={() => setTimezone(tz)}
+                    className={`px-2 py-1 rounded-md font-medium transition-colors ${
+                      timezone === tz
+                        ? 'bg-white text-[#142130] shadow-xs'
+                        : 'text-[#526478] hover:text-[#142130]'
+                    }`}
+                  >
+                    {tz}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setModalTab('research');
+                  setModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[#142130] bg-white border border-[#CBD5E1] rounded-lg hover:bg-[#F8FAFC] whitespace-nowrap"
+              >
+                <Globe className="w-3.5 h-3.5 text-[#0F766E]" />
+                Web Search
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setModalTab('sync');
+                  setModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[#142130] bg-white border border-[#CBD5E1] rounded-lg hover:bg-[#F8FAFC] whitespace-nowrap"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 text-[#2546A6]" />
+                Import / Sync
+              </button>
+            </div>
+          </div>
+
+          {/* Category Group + Status Filter Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#F1F5F9]">
+            <div className="flex flex-wrap items-center gap-1">
+              {CATEGORY_GROUPS.map((grp) => (
+                <button
+                  key={grp.key}
+                  type="button"
+                  onClick={() => setCategoryGroup(grp.key)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                    categoryGroup === grp.key
+                      ? 'bg-[#142130] text-white'
+                      : 'text-[#526478] hover:bg-[#EDF2F7] hover:text-[#142130]'
+                  }`}
+                >
+                  {grp.key !== 'all' && (
+                    <span
+                      className="w-1.5 h-1.5 rounded-full"
+                      style={{
+                        backgroundColor: categoryGroup === grp.key ? '#FFFFFF' : grp.color,
+                      }}
+                    />
+                  )}
+                  {grp.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-1 text-xs">
+              {(
+                [
+                  { key: 'all', label: 'All Dates' },
+                  { key: 'occurred', label: 'Occurred' },
+                  { key: 'upcoming', label: 'Upcoming' },
+                ] as const
+              ).map((st) => (
+                <button
+                  key={st.key}
+                  type="button"
+                  onClick={() => setStatusFilter(st.key)}
+                  className={`px-2 py-1 rounded-md text-xs font-medium transition-colors ${
+                    statusFilter === st.key
+                      ? 'bg-[#EDF2F7] text-[#142130] font-semibold'
+                      : 'text-[#64748B] hover:text-[#142130]'
+                  }`}
+                >
+                  {st.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Loading / Error States */}
+        {loading && (
+          <div className="bg-white border border-[#DDE4EC] rounded-xl p-10 text-center text-sm text-[#526478]">
+            Loading market timeline and entity graph...
+          </div>
+        )}
+
+        {error && !loading && (
+          <div className="bg-[#FFF1F2] border border-[#FECDD3] rounded-xl p-4 text-sm text-[#9F1239]">
+            {error}
+          </div>
+        )}
+
+        {/* Active Views */}
+        {dataset && !loading && (
+          <>
+            {view === 'split' && (
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+                <div className="xl:col-span-8 space-y-4">
+                  <MarketTimeline
+                    events={filteredEvents}
+                    totalUnfilteredCount={dataset.events.length}
+                    edges={filteredEdges}
+                    prices={dataset.prices}
+                    timezone={timezone}
+                    signalMode={signalMode}
+                    onChangeSignalMode={setSignalMode}
+                    storylineLens={storylineLens}
+                    onChangeStorylineLens={handleChangeStorylineLens}
+                    searchQuery={searchQuery}
+                    onChangeSearchQuery={setSearchQuery}
+                    selectedEventId={selectedEventId}
+                    hoveredEventId={hoveredEventId}
+                    compareEventIds={compareEventIds}
+                    onSelectEvent={handleSelectEvent}
+                    onHoverEvent={setHoveredEventId}
+                    onToggleCompare={handleToggleCompare}
+                    orientation={timelineOrientation}
+                    onChangeOrientation={setTimelineOrientation}
+                    compact
+                  />
+
+                  <CausalGraphView
+                    events={filteredEvents}
+                    edges={filteredEdges}
+                    entityProfiles={dataset.entityProfiles}
+                    entityRelations={dataset.entityRelations}
+                    selectedEventId={selectedEventId}
+                    selectedEntityName={selectedEntityName}
+                    selectedDate={selectedDate}
+                    hoveredEventId={hoveredEventId}
+                    onSelectEvent={handleSelectEvent}
+                    onSelectEntity={handleSelectEntity}
+                    onSelectDate={handleSelectDate}
+                    onHoverEvent={setHoveredEventId}
+                    compact
+                  />
+                </div>
+
+                <div className="xl:col-span-4 xl:sticky xl:top-18">
+                  <EventDetailPanel
+                    selectedEvent={selectedEvent}
+                    selectedEntityName={selectedEntityName}
+                    selectedDate={selectedDate}
+                    allEvents={dataset.events}
+                    edges={dataset.edges}
+                    entityProfiles={dataset.entityProfiles}
+                    entityRelations={dataset.entityRelations}
+                    prices={dataset.prices}
+                    timezone={timezone}
+                    compareEventIds={compareEventIds}
+                    discoveredLinks={discoveredLinks}
+                    onSelectEvent={handleSelectEvent}
+                    onSelectEntity={handleSelectEntity}
+                    onSelectDate={handleSelectDate}
+                    onToggleCompare={handleToggleCompare}
+                    onClearCompare={() => setCompareEventIds([])}
+                    onCreateLink={handleCreateLink}
+                    onDeleteLink={handleDeleteLink}
+                    onDeleteEvent={handleDeleteEvent}
+                    onCreateEntityRelation={handleCreateEntityRelation}
+                    onDeleteEntityRelation={handleDeleteEntityRelation}
+                  />
+                </div>
+              </div>
+            )}
+
+            {view === 'timeline' && (
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+                <div className="xl:col-span-8">
+                  <MarketTimeline
+                    events={filteredEvents}
+                    totalUnfilteredCount={dataset.events.length}
+                    edges={filteredEdges}
+                    prices={dataset.prices}
+                    timezone={timezone}
+                    signalMode={signalMode}
+                    onChangeSignalMode={setSignalMode}
+                    storylineLens={storylineLens}
+                    onChangeStorylineLens={handleChangeStorylineLens}
+                    searchQuery={searchQuery}
+                    onChangeSearchQuery={setSearchQuery}
+                    selectedEventId={selectedEventId}
+                    hoveredEventId={hoveredEventId}
+                    compareEventIds={compareEventIds}
+                    onSelectEvent={handleSelectEvent}
+                    onHoverEvent={setHoveredEventId}
+                    onToggleCompare={handleToggleCompare}
+                    orientation={timelineOrientation}
+                    onChangeOrientation={setTimelineOrientation}
+                  />
+                </div>
+                <div className="xl:col-span-4 xl:sticky xl:top-18">
+                  <EventDetailPanel
+                    selectedEvent={selectedEvent}
+                    selectedEntityName={selectedEntityName}
+                    selectedDate={selectedDate}
+                    allEvents={dataset.events}
+                    edges={dataset.edges}
+                    entityProfiles={dataset.entityProfiles}
+                    entityRelations={dataset.entityRelations}
+                    prices={dataset.prices}
+                    timezone={timezone}
+                    compareEventIds={compareEventIds}
+                    discoveredLinks={discoveredLinks}
+                    onSelectEvent={handleSelectEvent}
+                    onSelectEntity={handleSelectEntity}
+                    onSelectDate={handleSelectDate}
+                    onToggleCompare={handleToggleCompare}
+                    onClearCompare={() => setCompareEventIds([])}
+                    onCreateLink={handleCreateLink}
+                    onDeleteLink={handleDeleteLink}
+                    onDeleteEvent={handleDeleteEvent}
+                    onCreateEntityRelation={handleCreateEntityRelation}
+                    onDeleteEntityRelation={handleDeleteEntityRelation}
+                  />
+                </div>
+              </div>
+            )}
+
+            {view === 'graph' && (
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+                <div className="xl:col-span-8">
+                  <CausalGraphView
+                    events={filteredEvents}
+                    edges={filteredEdges}
+                    entityProfiles={dataset.entityProfiles}
+                    entityRelations={dataset.entityRelations}
+                    selectedEventId={selectedEventId}
+                    selectedEntityName={selectedEntityName}
+                    selectedDate={selectedDate}
+                    hoveredEventId={hoveredEventId}
+                    onSelectEvent={handleSelectEvent}
+                    onSelectEntity={handleSelectEntity}
+                    onSelectDate={handleSelectDate}
+                    onHoverEvent={setHoveredEventId}
+                  />
+                </div>
+                <div className="xl:col-span-4 xl:sticky xl:top-18">
+                  <EventDetailPanel
+                    selectedEvent={selectedEvent}
+                    selectedEntityName={selectedEntityName}
+                    selectedDate={selectedDate}
+                    allEvents={dataset.events}
+                    edges={dataset.edges}
+                    entityProfiles={dataset.entityProfiles}
+                    entityRelations={dataset.entityRelations}
+                    prices={dataset.prices}
+                    timezone={timezone}
+                    compareEventIds={compareEventIds}
+                    discoveredLinks={discoveredLinks}
+                    onSelectEvent={handleSelectEvent}
+                    onSelectEntity={handleSelectEntity}
+                    onSelectDate={handleSelectDate}
+                    onToggleCompare={handleToggleCompare}
+                    onClearCompare={() => setCompareEventIds([])}
+                    onCreateLink={handleCreateLink}
+                    onDeleteLink={handleDeleteLink}
+                    onDeleteEvent={handleDeleteEvent}
+                    onCreateEntityRelation={handleCreateEntityRelation}
+                    onDeleteEntityRelation={handleDeleteEntityRelation}
+                  />
+                </div>
+              </div>
+            )}
+
+            {view === 'ledger' && (
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+                <div className="xl:col-span-8">
+                  <EventsLedgerView
+                    events={filteredEvents}
+                    edges={dataset.edges}
+                    timezone={timezone}
+                    selectedEventId={selectedEventId}
+                    compareEventIds={compareEventIds}
+                    onSelectEvent={handleSelectEvent}
+                    onSelectEntity={(name) => {
+                      handleSelectEntity(name);
+                    }}
+                    onToggleCompare={handleToggleCompare}
+                  />
+                </div>
+                <div className="xl:col-span-4 xl:sticky xl:top-18">
+                  <EventDetailPanel
+                    selectedEvent={selectedEvent}
+                    selectedEntityName={selectedEntityName}
+                    selectedDate={selectedDate}
+                    allEvents={dataset.events}
+                    edges={dataset.edges}
+                    entityProfiles={dataset.entityProfiles}
+                    entityRelations={dataset.entityRelations}
+                    prices={dataset.prices}
+                    timezone={timezone}
+                    compareEventIds={compareEventIds}
+                    discoveredLinks={discoveredLinks}
+                    onSelectEvent={handleSelectEvent}
+                    onSelectEntity={handleSelectEntity}
+                    onSelectDate={handleSelectDate}
+                    onToggleCompare={handleToggleCompare}
+                    onClearCompare={() => setCompareEventIds([])}
+                    onCreateLink={handleCreateLink}
+                    onDeleteLink={handleDeleteLink}
+                    onDeleteEvent={handleDeleteEvent}
+                    onCreateEntityRelation={handleCreateEntityRelation}
+                    onDeleteEntityRelation={handleDeleteEntityRelation}
+                  />
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </main>
+
+      {/* Research, Manual Add, and Multi-Sheet Sync Modal */}
+      {dataset && (
+        <ResearchAndAddModal
+          open={modalOpen}
+          initialTab={modalTab}
+          existingEvents={dataset.events}
+          syncConfig={dataset.sync}
+          onClose={() => setModalOpen(false)}
+          onAddEvent={handleAddEvent}
+          onUploadFile={handleUploadFile}
+          onConfigureFeed={handleConfigureFeed}
+          onSyncNow={handleSyncNow}
+        />
+      )}
+    </div>
+  );
+}

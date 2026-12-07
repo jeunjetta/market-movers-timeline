@@ -1,0 +1,45 @@
+# Domain & Codebase Glossary
+
+Canonical vocabulary for **MarketMoversTimeline**. Use these exact terms in UI copy, prompts, tests, and code so human intent and TypeScript symbols never drift.
+
+## Core Graph & Data Concepts
+
+| Term | Meaning | Code Symbol / Location |
+| --- | --- | --- |
+| **Market Event Node** | A dated market catalyst (occurred or scheduled) with optional Coinbase BTC price, `1h Δ`, `24h Δ`, severity (`1–5`), category, entities, and source links. | `MarketEventNode` (`src/types/market-graph.ts`) |
+| **Date Node** | A calendar-day graph node (`date:YYYY-MM-DD`) connecting all events that occurred on the same date via `occurred_on` edges. | `DateGraphNode` (`src/lib/graph-analytics.ts`) |
+| **Entity Node** | A person, organisation, regulator, or market group (`entity:<slug>`) connected to events (`involves`) and other entities. | `EntityGraphNode`, `EntityProfile` (`src/types/market-graph.ts`) |
+| **Causal Edge** | Directed event-to-event relationship explaining market sequence: `triggered`, `amplified`, `preceded`, or `mitigated`. | `MarketGraphEdge` (`src/types/market-graph.ts`) |
+| **Entity Relation** | Relationship between two entities: `affiliated_with`, `acquaintance_of`, `competes_with`, or `collaborates_with`. | `EntityRelation` (`src/types/market-graph.ts`) |
+| **Discovered Link** | Unlinked pair of events sharing actors within 45 days surfaced heuristically for 1-click confirmation into a real Causal Edge. | `DiscoveredLink`, `discoverPotentialRelationships` (`src/lib/graph-analytics.ts`) |
+| **Graph Dataset** | Canonical versioned payload stored on disk (`data/market_graph.json`) and served via `/api/market/graph` and SSE `/api/market/stream`. | `MarketGraphDataset` (`server/market-graph-store.ts`) |
+
+## Price & Time Series Concepts
+
+| Term | Meaning | Code Symbol / Location |
+| --- | --- | --- |
+| **Live Coinbase Curve** | Continuous BTC/USD close history fetched directly from Coinbase Exchange (`6h` candles from Sep 1, 2026 + `1h` candles for the latest 14 days), cached to `data/btc_candles_cache.json`, refreshed every 30 min. | `fetchRealCoinbaseBtcHistory` (`server/btc-price-feed.ts`) |
+| **1h Δ / 24h Δ** | Percentage BTC price move in the 1-hour or 24-hour window following an event, parsed from spreadsheet percentage columns (`raw: false`). | `btcMove1hPct`, `btcMove24hPct` (`server/seed-market-data.ts`) |
+| **Now Cutoff** | Timestamp boundary separating occurred historical events (backed by real Coinbase candles) from future scheduled catalysts. | `NOW_CUTOFF_MS` (`src/components/MarketTimeline.tsx`) |
+| **Scheduled / Future-Only Window** | Chart state when `visiblePrices.length === 0` (e.g., `Upcoming` preset or zooming to a 2027 event); renders a hatched timeline track with a **Back to Live BTC** banner instead of an empty dollar grid. | `isFutureOnlyWindow` (`src/components/MarketTimeline.tsx`) |
+
+## Filtering, Search & UI Concepts
+
+| Term | Meaning | Code Symbol / Location |
+| --- | --- | --- |
+| **Signal Mode** | Noise filter on the timeline: **Key Movers** (default; hides low-impact commentary), **Major Shocks** (severity 5 or ≥7% 24h move), or **All Rows** (unfiltered). | `SignalFilterMode`, `isEventMatchingSignal` (`src/lib/graph-analytics.ts`) |
+| **Commentary Row** | Spreadsheet row containing analyst chatter, rumor commentary, or low-impact running notes; suppressed in Key Movers unless paired with a large BTC move (`≥5% 24h` or `≥2% 1h`). | `isCommentary` (`server/seed-market-data.ts`) |
+| **Storyline Lens** | One-click narrative filter (`All Movers`, `Cryptography & AI Scare`, `Nov Liquidation Slide`, `Fed & Macro`, `Upcoming Risks`) that filters events, adjusts the chart window, and shows a **Crux Summary**. | `STORYLINE_LENSES`, `matchesStorylineLens` (`src/lib/graph-analytics.ts`) |
+| **Semantic Search** | Keyword search with synonym expansion (e.g., `cryptography`, `RSA`, `RSI`, `encryption`, `AI hack` → matches `PQC`, `lattice`, `BQP`, `NSA/CISA`, `Shkreli`, `Dan Roberts`). | `SEARCH_SYNONYM_GROUPS`, `matchesEventSearch` (`src/lib/graph-analytics.ts`) |
+| **Key Catalyst Pins** | Collision-free numbered circles (`1`–`6`, ≥38px apart) placed above the chart and mapped to full-sentence clickable rows directly beneath the SVG. | `cleanCallouts` (`src/components/MarketTimeline.tsx`) |
+| **Graph View Modes** | Three structured layouts in the network canvas: **Focused Neighborhood**, **People & Orgs**, and **Causal Chains**. | `CausalGraphView` (`src/components/CausalGraphView.tsx`) |
+| **SSE Live Stream** | Server-Sent Events endpoint pushing `init` and `update` dataset payloads to all open browsers whenever data changes on disk, via UI, or via auto-sync. | `GET /api/market/stream` (`server/index.ts`) |
+
+## Operational & Ingestion Concepts
+
+| Term | Meaning | Code Symbol / Location |
+| --- | --- | --- |
+| **Seed Spreadsheet** | Primary workbook (`public/assets/aistudio/Crypto_and_Stock_Market_event_timeline___players_22e005c6`) used to bootstrap `data/market_graph.json` on first run or reset. | `ATTACHED_SPREADSHEET_PATH` (`server/seed-market-data.ts`) |
+| **Schema Version** | Monotonic integer (`CURRENT_SCHEMA_VERSION = 3`) in `market_graph.json`; bumping it forces automatic re-seeding from the spreadsheet on startup. | `CURRENT_SCHEMA_VERSION` (`server/market-graph-store.ts`) |
+| **Auto-Sync Feed** | Optional remote CSV/JSON URL (e.g., published Google Sheet) polled on a configurable minute interval and merged into the live graph. | `configureAndSyncFeed`, `syncFromFeedUrl` (`server/market-graph-store.ts`) |
+| **Online Research** | Gemini-powered web search (`@google/genai` with Google Search grounding) that extracts a structured `MarketEventNode` + suggested causal links ready to add in real time. | `researchMarketEventOnline` (`server/market-research.ts`) |

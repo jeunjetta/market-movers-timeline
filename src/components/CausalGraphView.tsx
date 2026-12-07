@@ -1,0 +1,1342 @@
+import React, { useMemo, useRef, useState } from 'react';
+import {
+  Building2,
+  Calendar,
+  GitBranch,
+  Maximize2,
+  Network,
+  User,
+  Users,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import {
+  CATEGORY_META,
+  RELATION_LABELS,
+  type EntityKind,
+  type EntityProfile,
+  type EntityRelation,
+  type MarketEventNode,
+  type MarketGraphEdge,
+  type RelationType,
+} from '../types/market-graph';
+import {
+  entityNodeId,
+  formatBtcPrice,
+  formatPct,
+  formatShortDate,
+} from '../lib/graph-analytics';
+
+export type GraphScopeMode = 'ego' | 'entities' | 'chains';
+
+export interface CausalGraphViewProps {
+  events: readonly MarketEventNode[];
+  edges: readonly MarketGraphEdge[];
+  entityProfiles: readonly EntityProfile[];
+  entityRelations: readonly EntityRelation[];
+  selectedEventId: string | null;
+  selectedEntityName: string | null;
+  selectedDate: string | null;
+  hoveredEventId: string | null;
+  onSelectEvent: (id: string) => void;
+  onSelectEntity: (name: string) => void;
+  onSelectDate: (date: string) => void;
+  onHoverEvent: (id: string | null) => void;
+  compact?: boolean;
+}
+
+interface PositionedCard {
+  id: string;
+  kind: 'event' | 'entity' | 'date';
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  title: string;
+  subtitle: string;
+  metaRight?: string;
+  metaRightTone?: 'neg' | 'pos' | 'neutral';
+  accentColor: string;
+  tag: string;
+  isFocus?: boolean;
+  eventRef?: MarketEventNode;
+  entityName?: string;
+  entityType?: EntityKind;
+  dateStr?: string;
+}
+
+interface PositionedEdge {
+  id: string;
+  from: PositionedCard;
+  to: PositionedCard;
+  type: RelationType;
+  label: string;
+  color: string;
+  dashed?: boolean;
+  directed?: boolean;
+}
+
+const ENTITY_TYPE_STYLE: Record<EntityKind, { tag: string; color: string; bg: string }> = {
+  organisation: { tag: 'ORG', color: '#2546A6', bg: '#F8FAFF' },
+  person: { tag: 'PERSON', color: '#0F766E', bg: '#F4FBF9' },
+  regulator: { tag: 'REGULATOR', color: '#6D28D9', bg: '#FAF7FF' },
+  market_group: { tag: 'GROUP', color: '#475569', bg: '#F8FAFC' },
+};
+
+function edgeStrokeColor(type: RelationType): string {
+  switch (type) {
+    case 'triggered':
+      return '#BE123C';
+    case 'amplified':
+      return '#9F1239';
+    case 'preceded':
+      return '#475569';
+    case 'mitigated':
+      return '#0F766E';
+    case 'affiliated_with':
+      return '#2546A6';
+    case 'acquaintance_of':
+      return '#0E7490';
+    case 'competes_with':
+      return '#BE123C';
+    case 'collaborates_with':
+      return '#0F766E';
+    case 'occurred_on':
+      return '#94A3B8';
+    case 'involves':
+      return '#64748B';
+  }
+}
+
+function truncateText(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  return `${text.slice(0, maxChars - 1).trimEnd()}…`;
+}
+
+function wrapTwoLines(text: string, maxLineChars: number): [string, string | null] {
+  if (text.length <= maxLineChars) return [text, null];
+  const words = text.split(/\s+/);
+  let line1 = '';
+  let i = 0;
+  while (i < words.length) {
+    const candidate = line1 ? `${line1} ${words[i]}` : words[i]!;
+    if (candidate.length <= maxLineChars || !line1) {
+      line1 = candidate;
+      i++;
+    } else {
+      break;
+    }
+  }
+  const rest = words.slice(i).join(' ');
+  if (!rest) return [truncateText(line1, maxLineChars), null];
+  return [truncateText(line1, maxLineChars), truncateText(rest, maxLineChars)];
+}
+
+export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
+  events,
+  edges,
+  entityProfiles,
+  entityRelations,
+  selectedEventId,
+  selectedEntityName,
+  selectedDate,
+  hoveredEventId,
+  onSelectEvent,
+  onSelectEntity,
+  onSelectDate,
+  onHoverEvent,
+  compact = false,
+}) => {
+  const [scope, setScope] = useState<GraphScopeMode>('ego');
+  const [showDates, setShowDates] = useState<boolean>(true);
+  const [showEntities, setShowEntities] = useState<boolean>(true);
+  const [entityFilter, setEntityFilter] = useState<'all' | EntityKind>('all');
+  const [zoom, setZoom] = useState<number>(1);
+  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null);
+  const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(
+    null
+  );
+
+  const eventMap = useMemo(() => new Map(events.map((e) => [e.id, e])), [events]);
+
+  const profileMap = useMemo(() => {
+    const map = new Map<string, EntityProfile>();
+    for (const p of entityProfiles) {
+      map.set(p.name.toLowerCase(), p);
+    }
+    return map;
+  }, [entityProfiles]);
+
+  // Count how many events reference each entity
+  const entityEventCounts = useMemo(() => {
+    const counts = new Map<string, MarketEventNode[]>();
+    for (const ev of events) {
+      for (const ent of ev.entities) {
+        const key = ent.toLowerCase();
+        const list = counts.get(key) ?? [];
+        list.push(ev);
+        counts.set(key, list);
+      }
+    }
+    return counts;
+  }, [events]);
+
+  const resetView = () => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  };
+
+  // Compute deterministic, strictly non-overlapping architectural layout for the active scope
+  const layout = useMemo(() => {
+    const cards: PositionedCard[] = [];
+    const cardEdges: PositionedEdge[] = [];
+    const cardById = new Map<string, PositionedCard>();
+
+    const registerCard = (card: PositionedCard) => {
+      if (!cardById.has(card.id)) {
+        cards.push(card);
+        cardById.set(card.id, card);
+      }
+      return cardById.get(card.id)!;
+    };
+
+    const makeEventCard = (
+      ev: MarketEventNode,
+      x: number,
+      y: number,
+      isFocus = false
+    ): PositionedCard => {
+      const cat = CATEGORY_META[ev.category];
+      const delta = ev.btcMove24hPct ?? ev.btcMove1hPct;
+      const shortDate = formatShortDate(ev.date);
+      const footerParts = [cat.shortLabel];
+      if (ev.btcPriceAtTime) footerParts.push(`BTC ${formatBtcPrice(ev.btcPriceAtTime)}`);
+      if (ev.status !== 'occurred') footerParts.push(ev.status.toUpperCase());
+      return {
+        id: ev.id,
+        kind: 'event',
+        x,
+        y,
+        w: isFocus ? 264 : 244,
+        h: isFocus ? 88 : 80,
+        title: ev.shortLabel,
+        subtitle: footerParts.join(' · '),
+        metaRight:
+          delta !== null
+            ? formatPct(delta)
+            : ev.btcPriceAtTime
+              ? formatBtcPrice(ev.btcPriceAtTime)
+              : ev.status !== 'occurred'
+                ? ev.status.toUpperCase()
+                : undefined,
+        metaRightTone:
+          delta !== null ? (delta < 0 ? 'neg' : delta > 0 ? 'pos' : 'neutral') : 'neutral',
+        accentColor: cat.color,
+        tag: shortDate,
+        isFocus,
+        eventRef: ev,
+      };
+    };
+
+    const makeEntityCard = (
+      name: string,
+      x: number,
+      y: number,
+      isFocus = false
+    ): PositionedCard => {
+      const prof = profileMap.get(name.toLowerCase());
+      const eType: EntityKind = prof?.entityType ?? 'organisation';
+      const st = ENTITY_TYPE_STYLE[eType];
+      const linked = entityEventCounts.get(name.toLowerCase()) ?? [];
+      const evCount = linked.length;
+      let dateRange = `${evCount} linked events`;
+      if (linked.length > 0) {
+        const sortedDates = [...linked].sort((a, b) => a.timestampMs - b.timestampMs);
+        const firstD = formatShortDate(sortedDates[0]!.date);
+        const lastD = formatShortDate(sortedDates[sortedDates.length - 1]!.date);
+        dateRange = firstD === lastD ? firstD : `${firstD} – ${lastD}`;
+      }
+      return {
+        id: entityNodeId(name),
+        kind: 'entity',
+        x,
+        y,
+        w: isFocus ? 248 : 226,
+        h: isFocus ? 78 : 70,
+        title: prof?.name ?? name,
+        subtitle: prof?.role ? truncateText(prof.role, 32) : dateRange,
+        metaRight: `${evCount} ev`,
+        metaRightTone: 'neutral',
+        accentColor: st.color,
+        tag: st.tag,
+        isFocus,
+        entityName: prof?.name ?? name,
+        entityType: eType,
+      };
+    };
+
+    const makeDateCard = (dateStr: string, x: number, y: number, isFocus = false): PositionedCard => {
+      const sameDayCount = events.filter((e) => e.date === dateStr).length;
+      return {
+        id: `date:${dateStr}`,
+        kind: 'date',
+        x,
+        y,
+        w: isFocus ? 236 : 216,
+        h: isFocus ? 74 : 66,
+        title: formatShortDate(dateStr),
+        subtitle: `${sameDayCount} ${sameDayCount === 1 ? 'event' : 'events'} on UTC date`,
+        accentColor: '#334155',
+        tag: 'DATE NODE',
+        isFocus,
+        dateStr,
+      };
+    };
+
+    // Helper to vertically stack items centered around centerY
+    const stackY = (count: number, idx: number, centerY: number, pitch: number): number => {
+      if (count <= 1) return centerY;
+      const totalSpan = (count - 1) * pitch;
+      return centerY - totalSpan / 2 + idx * pitch;
+    };
+
+    const normalizeVerticalBounds = (minCanvasH: number) => {
+      const minY = cards.reduce((acc, c) => Math.min(acc, c.y - c.h / 2), 9999);
+      if (minY < 44) {
+        const shift = 44 - minY;
+        cards.forEach((c) => {
+          c.y += shift;
+        });
+      }
+      const maxY = cards.reduce((acc, c) => Math.max(acc, c.y + c.h / 2), 0);
+      return Math.max(minCanvasH, maxY + 48);
+    };
+
+    if (scope === 'ego') {
+      const centerX = 530;
+      const centerY = 280;
+
+      // Mode 1A: Focused on a Person / Organisation / Regulator
+      if (selectedEntityName) {
+        const focusCard = registerCard(makeEntityCard(selectedEntityName, centerX, centerY, true));
+        const lower = selectedEntityName.toLowerCase();
+
+        // Left column: Related Organisations, People & Acquaintances
+        const relLinks = entityRelations.filter(
+          (r) =>
+            r.sourceEntity.toLowerCase() === lower || r.targetEntity.toLowerCase() === lower
+        );
+        const leftCount = Math.min(8, relLinks.length);
+        relLinks.slice(0, leftCount).forEach((rel, idx) => {
+          const isSource = rel.sourceEntity.toLowerCase() === lower;
+          const otherName = isSource ? rel.targetEntity : rel.sourceEntity;
+          const card = registerCard(
+            makeEntityCard(otherName, 165, stackY(leftCount, idx, centerY, 88))
+          );
+          cardEdges.push({
+            id: rel.id,
+            from: isSource ? focusCard : card,
+            to: isSource ? card : focusCard,
+            type: rel.type,
+            label: rel.label || RELATION_LABELS[rel.type],
+            color: edgeStrokeColor(rel.type),
+            dashed: rel.type === 'competes_with',
+            directed: false,
+          });
+        });
+
+        // Right column: Key Events involving this entity
+        const linkedEvs = [...(entityEventCounts.get(lower) ?? [])]
+          .sort((a, b) => {
+            if (b.severity !== a.severity) return b.severity - a.severity;
+            return b.timestampMs - a.timestampMs;
+          })
+          .slice(0, 7);
+
+        linkedEvs.forEach((ev, idx) => {
+          const card = registerCard(
+            makeEventCard(ev, 895, stackY(linkedEvs.length, idx, centerY, 98))
+          );
+          cardEdges.push({
+            id: `ent-ev-${ev.id}`,
+            from: focusCard,
+            to: card,
+            type: 'involves',
+            label: 'Involved in',
+            color: '#64748B',
+            dashed: true,
+            directed: true,
+          });
+        });
+
+        const canvasH = normalizeVerticalBounds(540);
+        return { cards, cardEdges, canvasW: 1080, canvasH };
+      }
+
+      // Mode 1B: Focused on a Date Node
+      if (selectedDate) {
+        const focusCard = registerCard(makeDateCard(selectedDate, centerX, centerY, true));
+        const dayEvents = events
+          .filter((e) => e.date === selectedDate)
+          .sort((a, b) => a.timestampMs - b.timestampMs);
+
+        // Split events cleanly onto right column + entities left
+        const rightEvs = dayEvents.slice(0, 8);
+        rightEvs.forEach((ev, idx) => {
+          const card = registerCard(
+            makeEventCard(ev, 895, stackY(rightEvs.length, idx, centerY, 98))
+          );
+          cardEdges.push({
+            id: `date-ev-${ev.id}`,
+            from: focusCard,
+            to: card,
+            type: 'occurred_on',
+            label: 'Occurred on',
+            color: '#64748B',
+            directed: false,
+          });
+        });
+
+        // Left column: Unique entities active on this exact date
+        const dateEntitySet = Array.from(
+          new Set(dayEvents.flatMap((e) => e.entities))
+        ).slice(0, 7);
+        dateEntitySet.forEach((ent, idx) => {
+          const card = registerCard(
+            makeEntityCard(ent, 165, stackY(dateEntitySet.length, idx, centerY, 88))
+          );
+          cardEdges.push({
+            id: `date-ent-${ent}`,
+            from: card,
+            to: focusCard,
+            type: 'involves',
+            label: 'Active on date',
+            color: '#94A3B8',
+            dashed: true,
+            directed: false,
+          });
+        });
+
+        const canvasH = normalizeVerticalBounds(540);
+        return { cards, cardEdges, canvasW: 1080, canvasH };
+      }
+
+      // Mode 1C: Focused on an Event (Default!)
+      const focusEv =
+        (selectedEventId ? eventMap.get(selectedEventId) : null) ??
+        events.find((e) => e.severity >= 5) ??
+        events[0];
+
+      if (!focusEv) {
+        return { cards: [], cardEdges: [], canvasW: 960, canvasH: 480 };
+      }
+
+      const focusCard = registerCard(makeEventCard(focusEv, centerX, centerY, true));
+
+      // Collect left-side nodes: Upstream causal events + Date Node (if enabled)
+      const upstreamEdges = edges.filter(
+        (ed) => ed.target === focusEv.id && eventMap.has(ed.source)
+      );
+      const downstreamEdges = edges.filter(
+        (ed) => ed.source === focusEv.id && eventMap.has(ed.target)
+      );
+
+      // If no direct causal edges exist on this event, surface up to 2 chronological same-entity neighbors so the graph is always informative
+      const inferredPrev: MarketEventNode[] = [];
+      const inferredNext: MarketEventNode[] = [];
+      if (upstreamEdges.length === 0 && downstreamEdges.length === 0) {
+        const focusEntSet = new Set(focusEv.entities.map((e) => e.toLowerCase()));
+        const related = events.filter(
+          (other) =>
+            other.id !== focusEv.id &&
+            other.entities.some((ent) => focusEntSet.has(ent.toLowerCase()))
+        );
+        inferredPrev.push(
+          ...related
+            .filter((o) => o.timestampMs < focusEv.timestampMs)
+            .sort((a, b) => b.timestampMs - a.timestampMs)
+            .slice(0, 2)
+        );
+        inferredNext.push(
+          ...related
+            .filter((o) => o.timestampMs > focusEv.timestampMs)
+            .sort((a, b) => a.timestampMs - b.timestampMs)
+            .slice(0, 2)
+        );
+      }
+
+      type LeftItem =
+        | { kind: 'upstream'; edge: MarketGraphEdge; ev: MarketEventNode }
+        | { kind: 'inferred-prev'; ev: MarketEventNode }
+        | { kind: 'date'; dateStr: string };
+
+      const leftItems: LeftItem[] = [];
+      for (const ed of upstreamEdges.slice(0, 5)) {
+        const src = eventMap.get(ed.source);
+        if (src) leftItems.push({ kind: 'upstream', edge: ed, ev: src });
+      }
+      for (const ev of inferredPrev) {
+        leftItems.push({ kind: 'inferred-prev', ev });
+      }
+      if (showDates) {
+        leftItems.push({ kind: 'date', dateStr: focusEv.date });
+      }
+
+      leftItems.forEach((item, idx) => {
+        const y = stackY(leftItems.length, idx, centerY, 98);
+        if (item.kind === 'date') {
+          const dCard = registerCard(makeDateCard(item.dateStr, 165, y));
+          cardEdges.push({
+            id: `occ-${focusEv.id}`,
+            from: dCard,
+            to: focusCard,
+            type: 'occurred_on',
+            label: 'Date node',
+            color: '#94A3B8',
+            dashed: true,
+            directed: false,
+          });
+        } else if (item.kind === 'upstream') {
+          const sCard = registerCard(makeEventCard(item.ev, 165, y));
+          cardEdges.push({
+            id: item.edge.id,
+            from: sCard,
+            to: focusCard,
+            type: item.edge.type,
+            label: RELATION_LABELS[item.edge.type],
+            color: edgeStrokeColor(item.edge.type),
+            dashed: item.edge.type === 'preceded',
+            directed: true,
+          });
+        } else {
+          const sCard = registerCard(makeEventCard(item.ev, 165, y));
+          cardEdges.push({
+            id: `rel-prev-${item.ev.id}`,
+            from: sCard,
+            to: focusCard,
+            type: 'preceded',
+            label: 'Shared actor',
+            color: '#94A3B8',
+            dashed: true,
+            directed: true,
+          });
+        }
+      });
+
+      // Right-side nodes: Downstream causal effects + Connected Entities (People / Organisations / Regulators)
+      type RightItem =
+        | { kind: 'downstream'; edge: MarketGraphEdge; ev: MarketEventNode }
+        | { kind: 'inferred-next'; ev: MarketEventNode }
+        | { kind: 'entity'; name: string };
+
+      const rightItems: RightItem[] = [];
+      for (const ed of downstreamEdges.slice(0, 4)) {
+        const tgt = eventMap.get(ed.target);
+        if (tgt) rightItems.push({ kind: 'downstream', edge: ed, ev: tgt });
+      }
+      for (const ev of inferredNext) {
+        rightItems.push({ kind: 'inferred-next', ev });
+      }
+      if (showEntities) {
+        for (const ent of focusEv.entities.slice(0, 5)) {
+          rightItems.push({ kind: 'entity', name: ent });
+        }
+      }
+
+      // 2nd-hop Acquaintances / Affiliated Organisations for connected entities (far right column!)
+      const secondHopEntities: Array<{ fromCard: PositionedCard; rel: EntityRelation; targetName: string }> = [];
+
+      rightItems.forEach((item, idx) => {
+        const y = stackY(rightItems.length, idx, centerY, 96);
+        if (item.kind === 'downstream') {
+          const tCard = registerCard(makeEventCard(item.ev, 895, y));
+          cardEdges.push({
+            id: item.edge.id,
+            from: focusCard,
+            to: tCard,
+            type: item.edge.type,
+            label: RELATION_LABELS[item.edge.type],
+            color: edgeStrokeColor(item.edge.type),
+            dashed: item.edge.type === 'preceded',
+            directed: true,
+          });
+        } else if (item.kind === 'inferred-next') {
+          const tCard = registerCard(makeEventCard(item.ev, 895, y));
+          cardEdges.push({
+            id: `rel-next-${item.ev.id}`,
+            from: focusCard,
+            to: tCard,
+            type: 'preceded',
+            label: 'Shared actor',
+            color: '#94A3B8',
+            dashed: true,
+            directed: true,
+          });
+        } else {
+          const eCard = registerCard(makeEntityCard(item.name, 895, y));
+          cardEdges.push({
+            id: `inv-${focusEv.id}-${item.name}`,
+            from: focusCard,
+            to: eCard,
+            type: 'involves',
+            label: 'Involves',
+            color: '#64748B',
+            dashed: true,
+            directed: false,
+          });
+          // Collect 1 affiliated org / acquaintance per entity (up to 4 total)
+          const lower = item.name.toLowerCase();
+          for (const rel of entityRelations) {
+            if (secondHopEntities.length >= 4) break;
+            const isSrc = rel.sourceEntity.toLowerCase() === lower;
+            const isTgt = rel.targetEntity.toLowerCase() === lower;
+            if (!isSrc && !isTgt) continue;
+            const otherName = isSrc ? rel.targetEntity : rel.sourceEntity;
+            if (
+              focusEv.entities.some((fe) => fe.toLowerCase() === otherName.toLowerCase()) ||
+              secondHopEntities.some((sh) => sh.targetName.toLowerCase() === otherName.toLowerCase())
+            ) {
+              continue;
+            }
+            secondHopEntities.push({ fromCard: eCard, rel, targetName: otherName });
+            break;
+          }
+        }
+      });
+
+      const hasFarRight = secondHopEntities.length > 0;
+      if (hasFarRight) {
+        secondHopEntities.forEach((sh, idx) => {
+          const y = stackY(secondHopEntities.length, idx, centerY, 96);
+          const farCard = registerCard(makeEntityCard(sh.targetName, 1225, y));
+          cardEdges.push({
+            id: `hop2-${sh.rel.id}`,
+            from: sh.fromCard,
+            to: farCard,
+            type: sh.rel.type,
+            label: sh.rel.label || RELATION_LABELS[sh.rel.type],
+            color: edgeStrokeColor(sh.rel.type),
+            dashed: sh.rel.type === 'competes_with',
+            directed: false,
+          });
+        });
+      }
+
+      const canvasH = normalizeVerticalBounds(540);
+      return {
+        cards,
+        cardEdges,
+        canvasW: hasFarRight ? 1390 : 1080,
+        canvasH,
+      };
+    }
+
+    // Scope 2: People, Organisations, Regulators & Acquaintances Network (Clean Structured Columns by Type!)
+    if (scope === 'entities') {
+      const activeEntityNames = new Set<string>();
+      for (const rel of entityRelations) {
+        activeEntityNames.add(rel.sourceEntity);
+        activeEntityNames.add(rel.targetEntity);
+      }
+      // Also include top event entities with >= 3 events
+      for (const p of entityProfiles) {
+        if ((entityEventCounts.get(p.name.toLowerCase())?.length ?? 0) >= 3) {
+          activeEntityNames.add(p.name);
+        }
+      }
+
+      const grouped: Record<EntityKind, string[]> = {
+        person: [],
+        organisation: [],
+        regulator: [],
+        market_group: [],
+      };
+
+      for (const name of activeEntityNames) {
+        const prof = profileMap.get(name.toLowerCase());
+        const eType: EntityKind = prof?.entityType ?? 'organisation';
+        if (entityFilter !== 'all' && eType !== entityFilter) continue;
+        grouped[eType].push(prof?.name ?? name);
+      }
+
+      // Sort each column by number of links + event count descending
+      const sortByWeight = (list: string[]) =>
+        list
+          .sort((a, b) => {
+            const aRel = entityRelations.filter(
+              (r) =>
+                r.sourceEntity.toLowerCase() === a.toLowerCase() ||
+                r.targetEntity.toLowerCase() === a.toLowerCase()
+            ).length;
+            const bRel = entityRelations.filter(
+              (r) =>
+                r.sourceEntity.toLowerCase() === b.toLowerCase() ||
+                r.targetEntity.toLowerCase() === b.toLowerCase()
+            ).length;
+            const aEv = entityEventCounts.get(a.toLowerCase())?.length ?? 0;
+            const bEv = entityEventCounts.get(b.toLowerCase())?.length ?? 0;
+            return bRel * 3 + bEv - (aRel * 3 + aEv);
+          })
+          .slice(0, 12);
+
+      const cols: Array<{ title: string; x: number; items: string[] }> = [
+        { title: 'People & Figures', x: 150, items: sortByWeight(grouped.person) },
+        { title: 'Organisations & Firms', x: 470, items: sortByWeight(grouped.organisation) },
+        {
+          title: 'Regulators & Groups',
+          x: 790,
+          items: sortByWeight([...grouped.regulator, ...grouped.market_group]),
+        },
+      ].filter((c) => c.items.length > 0);
+
+      // Re-space active columns evenly
+      const colPitch = 340;
+      cols.forEach((col, colIdx) => {
+        const cx = 165 + colIdx * colPitch;
+        col.items.forEach((name, rowIdx) => {
+          const isFocus =
+            selectedEntityName !== null &&
+            selectedEntityName.toLowerCase() === name.toLowerCase();
+          registerCard(makeEntityCard(name, cx, 88 + rowIdx * 88, isFocus));
+        });
+      });
+
+      for (const rel of entityRelations) {
+        const from = cardById.get(entityNodeId(rel.sourceEntity));
+        const to = cardById.get(entityNodeId(rel.targetEntity));
+        if (!from || !to) continue;
+        cardEdges.push({
+          id: rel.id,
+          from,
+          to,
+          type: rel.type,
+          label: rel.label || RELATION_LABELS[rel.type],
+          color: edgeStrokeColor(rel.type),
+          dashed: rel.type === 'competes_with' || rel.type === 'acquaintance_of',
+          directed: false,
+        });
+      }
+
+      const maxRows = Math.max(4, ...cols.map((c) => c.items.length));
+      return {
+        cards,
+        cardEdges,
+        canvasW: Math.max(1060, cols.length * colPitch + 120),
+        canvasH: Math.max(520, maxRows * 88 + 110),
+      };
+    }
+
+    // Scope 3: Causal Chains (Clean Left-to-Right Topological DAG of Confirmed Contagion Sequences!)
+    const causalEdges = edges.filter((e) => eventMap.has(e.source) && eventMap.has(e.target));
+    const involvedIds = new Set<string>();
+    for (const e of causalEdges) {
+      involvedIds.add(e.source);
+      involvedIds.add(e.target);
+    }
+
+    // Compute longest-path topological column (left-to-right chronology)
+    const depth = new Map<string, number>();
+    const sortedInvolved = Array.from(involvedIds)
+      .map((id) => eventMap.get(id)!)
+      .sort((a, b) => a.timestampMs - b.timestampMs);
+
+    for (const ev of sortedInvolved) {
+      depth.set(ev.id, 0);
+    }
+    for (let pass = 0; pass < 6; pass++) {
+      for (const ed of causalEdges) {
+        const dSrc = depth.get(ed.source) ?? 0;
+        const dTgt = depth.get(ed.target) ?? 0;
+        if (dTgt <= dSrc) {
+          depth.set(ed.target, Math.min(5, dSrc + 1));
+        }
+      }
+    }
+
+    const byCol = new Map<number, MarketEventNode[]>();
+    for (const ev of sortedInvolved) {
+      const col = depth.get(ev.id) ?? 0;
+      const list = byCol.get(col) ?? [];
+      list.push(ev);
+      byCol.set(col, list);
+    }
+
+    const colKeys = Array.from(byCol.keys()).sort((a, b) => a - b);
+    const colSpacing = 314;
+    const rowSpacing = 102;
+
+    colKeys.forEach((colKey, cIdx) => {
+      const list = byCol.get(colKey)!;
+      const x = 175 + cIdx * colSpacing;
+      list.forEach((ev, rIdx) => {
+        const isFocus = ev.id === selectedEventId;
+        registerCard(makeEventCard(ev, x, 80 + rIdx * rowSpacing, isFocus));
+      });
+    });
+
+    for (const ed of causalEdges) {
+      const from = cardById.get(ed.source);
+      const to = cardById.get(ed.target);
+      if (!from || !to) continue;
+      cardEdges.push({
+        id: ed.id,
+        from,
+        to,
+        type: ed.type,
+        label: RELATION_LABELS[ed.type],
+        color: edgeStrokeColor(ed.type),
+        dashed: ed.type === 'preceded',
+        directed: true,
+      });
+    }
+
+    const maxColLen = Math.max(4, ...Array.from(byCol.values()).map((v) => v.length));
+    return {
+      cards,
+      cardEdges,
+      canvasW: Math.max(1060, colKeys.length * colSpacing + 160),
+      canvasH: Math.max(540, maxColLen * rowSpacing + 100),
+    };
+  }, [
+    scope,
+    events,
+    edges,
+    entityProfiles,
+    entityRelations,
+    selectedEventId,
+    selectedEntityName,
+    selectedDate,
+    showDates,
+    showEntities,
+    entityFilter,
+    eventMap,
+    profileMap,
+    entityEventCounts,
+  ]);
+
+  // Compute crisp non-overlapping bezier path between card edges
+  const renderEdgePath = (edge: PositionedEdge) => {
+    const { from, to } = edge;
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+
+    let sx = from.x;
+    const sy = from.y;
+    let tx = to.x;
+    const ty = to.y;
+
+    if (Math.abs(dx) > 40) {
+      sx = dx > 0 ? from.x + from.w / 2 : from.x - from.w / 2;
+      tx = dx > 0 ? to.x - to.w / 2 : to.x + to.w / 2;
+      const bend = Math.min(110, Math.abs(tx - sx) * 0.45);
+      const c1x = dx > 0 ? sx + bend : sx - bend;
+      const c2x = dx > 0 ? tx - bend : tx + bend;
+      return {
+        d: `M ${sx.toFixed(1)} ${sy.toFixed(1)} C ${c1x.toFixed(1)} ${sy.toFixed(1)}, ${c2x.toFixed(1)} ${ty.toFixed(1)}, ${tx.toFixed(1)} ${ty.toFixed(1)}`,
+        midX: (sx + tx) / 2,
+        midY: (sy + ty) / 2 - 6,
+      };
+    } else {
+      // Same-column link (e.g., org to org in People & Orgs view): bow cleanly out to the right
+      sx = from.x + from.w / 2;
+      tx = to.x + to.w / 2;
+      const bow = 46 + Math.min(50, Math.abs(dy) * 0.14);
+      return {
+        d: `M ${sx.toFixed(1)} ${sy.toFixed(1)} C ${(sx + bow).toFixed(1)} ${sy.toFixed(1)}, ${(tx + bow).toFixed(1)} ${ty.toFixed(1)}, ${tx.toFixed(1)} ${ty.toFixed(1)}`,
+        midX: sx + bow * 0.72,
+        midY: (sy + ty) / 2,
+      };
+    }
+  };
+
+  const viewH = compact ? 430 : 540;
+
+  return (
+    <section className="flex flex-col bg-white border border-[#DDE4EC] rounded-xl overflow-hidden">
+      {/* Institutional Graph Header */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 border-b border-[#E5ECF2] bg-[#FAFBFD]">
+        <div className="min-w-0">
+          <h2 className="text-sm font-semibold text-[#142130] tracking-tight">
+            Knowledge & Causal Network
+          </h2>
+          <p className="text-xs text-[#5A6D82] tabular-nums">
+            {scope === 'ego'
+              ? selectedEntityName
+                ? `Focused on entity: ${selectedEntityName}`
+                : selectedDate
+                  ? `Focused on date node: ${formatShortDate(selectedDate)}`
+                  : 'Click any event, person, organisation, or date card to re-center'
+              : scope === 'entities'
+                ? `${entityProfiles.length} tracked players · ${entityRelations.length} org/acquaintance links`
+                : `${edges.length} confirmed causal links across event sequences`}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Scope Mode Switcher */}
+          <div className="inline-flex items-center p-0.5 bg-[#EDF2F7] rounded-lg">
+            <button
+              type="button"
+              onClick={() => {
+                setScope('ego');
+                resetView();
+              }}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                scope === 'ego'
+                  ? 'bg-white text-[#142130] shadow-xs'
+                  : 'text-[#526478] hover:text-[#142130]'
+              }`}
+            >
+              <Network className="w-3.5 h-3.5" />
+              Focused
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setScope('entities');
+                resetView();
+              }}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                scope === 'entities'
+                  ? 'bg-white text-[#142130] shadow-xs'
+                  : 'text-[#526478] hover:text-[#142130]'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5" />
+              People & Orgs
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setScope('chains');
+                resetView();
+              }}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                scope === 'chains'
+                  ? 'bg-white text-[#142130] shadow-xs'
+                  : 'text-[#526478] hover:text-[#142130]'
+              }`}
+            >
+              <GitBranch className="w-3.5 h-3.5" />
+              Causal Chains
+            </button>
+          </div>
+
+          {/* Zoom Controls */}
+          <div className="inline-flex items-center border border-[#DDE4EC] rounded-lg bg-white overflow-hidden">
+            <button
+              type="button"
+              aria-label="Zoom out graph"
+              onClick={() => setZoom((z) => Math.max(0.55, Number((z - 0.15).toFixed(2))))}
+              className="p-1.5 text-[#526478] hover:bg-[#F1F5F9] hover:text-[#142130]"
+            >
+              <ZoomOut className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              aria-label="Zoom in graph"
+              onClick={() => setZoom((z) => Math.min(1.6, Number((z + 0.15).toFixed(2))))}
+              className="p-1.5 text-[#526478] hover:bg-[#F1F5F9] hover:text-[#142130] border-l border-[#EDF1F5]"
+            >
+              <ZoomIn className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              aria-label="Reset graph view"
+              onClick={resetView}
+              className="p-1.5 text-[#526478] hover:bg-[#F1F5F9] hover:text-[#142130] border-l border-[#EDF1F5]"
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Sub-bar: Layer toggles & concise legend */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-[#EDF1F5] bg-white text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          {scope === 'ego' && (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowDates((v) => !v)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-medium transition-colors ${
+                  showDates
+                    ? 'bg-[#F1F5F9] border-[#CBD5E1] text-[#142130]'
+                    : 'bg-white border-[#E2E8F0] text-[#64748B]'
+                }`}
+              >
+                <Calendar className="w-3 h-3" />
+                Date Nodes
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowEntities((v) => !v)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-medium transition-colors ${
+                  showEntities
+                    ? 'bg-[#F1F5F9] border-[#CBD5E1] text-[#142130]'
+                    : 'bg-white border-[#E2E8F0] text-[#64748B]'
+                }`}
+              >
+                <Building2 className="w-3 h-3" />
+                Orgs & People
+              </button>
+            </>
+          )}
+
+          {scope === 'entities' && (
+            <div className="flex items-center gap-1">
+              {(
+                [
+                  { key: 'all', label: 'All Types' },
+                  { key: 'person', label: 'People' },
+                  { key: 'organisation', label: 'Organisations' },
+                  { key: 'regulator', label: 'Regulators' },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setEntityFilter(item.key)}
+                  className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors ${
+                    entityFilter === item.key
+                      ? 'bg-[#142130] text-white'
+                      : 'text-[#526478] hover:bg-[#EDF2F7]'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {scope === 'chains' && (
+            <span className="text-[11px] text-[#526478]">
+              Chronological left-to-right sequence · drag canvas to pan
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#526478]">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2.5 h-0.5 bg-[#BE123C]" />
+            Triggered / Competes
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2.5 h-0.5 bg-[#2546A6]" />
+            Affiliated Org
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2.5 h-0.5 bg-[#0F766E]" />
+            Countered / Partners
+          </span>
+        </div>
+      </div>
+
+      {/* Crisp Pan & Zoom Architectural SVG Canvas */}
+      <div
+        className="relative w-full overflow-hidden bg-[#F8FAFC] cursor-grab active:cursor-grabbing select-none"
+        style={{ height: `${viewH}px` }}
+        onMouseDown={(e) => {
+          dragRef.current = {
+            startX: e.clientX,
+            startY: e.clientY,
+            origX: pan.x,
+            origY: pan.y,
+          };
+        }}
+        onMouseMove={(e) => {
+          if (!dragRef.current) return;
+          setPan({
+            x: dragRef.current.origX + (e.clientX - dragRef.current.startX),
+            y: dragRef.current.origY + (e.clientY - dragRef.current.startY),
+          });
+        }}
+        onMouseUp={() => {
+          dragRef.current = null;
+        }}
+        onMouseLeave={() => {
+          dragRef.current = null;
+        }}
+      >
+        <svg
+          width="100%"
+          height="100%"
+          viewBox={`0 0 ${layout.canvasW} ${layout.canvasH}`}
+          preserveAspectRatio="xMidYMid meet"
+          className="block"
+        >
+          <defs>
+            {/* Subtle architectural dot grid */}
+            <pattern id="archGrid" width="24" height="24" patternUnits="userSpaceOnUse">
+              <circle cx="1" cy="1" r="0.8" fill="#CBD5E1" opacity="0.65" />
+            </pattern>
+            <marker
+              id="arrowRose"
+              viewBox="0 0 10 10"
+              refX="8"
+              refY="5"
+              markerWidth="5.5"
+              markerHeight="5.5"
+              orient="auto"
+            >
+              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#BE123C" />
+            </marker>
+            <marker
+              id="arrowTeal"
+              viewBox="0 0 10 10"
+              refX="8"
+              refY="5"
+              markerWidth="5.5"
+              markerHeight="5.5"
+              orient="auto"
+            >
+              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#0F766E" />
+            </marker>
+            <marker
+              id="arrowSlate"
+              viewBox="0 0 10 10"
+              refX="8"
+              refY="5"
+              markerWidth="5.5"
+              markerHeight="5.5"
+              orient="auto"
+            >
+              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#64748B" />
+            </marker>
+          </defs>
+
+          <rect x="0" y="0" width={layout.canvasW} height={layout.canvasH} fill="url(#archGrid)" />
+
+          <g
+            transform={`translate(${(layout.canvasW / 2) * (1 - zoom) + pan.x}, ${(layout.canvasH / 2) * (1 - zoom) + pan.y}) scale(${zoom})`}
+          >
+            {/* Column Headers in Entities mode */}
+            {scope === 'entities' && (
+              <g pointerEvents="none" className="font-mono text-[10px] uppercase tracking-wider fill-[#64748B]">
+                <text x={165} y={26} textAnchor="middle">
+                  People & Figures
+                </text>
+                <text x={505} y={26} textAnchor="middle">
+                  Organisations & Firms
+                </text>
+                <text x={845} y={26} textAnchor="middle">
+                  Regulators & Market Groups
+                </text>
+              </g>
+            )}
+
+            {/* Edges */}
+            {layout.cardEdges.map((edge) => {
+              const { d, midX, midY } = renderEdgePath(edge);
+              const isHighlighted =
+                hoveredEdgeId === edge.id ||
+                edge.from.isFocus ||
+                edge.to.isFocus ||
+                (hoveredEventId !== null &&
+                  (edge.from.id === hoveredEventId || edge.to.id === hoveredEventId));
+
+              const markerEnd = edge.directed
+                ? edge.color === '#BE123C' || edge.color === '#9F1239'
+                  ? 'url(#arrowRose)'
+                  : edge.color === '#0F766E'
+                    ? 'url(#arrowTeal)'
+                    : 'url(#arrowSlate)'
+                : undefined;
+
+              const showLabel =
+                scope === 'ego' ||
+                hoveredEdgeId === edge.id ||
+                (scope === 'entities' && (edge.from.isFocus || edge.to.isFocus));
+
+              return (
+                <g
+                  key={edge.id}
+                  onMouseEnter={() => setHoveredEdgeId(edge.id)}
+                  onMouseLeave={() => setHoveredEdgeId(null)}
+                >
+                  {/* Wider invisible hit target */}
+                  <path d={d} fill="none" stroke="transparent" strokeWidth={10} />
+                  <path
+                    d={d}
+                    fill="none"
+                    stroke={edge.color}
+                    strokeWidth={isHighlighted ? 1.7 : 1.15}
+                    strokeOpacity={
+                      scope === 'ego' ? 0.88 : isHighlighted ? 0.92 : 0.42
+                    }
+                    strokeDasharray={edge.dashed ? '4 3' : undefined}
+                    markerEnd={markerEnd}
+                  />
+                  {showLabel && (
+                    <text
+                      x={midX}
+                      y={midY}
+                      textAnchor="middle"
+                      className="font-mono text-[9.5px] font-medium fill-[#334155]"
+                      style={{
+                        paintOrder: 'stroke',
+                        stroke: '#F8FAFC',
+                        strokeWidth: 4,
+                        strokeLinejoin: 'round',
+                      }}
+                    >
+                      {truncateText(edge.label, 22)}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+
+            {/* Architectural Cards (Zero Overlapping Circles!) */}
+            {layout.cards.map((card) => {
+              const left = card.x - card.w / 2;
+              const top = card.y - card.h / 2;
+              const isHovered = card.kind === 'event' && hoveredEventId === card.id;
+              const [line1, line2] = wrapTwoLines(card.title, card.isFocus ? 32 : 29);
+
+              const cardBg =
+                card.isFocus
+                  ? '#FFFFFF'
+                  : card.kind === 'date'
+                    ? '#F1F5F9'
+                    : card.kind === 'entity'
+                      ? ENTITY_TYPE_STYLE[card.entityType ?? 'organisation'].bg
+                      : '#FFFFFF';
+
+              const borderColor = card.isFocus
+                ? card.accentColor
+                : isHovered
+                  ? '#142130'
+                  : '#CBD5E1';
+
+              return (
+                <g
+                  key={card.id}
+                  className="cursor-pointer"
+                  onMouseEnter={() => {
+                    if (card.kind === 'event') onHoverEvent(card.id);
+                  }}
+                  onMouseLeave={() => {
+                    if (card.kind === 'event') onHoverEvent(null);
+                  }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (card.kind === 'event') {
+                      onSelectEvent(card.id);
+                      if (scope !== 'ego') setScope('ego');
+                      resetView();
+                    } else if (card.kind === 'entity' && card.entityName) {
+                      onSelectEntity(card.entityName);
+                      if (scope !== 'ego') setScope('ego');
+                      resetView();
+                    } else if (card.kind === 'date' && card.dateStr) {
+                      onSelectDate(card.dateStr);
+                      if (scope !== 'ego') setScope('ego');
+                      resetView();
+                    }
+                  }}
+                >
+                  {/* Subtle drop shadow for focused card only */}
+                  {card.isFocus && (
+                    <rect
+                      x={left + 2}
+                      y={top + 3}
+                      width={card.w}
+                      height={card.h}
+                      rx={6}
+                      fill="#0F172A"
+                      opacity={0.07}
+                    />
+                  )}
+                  <rect
+                    x={left}
+                    y={top}
+                    width={card.w}
+                    height={card.h}
+                    rx={card.kind === 'entity' && card.entityType === 'person' ? 10 : 5}
+                    fill={cardBg}
+                    stroke={borderColor}
+                    strokeWidth={card.isFocus ? 2 : 1.1}
+                  />
+                  {/* Micro top-left category indicator dot */}
+                  <rect
+                    x={left + 11}
+                    y={top + 11}
+                    width={6}
+                    height={6}
+                    rx={1.5}
+                    fill={card.accentColor}
+                  />
+                  {/* Prominent Date (for Events) or Entity Type Tag */}
+                  <text
+                    x={left + 22}
+                    y={top + 17}
+                    className={`font-mono text-[10px] font-semibold tracking-tight ${
+                      card.kind === 'event' ? 'fill-[#334155]' : 'uppercase tracking-wider fill-[#64748B]'
+                    }`}
+                  >
+                    {card.tag}
+                  </text>
+                  {/* Right metric (BTC 24h delta or event count) */}
+                  {card.metaRight && (
+                    <text
+                      x={left + card.w - 11}
+                      y={top + 17}
+                      textAnchor="end"
+                      className={`font-mono text-[10px] font-semibold tabular-nums ${
+                        card.metaRightTone === 'neg'
+                          ? 'fill-[#BE123C]'
+                          : card.metaRightTone === 'pos'
+                            ? 'fill-[#0F766E]'
+                            : 'fill-[#475569]'
+                      }`}
+                    >
+                      {card.metaRight}
+                    </text>
+                  )}
+
+                  {/* Crisp Card Title (1 or 2 clean wrapped lines) */}
+                  <text
+                    x={left + 11}
+                    y={top + 35}
+                    className={`text-[11.5px] ${
+                      card.isFocus ? 'font-bold fill-[#0F172A]' : 'font-semibold fill-[#1E293B]'
+                    }`}
+                  >
+                    {line1}
+                  </text>
+                  {line2 && (
+                    <text
+                      x={left + 11}
+                      y={top + 49}
+                      className="text-[11px] font-medium fill-[#334155]"
+                    >
+                      {line2}
+                    </text>
+                  )}
+
+                  {/* Footer Subtitle (well below line 2 with generous breathing room) */}
+                  <text
+                    x={left + 11}
+                    y={top + card.h - 10}
+                    className="font-mono text-[9.5px] fill-[#64748B]"
+                  >
+                    {truncateText(card.subtitle, card.isFocus ? 36 : 33)}
+                  </text>
+                </g>
+              );
+            })}
+          </g>
+        </svg>
+
+        {/* Bottom-left helper chip */}
+        <div className="pointer-events-none absolute bottom-2.5 left-3 flex items-center gap-2 text-[11px] text-[#526478] bg-white/90 backdrop-blur-xs border border-[#E2E8F0] rounded-md px-2.5 py-1">
+          <User className="w-3 h-3 text-[#0F766E]" />
+          <span>Click any card to pivot network · Drag canvas to pan</span>
+        </div>
+      </div>
+    </section>
+  );
+};

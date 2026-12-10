@@ -96,7 +96,7 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
 
   // Manual event state
   const [title, setTitle] = useState('');
-  const [date, setDate] = useState('2026-12-07');
+  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [category, setCategory] = useState<MarketEventCategory>('macro-fed');
   const [impactDirection, setImpactDirection] = useState<ImpactDirection>('negative');
   const [status, setStatus] = useState<EventStatus>('occurred');
@@ -126,6 +126,15 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
   React.useEffect(() => {
     if (open) setTab(initialTab);
   }, [open, initialTab]);
+
+  React.useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [open, onClose]);
 
   if (!open) return null;
 

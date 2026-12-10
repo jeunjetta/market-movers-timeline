@@ -39,19 +39,28 @@ export type TimelineOrientation = 'horizontal' | 'vertical';
 interface TimePreset {
   id: string;
   label: string;
-  start: string;
-  end: string;
+  minMs: number;
+  maxMs: number;
 }
 
-const TIME_PRESETS: TimePreset[] = [
-  { id: 'occurred', label: 'Sep – Dec 7 (Live BTC)', start: '2026-09-01', end: '2026-12-08' },
-  { id: 'past-week', label: 'Past Week (30 Nov–7 Dec)', start: '2026-11-30', end: '2026-12-08' },
-  { id: 'nov-crash', label: 'Nov Slide (1–28 Nov)', start: '2026-11-01', end: '2026-11-28' },
-  { id: 'upcoming', label: 'Upcoming (Dec 8–Feb 27)', start: '2026-12-08', end: '2027-02-20' },
-  { id: 'all', label: "Sep '26 – Feb '27", start: '2026-09-01', end: '2027-02-20' },
-];
+const FALLBACK_CUTOFF_MS = Date.UTC(2026, 11, 7, 16, 0, 0);
 
-const NOW_CUTOFF_MS = Date.UTC(2026, 11, 7, 16, 0, 0);
+function formatCompactUtcDate(ms: number): string {
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(ms));
+}
+
+function formatFullUtcDate(ms: number): string {
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(ms));
+}
 
 export interface MarketTimelineProps {
   events: readonly MarketEventNode[];
@@ -134,19 +143,77 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     return () => ro.disconnect();
   }, []);
 
+  // Dynamically track the latest real Coinbase candle timestamp so Live BTC never falls behind
+  const liveCutoffMs = useMemo(() => {
+    const latestPriceMs =
+      prices.length > 0 ? prices[prices.length - 1]!.timestampMs : FALLBACK_CUTOFF_MS;
+    return Math.max(FALLBACK_CUTOFF_MS, latestPriceMs);
+  }, [prices]);
+
+  const liveEndMs = liveCutoffMs + 6 * 3600 * 1000;
+  const upcomingStartMs = useMemo(() => {
+    const d = new Date(liveCutoffMs);
+    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1, 0, 0, 0);
+  }, [liveCutoffMs]);
+
+  const liveShortLabel = useMemo(() => formatCompactUtcDate(liveCutoffMs), [liveCutoffMs]);
+  const liveFullLabel = useMemo(() => formatFullUtcDate(liveCutoffMs), [liveCutoffMs]);
+
+  const timePresets = useMemo<TimePreset[]>(() => {
+    const pastWeekStartMs = liveCutoffMs - 7 * 86400 * 1000;
+    const upcomingEndMs = Math.max(parseIsoDateMs('2027-02-20'), upcomingStartMs + 45 * 86400 * 1000);
+    return [
+      {
+        id: 'occurred',
+        label: `Sep – ${liveShortLabel} (Live BTC)`,
+        minMs: parseIsoDateMs('2026-09-01'),
+        maxMs: liveEndMs,
+      },
+      {
+        id: 'past-week',
+        label: `Past 7 Days (${formatCompactUtcDate(pastWeekStartMs)}–${liveShortLabel})`,
+        minMs: pastWeekStartMs,
+        maxMs: liveEndMs,
+      },
+      {
+        id: 'nov-crash',
+        label: 'Nov Slide (1–28 Nov)',
+        minMs: parseIsoDateMs('2026-11-01'),
+        maxMs: parseIsoDateMs('2026-11-28'),
+      },
+      {
+        id: 'upcoming',
+        label: `Upcoming (${formatCompactUtcDate(upcomingStartMs)}–Feb '27)`,
+        minMs: upcomingStartMs,
+        maxMs: upcomingEndMs,
+      },
+      {
+        id: 'all',
+        label: "Sep '26 – Feb '27",
+        minMs: parseIsoDateMs('2026-09-01'),
+        maxMs: upcomingEndMs,
+      },
+    ];
+  }, [liveCutoffMs, liveEndMs, liveShortLabel, upcomingStartMs]);
+
   // Automatically zoom chart window when user activates a Storyline Lens
   useEffect(() => {
     const lens = STORYLINE_LENSES.find((l) => l.id === storylineLens);
-    if (lens?.presetWindow) {
+    if (storylineLens === 'upcoming') {
+      setCustomWindow({
+        minMs: upcomingStartMs,
+        maxMs: Math.max(parseIsoDateMs('2027-01-25'), upcomingStartMs + 45 * 86400 * 1000),
+      });
+    } else if (lens?.presetWindow) {
       setCustomWindow({
         minMs: parseIsoDateMs(lens.presetWindow.start),
-        maxMs: parseIsoDateMs(lens.presetWindow.end),
+        maxMs: Math.max(parseIsoDateMs(lens.presetWindow.end), storylineLens === 'crypto-ai-scare' ? liveEndMs : 0),
       });
     } else if (storylineLens === 'all') {
       setCustomWindow(null);
       setActivePresetId('occurred');
     }
-  }, [storylineLens]);
+  }, [storylineLens, upcomingStartMs, liveEndMs]);
 
   // If user searches inside the chart and all matching occurred events fall in a tight window (e.g. "cryptography"),
   // let them optionally fit to matches with a 1-click button
@@ -156,15 +223,15 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   );
 
   const activePreset = useMemo(
-    () => TIME_PRESETS.find((p) => p.id === activePresetId) ?? TIME_PRESETS[0]!,
-    [activePresetId]
+    () => timePresets.find((p) => p.id === activePresetId) ?? timePresets[0]!,
+    [timePresets, activePresetId]
   );
 
   const { minMs, maxMs } = useMemo(() => {
     if (customWindow) return customWindow;
     return {
-      minMs: parseIsoDateMs(activePreset.start),
-      maxMs: parseIsoDateMs(activePreset.end),
+      minMs: activePreset.minMs,
+      maxMs: activePreset.maxMs,
     };
   }, [activePreset, customWindow]);
 
@@ -212,8 +279,8 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
 
     const minT = Math.min(...events.map((e) => e.timestampMs));
     const maxT = Math.max(...events.map((e) => e.timestampMs));
-    const allUpcoming = minT > NOW_CUTOFF_MS;
-    const allOccurred = maxT <= NOW_CUTOFF_MS;
+    const allUpcoming = minT > liveCutoffMs;
+    const allOccurred = maxT <= liveCutoffMs;
 
     const minPadDays = allUpcoming ? 5 : 2;
     const pad = Math.max(minPadDays * 86400 * 1000, (maxT - minT) * 0.14);
@@ -222,11 +289,11 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     let nextMax = maxT + pad;
 
     if (allUpcoming) {
-      // Keep pure upcoming search zooms strictly after NOW_CUTOFF_MS so a tiny BTC sliver never squishes on the left
-      nextMin = Math.max(NOW_CUTOFF_MS + 12 * 3600 * 1000, nextMin);
+      // Keep pure upcoming search zooms strictly after liveCutoffMs so a tiny BTC sliver never squishes on the left
+      nextMin = Math.max(upcomingStartMs, nextMin);
     } else if (allOccurred) {
       // Keep historical search zooms within the live Coinbase BTC range
-      nextMax = Math.min(parseIsoDateMs('2026-12-08'), nextMax);
+      nextMax = Math.min(liveEndMs, nextMax);
     }
 
     setCustomWindow({ minMs: nextMin, maxMs: nextMax });
@@ -371,7 +438,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     const clampedX = Math.max(margin.left, Math.min(margin.left + innerW, scrubX));
     const frac = (clampedX - margin.left) / Math.max(1, innerW);
     const ms = minMs + frac * (maxMs - minMs);
-    const btc = ms <= NOW_CUTOFF_MS ? interpolateBtcPrice(prices, ms) : null;
+    const btc = ms <= liveCutoffMs ? interpolateBtcPrice(prices, ms) : null;
 
     let nearest: (typeof plottedEvents)[number] | null = null;
     let bestDist = 18;
@@ -383,7 +450,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
       }
     }
     return { x: clampedX, ms, btc, nearest };
-  }, [scrubX, innerW, minMs, maxMs, prices, plottedEvents]);
+  }, [scrubX, innerW, minMs, maxMs, prices, plottedEvents, liveCutoffMs]);
 
   const focusedEvent = useMemo(() => {
     const id = hoveredEventId ?? scrubInfo?.nearest?.event.id ?? selectedEventId;
@@ -404,7 +471,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   const eventMap = useMemo(() => new Map(events.map((e) => [e.id, e])), [events]);
 
   const nowX =
-    NOW_CUTOFF_MS >= minMs && NOW_CUTOFF_MS <= maxMs ? xScale(NOW_CUTOFF_MS) : null;
+    liveCutoffMs >= minMs && liveCutoffMs <= maxMs ? xScale(liveCutoffMs) : null;
 
   return (
     <section className="flex flex-col bg-white border border-[#DDE4EC] rounded-xl overflow-hidden">
@@ -565,7 +632,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
         {/* Range Presets + Chart Micro-Controls */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#F1F5F9]">
           <div className="flex flex-wrap items-center gap-1">
-            {TIME_PRESETS.map((preset) => (
+            {timePresets.map((preset) => (
               <button
                 key={preset.id}
                 type="button"
@@ -1224,12 +1291,12 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
             )}
           </svg>
 
-          {/* Contextual Notice Banner when viewing a Future/Scheduled Window beyond Dec 7 BTC data */}
+          {/* Contextual Notice Banner when viewing a Future/Scheduled Window beyond live BTC data */}
           {isFutureOnlyWindow && (
             <div className="px-4 py-2 bg-[#F4F8FB] border-t border-[#D7E3EE] flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="text-[#334155]">
-                Scheduled future window — live Coinbase BTC history ends{' '}
-                <span className="font-mono font-medium text-[#142130]">Dec 7, 2026</span>.
+                Scheduled future window — live Coinbase BTC history runs through{' '}
+                <span className="font-mono font-medium text-[#142130]">{liveFullLabel}</span>.
               </span>
               <button
                 type="button"
@@ -1237,7 +1304,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                 className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md bg-[#142130] text-white hover:bg-[#1E293B] whitespace-nowrap"
               >
                 <RotateCcw className="w-3 h-3" />
-                Back to Live BTC (Sep–Dec 7)
+                Back to Live BTC (Sep–{liveShortLabel})
               </button>
             </div>
           )}

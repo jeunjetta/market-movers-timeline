@@ -15,6 +15,8 @@
 - [x] Signal-over-noise filtering (**Key Movers** default, **Major Shocks**, **All Rows**), **Storyline Lenses** with 4-step **Crux Summaries**, and synonym-expanded semantic search.
 - [x] Tablet/mobile-safe chart layout: zero-overlap numbered catalyst pins (`1`–`6`), full-sentence readout bar, clickable full-sentence legend, and enlarged architectural graph cards with visible dates.
 - [x] Chart zoom & preset fixes: auto-select event on `Zoom (N)`, dedicated scheduled-window canvas with **Back to Live BTC** banner, non-squished presets, 1-tap **Reset** button, unambiguous axis dates, and non-clipping edge ticks.
+- [x] Dynamic `liveCutoffMs` & rolling presets derived from the latest real Coinbase candle timestamp, plus `Esc` key close on the `+ Add Event` modal.
+- [x] GitHub Actions CI workflow (`.github/workflows/ci.yml`) checking `typecheck`, `lint`, and `build` on all PRs to `main`.
 
 ---
 
@@ -29,7 +31,6 @@
 ### P1 — Production Persistence & Daily Operations
 - [ ] **Durable storage for Cloud Run**: Persist `market_graph.json` mutations to Firestore or Google Cloud Storage (GCS) so events added via the UI or uploaded spreadsheets survive Cloud Run scale-to-zero restarts.
 - [ ] **Environment-configured default feed URL**: Add optional `MARKET_FEED_URL` and `MARKET_FEED_REFRESH_MINUTES` env vars so new Cloud Run revisions auto-sync from a live Google Sheet CSV on cold start without manual reconfiguration.
-- [ ] **Dynamic `NOW_CUTOFF_MS` & rolling presets**: Replace the fixed Dec 7, 2026 `NOW_CUTOFF_MS` constant and hardcoded preset date strings in `MarketTimeline.tsx` with dynamic computation derived from the latest real Coinbase candle timestamp so presets stay fresh as days advance.
 
 ### P2 — Security, Polish & Codebase Hygiene
 - [ ] **Protect write endpoints for public hosting**: Add optional bearer token or Firebase Auth guard on `POST`/`DELETE /api/market/*` (and `/api/market/reset`) if the custom domain is shared publicly, keeping `GET` read-only for visitors.

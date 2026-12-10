@@ -6138,7 +6138,7 @@
       "btcMove1hPct": null,
       "btcMove24hPct": null,
       "actorRaw": "Visa / Wells Fargo TMT Summit",
-      "summary": "SCHEDULED: Visa (V) at the Wells Fargo TMT (Technology, Media and Telecom) Summit, 8:00am PT / 11:00am ET Tue 8 Dec. Listed on Visa's IR events calendar; also on Karin's IBKR IBot Upcoming Corporate Events list (generated 6 Dec).",
+      "summary": "SCHEDULED: Visa (V) at the Wells Fargo TMT (Technology, Media and Telecom) Summit, 8:00am PT / 11:00am ET Tue 8 Dec. Listed on Visa's IR events calendar; also on the IBKR IBot Upcoming Corporate Events list (generated 6 Dec).",
       "whoBenefits": "IMPACT: management-commentary risk, usually modest. Watch comments on cross-border volume and consumer spending; a cautious tone would be a mild negative for V (payments follow the consumer). Unlikely to move BTC.",
       "entities": [
         "Visa"
@@ -6692,8 +6692,8 @@
     {
       "id": "evt-20261211-177",
       "kind": "event",
-      "title": "Token unlocks for Karin's coins this…",
-      "shortLabel": "Token unlocks for Karin's coins this…",
+      "title": "Major token unlocks this week",
+      "shortLabel": "Major token unlocks this week",
       "date": "2026-12-11",
       "timestampMs": 1796997180000,
       "displayTimeUtc": "Fri 11 Dec 2026 13:53",
@@ -6709,9 +6709,9 @@
       "btcPriceAtTime": null,
       "btcMove1hPct": null,
       "btcMove24hPct": null,
-      "actorRaw": "Solana / Bittensor / Sui",
-      "summary": "WATCH: Token unlocks for Karin's coins this week: nothing material. Only SOL ~393K SOL (~$24M, 0.06% of circulating) on 11 Dec 13:53 UTC, which one tracker lists as a staking-reward release rather than vesting. TAO 12.6K TAO (~$2M, 0.11%) lands 15 Dec 09:41 UTC, just outside this window; SUI 2.1M SUI (~$1.2M) on 30 Dec. No scheduled release found for BTC, ETH, XRP, ZEC, HYPE or ATOM on CoinClass/DefiLlama or Base Camp (trackers disagree on some dates, so not exhaustive).",
-      "whoBenefits": "IMPACT: negligible supply pressure (<0.15% of circulating each). The week's real crypto supply risk is ETF and treasury-company selling, not unlocks.",
+      "actorRaw": "Token unlock trackers",
+      "summary": "WATCH: Major token unlocks this week.",
+      "whoBenefits": "IMPACT: negligible supply pressure from unlocks. The week's real crypto supply risk is ETF and treasury-company selling, not unlocks.",
       "entities": [
         "Hyperliquid",
         "Spot ETF Flows"

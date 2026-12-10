@@ -14,7 +14,7 @@ Interactive Coinbase BTC/USD market timeline, causal knowledge graph, and live e
 - **Readability**: Zero overlapping labels on tablet/mobile viewports; use `tabular-nums` for dates, prices, and percentages; avoid static metadata pills or `border-l-4` accent strips.
 - **Real Data Only**: BTC prices come from live Coinbase Exchange candles (`server/btc-price-feed.ts`) blended with real spreadsheet quotes (`server/seed-market-data.ts`). Never fabricate placeholder prices or events.
 - **Active vs Legacy Code**: Active app lives in `server.ts`, `server/market-*`, `server/seed-market-data.ts`, `server/btc-price-feed.ts`, `src/App.tsx`, `src/components/`, `src/lib/graph-analytics.ts`, and `src/types/market-graph.ts`. Folders `contracts/`, `pipeline/`, `story/`, `src/ask/`, and `src/chapters/` are unused template leftovers—do not edit them unless cleaning up.
-- **GitHub Source of Truth**: Canonical repo is `https://github.com/jeunjetta/market-movers-timeline`. All changes (human or bot PRs) must target `main` via PR and pass `.github/workflows/ci.yml` (`typecheck`, `lint`, `build`). Never commit `.env` files, API keys, or runtime cache artifacts.
+- **GitHub Source of Truth**: Canonical repo is `https://github.com/jeunjetta/market-movers-timeline`. All changes (human or bot PRs) must target `main` via PR using `.github/pull_request_template.md` and pass `.github/workflows/ci.yml` (`typecheck`, `lint`, `build`). Never commit `.env` files, API keys, or runtime cache artifacts.
 
 ## Progressive Disclosure (Read Only When Relevant)
 Load these topic files on demand rather than guessing:

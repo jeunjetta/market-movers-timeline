@@ -34,5 +34,5 @@
 
 ### P2 — Security, Polish & Codebase Hygiene
 - [ ] **Protect write endpoints for public hosting**: Add optional bearer token or Firebase Auth guard on `POST`/`DELETE /api/market/*` (and `/api/market/reset`) if the custom domain is shared publicly, keeping `GET` read-only for visitors.
-- [ ] **Remove legacy starter-template files**: Clean up unused `sam-2025-year-in-money` template code (`contracts/`, `pipeline/`, `story/`, `src/ask/`, `src/chapters/`, legacy `tests/*.test.ts`, root `PLAN.md`/`DECISIONS.md`/`PROGRESS.md`, and unused `/api/ask`, `/api/ingest/*`, `/api/agent/*` routes in `server/index.ts`), and update `package.json` `name`/`description`.
+- [x] **Remove legacy starter-template files**: Clean up unused `sam-2025-year-in-money` template code (`contracts/`, `pipeline/`, `story/`, `src/ask/`, `src/chapters/`, legacy `tests/*.test.ts`, root `PLAN.md`/`DECISIONS.md`/`PROGRESS.md`, and unused `/api/ask`, `/api/ingest/*`, `/api/agent/*` routes in `server/index.ts`), and update `package.json` `name`/`description`.
 - [ ] **Export snapshot**: Add 1-click export of the current filtered timeline/graph as CSV or JSON backup directly from the Ledger/Sync UI.

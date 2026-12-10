@@ -6138,7 +6138,7 @@
       "btcMove1hPct": null,
       "btcMove24hPct": null,
       "actorRaw": "Visa / Wells Fargo TMT Summit",
-      "summary": "SCHEDULED: Visa (V) at the Wells Fargo TMT (Technology, Media and Telecom) Summit, 8:00am PT / 11:00am ET Tue 8 Dec. Listed on Visa's IR events calendar; also on the IBKR IBot Upcoming Corporate Events list (generated 6 Dec).",
+      "summary": "SCHEDULED: Visa (V) at the Wells Fargo TMT (Technology, Media and Telecom) Summit, 8:00am PT / 11:00am ET Tue 8 Dec. Listed on Visa's IR events calendar.",
       "whoBenefits": "IMPACT: management-commentary risk, usually modest. Watch comments on cross-border volume and consumer spending; a cautious tone would be a mild negative for V (payments follow the consumer). Unlikely to move BTC.",
       "entities": [
         "Visa"
@@ -6147,9 +6147,6 @@
         {
           "title": "investor.visa.com",
           "url": "https://investor.visa.com/events-calendar/Event-Details/2026/Wells-Fargo-TMT-Summit-2026-XdkNUprnsZ/default.aspx"
-        },
-        {
-          "title": "IBKR IBot Upcoming Corporate Events, generated 6 Dec 2026"
         }
       ],
       "addedBy": "sheet",
@@ -6218,7 +6215,7 @@
       "btcMove1hPct": null,
       "btcMove24hPct": null,
       "actorRaw": "Intel / Wells Fargo TMT Summit",
-      "summary": "SCHEDULED: Intel (INTC) at the Wells Fargo TMT Summit, 11:00am PT / 2:00pm ET Tue 8 Dec (Intel IR calendar; also on the 6 Dec IBKR IBot list).",
+      "summary": "SCHEDULED: Intel (INTC) at the Wells Fargo TMT Summit, 11:00am PT / 2:00pm ET Tue 8 Dec (Intel IR calendar).",
       "whoBenefits": "IMPACT: guidance/commentary risk for INTC ahead of the Fed. Watch foundry progress, AI-chip demand and any update to the outlook; a downbeat tone could pressure INTC into Wednesday's FOMC (Federal Open Market Committee) decision.",
       "entities": [
         "Federal Reserve",
@@ -6228,9 +6225,6 @@
         {
           "title": "intc.com",
           "url": "https://www.intc.com/news-events/ir-calendar/default.aspx"
-        },
-        {
-          "title": "IBKR IBot Upcoming Corporate Events, generated 6 Dec 2026"
         },
         {
           "title": "intc.com",
@@ -6317,7 +6311,7 @@
       "btcMove1hPct": null,
       "btcMove24hPct": null,
       "actorRaw": "SpaceX (SPCX) / Wells Fargo TMT Summit",
-      "summary": "SCHEDULED: SpaceX (SPCX) CFO Bret Johnsen at the Wells Fargo TMT Summit, 4:30pm PT / 7:30pm ET Tue 8 Dec (SpaceX IR, 3 Dec). Same evening the 180-day lockup ends after the US close. On the 6 Dec IBKR IBot list.",
+      "summary": "SCHEDULED: SpaceX (SPCX) CFO Bret Johnsen at the Wells Fargo TMT Summit, 4:30pm PT / 7:30pm ET Tue 8 Dec (SpaceX IR, 3 Dec). Same evening the 180-day lockup ends after the US close.",
       "whoBenefits": "IMPACT: tone can cushion or amplify lockup selling on the first overnight and Wed 9 Dec session. Reassuring Starlink, launch-cadence or capex comments would help; silence on the Tesla merger, or talk of heavy spending, would add to supply pressure. First reaction can trade in the new 23/5 overnight session (limit orders, thin books).",
       "entities": [
         "Tesla",
@@ -6328,9 +6322,6 @@
         {
           "title": "ir.spacex.com",
           "url": "https://ir.spacex.com/updates/releases-details/2026/SpaceX-to-Participate-in-the-Wells-Fargo-10th-Annual-TMT-Summit-2026-JNMqCcn2KT/default.aspx"
-        },
-        {
-          "title": "IBKR IBot Upcoming Corporate Events, generated 6 Dec 2026"
         },
         {
           "title": "ir.spacex.com",
@@ -6438,7 +6429,7 @@
       "btcMove1hPct": null,
       "btcMove24hPct": null,
       "actorRaw": "Intel / Barclays Global Technology Conference",
-      "summary": "SCHEDULED: Intel (INTC) at the Barclays Global Technology Conference, 12:50pm PT / 3:50pm ET Wed 9 Dec (Intel IR). Same afternoon as the FOMC decision (2:00pm ET) and Chair press conference (2:30pm ET). On the 6 Dec IBKR IBot list.",
+      "summary": "SCHEDULED: Intel (INTC) at the Barclays Global Technology Conference, 12:50pm PT / 3:50pm ET Wed 9 Dec (Intel IR). Same afternoon as the FOMC decision (2:00pm ET) and Chair press conference (2:30pm ET).",
       "whoBenefits": "IMPACT: a second INTC commentary window, but it starts during the Fed press conference so the stock may be driven more by the FOMC than by Intel. Still watch foundry/AI remarks for a second leg in after-hours.",
       "entities": [
         "Federal Reserve",
@@ -6448,9 +6439,6 @@
         {
           "title": "intc.com",
           "url": "https://www.intc.com/news-events/ir-calendar/default.aspx"
-        },
-        {
-          "title": "IBKR IBot Upcoming Corporate Events, generated 6 Dec 2026"
         }
       ],
       "addedBy": "sheet",
@@ -6478,7 +6466,7 @@
       "btcMove24hPct": null,
       "actorRaw": "Broadcom / Adobe",
       "summary": "SCHEDULED: Broadcom (AVGO) and Adobe (ADBE) report after the US close on Wed 9 Dec, hours after the Fed. AVGO fiscal Q4 revenue expected ~$34.9B, options imply a ~10% move either way (CMC Markets via Finance Times). Costco reports Thu 10 Dec after the close.",
-      "whoBenefits": "IMPACT: AI-chip bellwether after the 4 Dec chip rout (SOXX -7.3%). A beat and strong AI guidance = relief for semis and risk assets; a miss = deeper AI sell-off, likely spilling into BTC and MU/BE-type holdings. With 23/5, the first reaction trades happen overnight in thin books.",
+      "whoBenefits": "IMPACT: AI-chip bellwether after the 4 Dec chip rout (SOXX -7.3%). A beat and strong AI guidance = relief for semis and risk assets; a miss = deeper AI sell-off, likely spilling into BTC and AI-hardware names such as MU and BE. With 23/5, the first reaction trades happen overnight in thin books.",
       "entities": [
         "Federal Reserve",
         "Broadcom",
@@ -6713,7 +6701,6 @@
       "summary": "WATCH: Major token unlocks this week.",
       "whoBenefits": "IMPACT: negligible supply pressure from unlocks. The week's real crypto supply risk is ETF and treasury-company selling, not unlocks.",
       "entities": [
-        "Hyperliquid",
         "Spot ETF Flows"
       ],
       "sources": [
@@ -6832,7 +6819,7 @@
       "btcMove1hPct": null,
       "btcMove24hPct": null,
       "actorRaw": "Micron Technology (MU)",
-      "summary": "SCHEDULED: Micron (MU) fiscal Q1 2027 results after the US close Thu 17 Dec; earnings call 2:30pm Mountain / 4:30pm ET (company IR, 19 Nov). Street consensus EPS about $38.19 and revenue about $61.7B (IBot showed 38.19; calendars $38.19–$38.21) — that is an estimate, not a reported result.",
+      "summary": "SCHEDULED: Micron (MU) fiscal Q1 2027 results after the US close Thu 17 Dec; earnings call 2:30pm Mountain / 4:30pm ET (company IR, 19 Nov). Street consensus EPS about $38.19 and revenue about $61.7B (earnings calendars show $38.19–$38.21) — that is an estimate, not a reported result.",
       "whoBenefits": "IMPACT: AI-memory (HBM, high-bandwidth memory) demand and pricing bellwether. Options imply about a ±14.7% move. A beat and strong guide would support MU and the AI-hardware complex; a miss or weaker HBM outlook would hit MU hard and could spill into other AI names.",
       "entities": [
         "Micron"
@@ -6841,9 +6828,6 @@
         {
           "title": "investors.micron.com",
           "url": "https://investors.micron.com/news/press-release/2026/Micron-Technology-to-Report-Fiscal-First-Quarter-Results-on-December-17-2026/"
-        },
-        {
-          "title": "IBKR IBot Upcoming Corporate Events, generated 6 Dec 2026"
         },
         {
           "title": "aistockwire.com",
@@ -7197,7 +7181,7 @@
       "btcMove24hPct": null,
       "actorRaw": "Bloom Energy (BE)",
       "summary": "ESTIMATED: Bloom Energy (BE) Q4 2026 results, early February 2027. Calendars split: some say after the close Thu 4 Feb, others around 11 Feb. Bloom's IR calendar has not confirmed a date.",
-      "whoBenefits": "IMPACT: data-centre power-demand check (fuel-cell systems for AI campuses). A miss or softer pipeline would hit BE, which already carries a large share of share-portfolio risk; implied move not yet listed. Date unconfirmed — wait for Bloom IR.",
+      "whoBenefits": "IMPACT: data-centre power-demand check (fuel-cell systems for AI campuses). A miss or softer pipeline would weigh on BE; implied move not yet listed. Date unconfirmed — wait for Bloom IR.",
       "entities": [
         "Bloom Energy (BE)"
       ],

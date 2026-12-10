@@ -1,0 +1,38 @@
+name: Data update
+description: Add, fix or remove events or prices in the timeline data.
+title: "[Data] "
+labels: ["needs-triage", "data"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What data should change?
+      description: Which events or rows, and what should be added, fixed or removed?
+    validations:
+      required: true
+  - type: dropdown
+    id: how
+    attributes:
+      label: How should it reach the site?
+      description: See docs/DEPLOYMENT.md, Path A.
+      options:
+        - Google Sheet auto-sync (Path A1)
+        - Add in the app / upload a file (Path A2)
+        - Update the seed spreadsheet in the repo (Path A3)
+        - Not sure
+    validations:
+      required: false
+  - type: textarea
+    id: sources
+    attributes:
+      label: Sources
+      description: Links to official or reliable sources for the events.
+    validations:
+      required: false
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check
+      options:
+        - label: This does not include Karin's own trades, holdings, stop levels or personal coin positions (#1).
+          required: true

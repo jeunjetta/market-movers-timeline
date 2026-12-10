@@ -1,0 +1,35 @@
+name: Bug report
+description: Tell us about something that isn't working.
+title: "[Bug] "
+labels: ["needs-triage", "bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What went wrong?
+      description: What did you see? A screenshot or link helps.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should have happened?
+    validations:
+      required: false
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it?
+      description: Which page or view, and what did you click? Which device (computer, tablet, phone)?
+    validations:
+      required: false
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where did it happen?
+      options:
+        - Live site (marketmoverstimeline.com)
+        - Local / AI Studio preview
+        - Not sure
+    validations:
+      required: false

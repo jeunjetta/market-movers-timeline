@@ -10,11 +10,8 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
-      '@contracts': path.resolve(__dirname, 'contracts'),
-      '@pipeline': path.resolve(__dirname, 'pipeline'),
       '@src': path.resolve(__dirname, 'src'),
       '@data': path.resolve(__dirname, 'data'),
-      '@story': path.resolve(__dirname, 'story'),
     },
   },
   server: {

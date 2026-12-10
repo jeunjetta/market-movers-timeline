@@ -7,13 +7,13 @@ Interactive Coinbase BTC/USD market timeline, causal knowledge graph, and live e
 - `npm run build` — Typecheck (`tsc --noEmit`) and build production client bundle (`dist/`).
 - `npm run typecheck` — TypeScript check only.
 - `npm run lint` — Run ESLint across the repo.
-- `npm test` — Run Vitest suite (note: current tests are legacy starter tests; see `docs/TASKS.md`).
+- `npm test` — No tests yet (prints a note and exits 0). The legacy template tests were removed; planned market tests are listed in `docs/TASKS.md`.
 
 ## Non-Negotiable Guardrails
 - **Palette**: Calm institutional cool-slate, deep teal (`#0F766E`), steel indigo (`#2546A6`), muted rose crimson (`#BE123C`). **Never use orange or yellow.**
 - **Readability**: Zero overlapping labels on tablet/mobile viewports; use `tabular-nums` for dates, prices, and percentages; avoid static metadata pills or `border-l-4` accent strips.
 - **Real Data Only**: BTC prices come from live Coinbase Exchange candles (`server/btc-price-feed.ts`) blended with real spreadsheet quotes (`server/seed-market-data.ts`). Never fabricate placeholder prices or events.
-- **Active vs Legacy Code**: Active app lives in `server.ts`, `server/market-*`, `server/seed-market-data.ts`, `server/btc-price-feed.ts`, `src/App.tsx`, `src/components/`, `src/lib/graph-analytics.ts`, and `src/types/market-graph.ts`. Folders `contracts/`, `pipeline/`, `story/`, `src/ask/`, and `src/chapters/` are unused template leftovers—do not edit them unless cleaning up.
+- **Active vs Legacy Code**: Active app lives in `server.ts`, `server/market-*`, `server/seed-market-data.ts`, `server/btc-price-feed.ts`, `src/App.tsx`, `src/components/`, `src/lib/graph-analytics.ts`, and `src/types/market-graph.ts`. The unused `sam-2025-year-in-money` template leftovers have been removed.
 - **GitHub Source of Truth**: Canonical repo is `https://github.com/jeunjetta/market-movers-timeline`. All changes (human or bot PRs) must target `main` via PR using `.github/pull_request_template.md` and pass `.github/workflows/ci.yml` (`typecheck`, `lint`, `build`). Never commit `.env` files, API keys, or runtime cache artifacts.
 
 ## Progressive Disclosure (Read Only When Relevant)

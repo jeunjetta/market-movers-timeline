@@ -146,7 +146,7 @@ async function startFullStackServer(): Promise<void> {
 
   server.listen(port, host, () => {
     console.log(
-      `[FinanceStory] Full-stack server listening on http://${host}:${port} (model=${config.modelName}, key=${config.hasApiKey ? 'configured' : 'offline-fallback'})`
+      `[MarketMoversTimeline] Full-stack server listening on http://${host}:${port} (model=${config.modelName}, key=${config.hasApiKey ? 'configured' : 'offline-fallback'})`
     );
   });
 }

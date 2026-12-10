@@ -3,7 +3,7 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['dist/**', 'node_modules/**', 'capture/**', 'public/**', '.playwright-browsers/**'],
+    ignores: ['dist/**', 'node_modules/**', 'public/**'],
   },
   eslint.configs.recommended,
   ...tseslint.configs.recommended,

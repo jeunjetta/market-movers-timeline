@@ -25,8 +25,9 @@ npm run typecheck
 npm run lint
 npm run build   # typecheck + client build into dist/
 npm start       # serve the production build
-npm test        # no tests yet; see docs/TASKS.md (P0) for planned tests
 ```
+
+There are no tests yet. The legacy template tests were removed with the template cleanup (#14), and `npm test` only prints a note and exits 0. Planned tests for the timeline app are listed in [docs/TASKS.md](docs/TASKS.md) (P0).
 
 ## Environment variables
 
@@ -40,6 +41,7 @@ Names only. Never commit `.env` files or keys.
 | `NODE_ENV` | Set to `production` to serve the built `dist/` instead of the Vite dev server. |
 | `APP_URL` | Public URL of the app, used for CORS. |
 | `DISABLE_HMR` | Set to `true` to turn off Vite hot reload in development. |
+| `GOOGLE_DRIVE_API_KEY` | Google Drive API key. Only the template's Drive routes read it, and those are removed in #14, so the timeline app does not need it. |
 
 ## Deployment
 

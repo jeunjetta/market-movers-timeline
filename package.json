@@ -1,9 +1,9 @@
 {
-  "name": "sam-2025-year-in-money",
+  "name": "market-movers-timeline",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "An app just for me — Sam's 2025 in money",
+  "description": "Market Movers Timeline: interactive market timeline and causal knowledge graph (https://marketmoverstimeline.com/)",
   "scripts": {
     "dev": "tsx server.ts",
     "vite:dev": "vite --port 4173",
@@ -13,26 +13,19 @@
     "server": "tsx server/index.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "format": "prettier --write \"src/**/*.ts\" \"contracts/**/*.ts\" \"pipeline/**/*.ts\" \"story/**/*.ts\" \"server/**/*.ts\" \"scripts/**/*.ts\" \"tests/**/*.ts\"",
-    "format:check": "prettier --check \"src/**/*.ts\" \"contracts/**/*.ts\" \"pipeline/**/*.ts\" \"story/**/*.ts\" \"server/**/*.ts\" \"scripts/**/*.ts\" \"tests/**/*.ts\"",
-    "test": "vitest run --no-file-parallelism",
-    "fact-lint": "tsx scripts/fact-lint.ts",
-    "pipeline": "tsx pipeline/run.ts",
-    "story": "tsx story/generate.ts",
-    "capture": "tsx scripts/capture.ts",
-    "check": "npm run typecheck && npm run lint && npm run test && npm run fact-lint"
+    "format": "prettier --write \"src/**/*.ts\" \"src/**/*.tsx\" \"server/**/*.ts\" \"server.ts\"",
+    "format:check": "prettier --check \"src/**/*.ts\" \"src/**/*.tsx\" \"server/**/*.ts\" \"server.ts\"",
+    "test": "echo \"No tests yet: the legacy template tests were removed. See docs/TASKS.md (P0) for planned market tests.\"",
+    "check": "npm run typecheck && npm run lint && npm run test"
   },
   "dependencies": {
-    "@fontsource/inter-tight": "5.1.0",
     "@fontsource/jetbrains-mono": "5.1.0",
     "@google/genai": "^3.7.0",
     "@tailwindcss/vite": "^4.3.5",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^4.3.4",
-    "gsap": "3.12.5",
     "lucide-react": "^1.88.0",
-    "pixi.js": "8.6.6",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tailwindcss": "^4.3.5",
@@ -42,13 +35,10 @@
   },
   "devDependencies": {
     "@eslint/js": "9.17.0",
-    "@playwright/test": "1.49.1",
     "@types/node": "22.10.2",
     "eslint": "9.17.0",
-    "playwright": "1.49.1",
     "prettier": "3.4.2",
     "typescript": "5.7.2",
-    "typescript-eslint": "8.18.1",
-    "vitest": "2.1.8"
+    "typescript-eslint": "8.18.1"
   }
 }

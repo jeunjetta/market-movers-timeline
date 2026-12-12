@@ -5,6 +5,9 @@
  * - In-memory cache keyed by `ticker|interval|fromBucket|toBucket` with single-flight de-duplication.
  * - TTL: 5 min crypto; 15 min intraday equities during US market hours; 6 h otherwise and for daily bars.
  * - Stale-on-error: if every upstream fails, a cached copy up to 24 h old is served with `stale: true`.
+ * - Optional durable `PriceBarStore` (DuckDB / MotherDuck): closed bars are persisted after every upstream
+ *   fetch, and windows that ended in the past are served from the store without calling any provider.
+ *   Store failures are logged (sanitized) and ignored; the API response never depends on the store.
  */
 import type {
   MarketPricesResponse,
@@ -22,6 +25,7 @@ import {
   type PriceProvider,
 } from './price-providers.js';
 import { parseTickerList, type TickerDefinition } from './ticker-registry.js';
+import { getDefaultDuckDbStore, withTimeout, type PriceBarStore, type StoredBars } from './duckdb-store.js';
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -34,6 +38,8 @@ export const OFF_HOURS_TTL_MS = 6 * HOUR_MS;
 /** Bars before `from` included so clients can carry forward a base across weekends/holidays. */
 export const EQUITY_LOOKBACK_MS = 5 * DAY_MS;
 export const MAX_CACHE_ENTRIES = 512;
+/** Upper bound for a durable-store read; on timeout the service falls back to the upstream providers. */
+export const STORE_READ_TIMEOUT_MS = 4_000;
 /**
  * Yahoo Finance serves 60m bars only for roughly the last 730 days counted back from *now*.
  * Use 729 days so the 5-day equity look-back and interval bucketing stay safely inside that limit.
@@ -137,10 +143,47 @@ export function cacheKey(
   return [ticker, interval, Math.floor(fromMs / size), Math.ceil(toMs / size)].join('|');
 }
 
+/**
+ * Gap the durable store may have inside a requested window and still count as "covered":
+ * 24/7 markets only miss the odd empty candle; session-based markets have weekends and holidays.
+ */
+export function storeGapToleranceMs(def: TickerDefinition, interval: PriceInterval): number {
+  return def.session === '24x7' ? 3 * INTERVAL_MS[interval] : EQUITY_LOOKBACK_MS;
+}
+
+/**
+ * True when stored bars can answer `[fromMs, toMs]` for a window that has already closed: the first bar is
+ * near the start, the last near the end, no gap between neighbours exceeds the tolerance, and at least one
+ * bar was fetched after the window ended (so the tail was not captured mid-window).
+ */
+export function storeCoversWindow(
+  def: TickerDefinition,
+  stored: StoredBars,
+  fromMs: number,
+  toMs: number,
+  interval: PriceInterval
+): boolean {
+  const n = stored.t.length;
+  if (n === 0 || stored.latestFetchedAtMs === null || stored.source === null) return false;
+  const size = INTERVAL_MS[interval];
+  const tol = storeGapToleranceMs(def, interval);
+  const tailTol = def.session === '24x7' ? 2 * size : tol;
+  if (stored.t[0]! > fromMs + tol) return false;
+  if (stored.t[n - 1]! < toMs - size - tailTol) return false;
+  if (stored.latestFetchedAtMs < toMs) return false;
+  for (let i = 1; i < n; i++) {
+    if (stored.t[i]! - stored.t[i - 1]! > tol) return false;
+  }
+  return true;
+}
+
 interface CacheEntry {
   bars: PriceBars;
   source: string;
+  /** When the bars were fetched from the upstream provider (shown to clients as `fetchedAt`). */
   fetchedAtMs: number;
+  /** When this entry entered the in-memory cache (drives TTL, eviction and staleness). */
+  cachedAtMs: number;
   ttlMs: number;
   /** Interval the cached bars actually have (FRED fallback data is always daily). */
   interval: PriceInterval;
@@ -150,6 +193,10 @@ export interface MultiTickerPriceServiceOptions {
   providers?: Partial<Record<PriceProviderId, PriceProvider>>;
   now?: () => number;
   maxEntries?: number;
+  /** Durable bar store (DuckDB / MotherDuck). Omit to keep the service purely in-memory. */
+  barStore?: PriceBarStore;
+  /** Receives sanitized store failures; defaults to `console.warn`. */
+  warn?: (message: string) => void;
 }
 
 export class PriceSeriesUnavailableError extends Error {
@@ -177,8 +224,13 @@ export class MultiTickerPriceService {
   private readonly maxEntries: number;
   private readonly cache = new Map<string, CacheEntry>();
   private readonly inflight = new Map<string, Promise<CacheEntry>>();
+  private readonly barStore: PriceBarStore | undefined;
+  private readonly warn: (message: string) => void;
+  private readonly pendingWrites = new Set<Promise<void>>();
 
   constructor(options: MultiTickerPriceServiceOptions = {}) {
+    this.barStore = options.barStore;
+    this.warn = options.warn ?? ((message) => console.warn(message));
     this.providers = { ...createDefaultProviders(), ...options.providers };
     this.now = options.now ?? (() => Date.now());
     this.maxEntries = options.maxEntries ?? MAX_CACHE_ENTRIES;
@@ -191,6 +243,11 @@ export class MultiTickerPriceService {
 
   clearCache(): void {
     this.cache.clear();
+  }
+
+  /** Resolve once every background store write started so far has settled (tests and shutdown). */
+  async flushStoreWrites(): Promise<void> {
+    await Promise.allSettled([...this.pendingWrites]);
   }
 
   /** Fetch one ticker's series for `[fromMs, toMs]` plus a short carry-forward lookback before `fromMs`. */
@@ -207,14 +264,14 @@ export class MultiTickerPriceService {
     const cached = this.cache.get(key);
     let entry: CacheEntry;
     let stale = false;
-    if (cached && nowMs - cached.fetchedAtMs < cached.ttlMs) {
+    if (cached && nowMs - cached.cachedAtMs < cached.ttlMs) {
       entry = cached;
     } else {
       try {
         entry = await this.singleFlight(key, () => this.fetchFresh(def, fromMs, toMs, interval));
       } catch (err) {
         const fallback = this.cache.get(key);
-        if (fallback && this.now() - fallback.fetchedAtMs <= STALE_MAX_AGE_MS) {
+        if (fallback && this.now() - fallback.cachedAtMs <= STALE_MAX_AGE_MS) {
           entry = fallback;
           stale = true;
         } else {
@@ -320,6 +377,8 @@ export class MultiTickerPriceService {
       Math.ceil(toMs / INTERVAL_MS[interval]) * INTERVAL_MS[interval],
       nowMs
     );
+    const stored = await this.readFromStore(def, fetchFrom, fetchTo, interval, nowMs);
+    if (stored) return stored;
     const attempts: { provider: PriceProvider; symbol: string }[] = [
       { provider: this.providers[def.provider], symbol: def.providerSymbol },
     ];
@@ -336,10 +395,14 @@ export class MultiTickerPriceService {
       try {
         const bars = fetchFrom < fetchTo ? await provider.fetchBars(req) : { t: [], c: [] };
         const actual: PriceInterval = provider.id === 'fred' ? '1d' : interval;
+        const source = provider.describe(req);
+        const fetchedAtMs = this.now();
+        this.persistToStore(def, actual, bars, source, fetchedAtMs);
         return {
           bars,
-          source: provider.describe(req),
-          fetchedAtMs: this.now(),
+          source,
+          fetchedAtMs,
+          cachedAtMs: fetchedAtMs,
           ttlMs: cacheTtlMs(def, actual, nowMs, toMs),
           interval: actual,
         };
@@ -350,9 +413,75 @@ export class MultiTickerPriceService {
     throw firstError;
   }
 
+  /**
+   * Serve a window that has already closed straight from the durable store. Windows that still include
+   * the current bar always go upstream (the in-progress candle is never persisted).
+   */
+  private async readFromStore(
+    def: TickerDefinition,
+    fetchFrom: number,
+    fetchTo: number,
+    interval: PriceInterval,
+    nowMs: number
+  ): Promise<CacheEntry | null> {
+    const store = this.barStore;
+    if (!store || !store.isConnected() || fetchFrom >= fetchTo) return null;
+    if (fetchTo >= nowMs - INTERVAL_MS[interval]) return null;
+    try {
+      const found = await withTimeout(
+        store.getBars(def.ticker, interval, fetchFrom, fetchTo),
+        STORE_READ_TIMEOUT_MS,
+        'price store read'
+      );
+      if (!storeCoversWindow(def, found, fetchFrom, fetchTo, interval)) return null;
+      return {
+        bars: { t: found.t, c: found.c },
+        source: found.source as string,
+        fetchedAtMs: found.latestFetchedAtMs as number,
+        cachedAtMs: nowMs,
+        ttlMs: OFF_HOURS_TTL_MS,
+        interval,
+      };
+    } catch (err) {
+      this.warn('[price-store] read failed, using upstream: ' + errorMessage(err));
+      return null;
+    }
+  }
+
+  /** Persist closed bars in the background; a failed write is logged and never affects the response. */
+  private persistToStore(
+    def: TickerDefinition,
+    interval: PriceInterval,
+    bars: PriceBars,
+    source: string,
+    fetchedAtMs: number
+  ): void {
+    const store = this.barStore;
+    if (!store || !store.isConnected()) return;
+    const size = INTERVAL_MS[interval];
+    const closed: PriceBars = { t: [], c: [] };
+    for (let i = 0; i < bars.t.length; i++) {
+      if (bars.t[i]! + size <= fetchedAtMs) {
+        closed.t.push(bars.t[i]!);
+        closed.c.push(bars.c[i]!);
+      }
+    }
+    if (closed.t.length === 0) return;
+    const write: Promise<void> = store
+      .upsertBars(def.ticker, interval, closed, source, fetchedAtMs)
+      .then(
+        () => undefined,
+        (err: unknown) => this.warn('[price-store] write failed, ignoring: ' + errorMessage(err))
+      )
+      .finally(() => {
+        this.pendingWrites.delete(write);
+      });
+    this.pendingWrites.add(write);
+  }
+
   private evictExpired(nowMs: number): void {
     for (const [key, entry] of this.cache) {
-      if (nowMs - entry.fetchedAtMs > STALE_MAX_AGE_MS) this.cache.delete(key);
+      if (nowMs - entry.cachedAtMs > STALE_MAX_AGE_MS) this.cache.delete(key);
     }
   }
 }
@@ -361,7 +490,7 @@ let defaultService: MultiTickerPriceService | null = null;
 
 /** Process-wide service so every request shares one cache. */
 export function getDefaultPriceService(): MultiTickerPriceService {
-  defaultService ??= new MultiTickerPriceService();
+  defaultService ??= new MultiTickerPriceService({ barStore: getDefaultDuckDbStore() });
   return defaultService;
 }
 

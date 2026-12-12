@@ -2,7 +2,7 @@
  * Runtime HTTP & API Server (`server/index.ts`)
  *
  * Serves:
- * - `GET    /api/health`                      -> Server & model health check, market event count, `meta`
+ * - `GET    /api/health`                      -> Server & model health check, market event count, `meta`, `db` (DuckDB / MotherDuck status)
  * - `GET    /api/market/graph`                -> Full market graph dataset (+ `meta`: sync times, schema & build version)
  * - `GET    /api/market/tickers`              -> Curated multi-ticker registry (strict allowlist)
  * - `GET    /api/market/prices`               -> Cached columnar price series (`?tickers=&from=&to=&interval=`)
@@ -35,6 +35,7 @@ import {
   type MultiTickerPriceService,
 } from './multi-ticker-price-service.js';
 import { listTickers } from './ticker-registry.js';
+import { getDefaultDuckDbStore, type DbHealth } from './duckdb-store.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -150,6 +151,8 @@ export interface ApiHandlerOptions {
   config?: ServerConfig;
   /** Multi-ticker price service (injectable for tests); defaults to the shared process-wide service. */
   priceService?: MultiTickerPriceService;
+  /** Database health source for `/api/health` (injectable for tests); defaults to the shared DuckDB / MotherDuck store. */
+  dbStore?: { getHealth(): Promise<DbHealth> };
 }
 
 /** Cache policy for successful multi-ticker price responses. */
@@ -213,6 +216,7 @@ export function createApiHandler(
 
     // 1. GET /api/health
     if (pathname === '/api/health' && method === 'GET') {
+      const db = await (options?.dbStore ?? getDefaultDuckDbStore()).getHealth();
       sendJson(
         res,
         200,
@@ -222,6 +226,7 @@ export function createApiHandler(
           model: config.modelName,
           hasApiKey: config.hasApiKey,
           marketEventsCount: marketGraphStore.getDataset().events.length,
+          db,
           meta: buildMeta({
             dataset: marketGraphStore.getDataset(),
             pricesFetchedAt: marketGraphStore.getPricesFetchedAt(),

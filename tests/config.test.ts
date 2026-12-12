@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { isValidApiKey, loadServerConfig, resolveRuntimeApiKey } from '../server/config.js';
 
-const envFile = path.resolve('.env');
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt-config-'));
+const envFile = path.join(tempDir, 'app.env');
+const devJson = path.join(tempDir, 'dev.env.json');
 const savedEnv = {
   MODEL_API_KEY: process.env.MODEL_API_KEY,
   GEMINI_API_KEY: process.env.GEMINI_API_KEY,
@@ -47,8 +50,7 @@ describe('API key validation', () => {
 describe('loadServerConfig', () => {
   after(() => {
     restoreEnv();
-    fs.rmSync(envFile, { force: true });
-    fs.rmSync('/tmp/.dev.env.json', { force: true });
+    fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
   it('falls back when the port is unusable and binds production listeners openly', () => {
@@ -56,7 +58,7 @@ describe('loadServerConfig', () => {
     process.env.HOST = '';
     process.env.NODE_ENV = 'production';
     delete process.env.K_SERVICE;
-    const config = loadServerConfig();
+    const config = loadServerConfig({ envFile: path.join(tempDir, 'missing.env') });
     assert.equal(config.port, 4174);
     assert.equal(config.host, '0.0.0.0');
     assert.equal(config.modelName.length > 0, true);
@@ -71,20 +73,18 @@ describe('loadServerConfig', () => {
       envFile,
       ['# comment', 'NOT_AN_ASSIGNMENT', 'MODEL_NAME="from-dotenv-file"', "AGENT_ID='agent-from-file'", ''].join('\n')
     );
-    const config = loadServerConfig();
+    const config = loadServerConfig({ envFile });
     assert.equal(config.modelName, 'from-dotenv-file');
     assert.equal(config.agentId, 'agent-from-file');
-    fs.rmSync(envFile, { force: true });
   });
 
   it('accepts a dev JSON key only after environment placeholders are rejected', () => {
     delete process.env.MODEL_API_KEY;
     delete process.env.GEMINI_API_KEY;
     delete process.env.API_KEY;
-    fs.writeFileSync('/tmp/.dev.env.json', '{');
-    assert.equal(resolveRuntimeApiKey({}), null);
-    fs.writeFileSync('/tmp/.dev.env.json', JSON.stringify({ API_KEY: 'TODO', GEMINI_API_KEY: 'json-key-value' }));
-    assert.equal(resolveRuntimeApiKey({ MODEL_API_KEY: 'PLACEHOLDER_API_KEY' }), 'json-key-value');
-    fs.rmSync('/tmp/.dev.env.json', { force: true });
+    fs.writeFileSync(devJson, '{');
+    assert.equal(resolveRuntimeApiKey({}, { devEnvJson: devJson }), null);
+    fs.writeFileSync(devJson, JSON.stringify({ API_KEY: 'TODO', GEMINI_API_KEY: 'json-key-value' }));
+    assert.equal(resolveRuntimeApiKey({ MODEL_API_KEY: 'PLACEHOLDER_API_KEY' }, { devEnvJson: devJson }), 'json-key-value');
   });
 });

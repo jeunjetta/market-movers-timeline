@@ -23,11 +23,13 @@ npm run dev   # http://localhost:3000
 ```bash
 npm run typecheck
 npm run lint
-npm run build   # typecheck + client build into dist/
-npm start       # serve the production build
+npm test             # unit suite
+npm run test:coverage
+npm run build        # typecheck + client build into dist/
+npm start            # serve the production build
 ```
 
-There are no tests yet. The legacy template tests were removed with the template cleanup (#14), and `npm test` only prints a note and exits 0. Planned tests for the timeline app are listed in [docs/TASKS.md](docs/TASKS.md) (P0).
+`npm test` runs the unit suite. `npm run test:coverage` is what CI runs, and it fails below 90% lines, 80% branches, or 88% functions on `server/**` and `src/lib/**`. Playwright UI tests are still open in [docs/TASKS.md](docs/TASKS.md).
 
 ## Environment variables
 

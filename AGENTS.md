@@ -7,7 +7,8 @@ Interactive Coinbase BTC/USD market timeline, causal knowledge graph, and live e
 - `npm run build` — Typecheck (`tsc --noEmit`) and build production client bundle (`dist/`).
 - `npm run typecheck` — TypeScript check only.
 - `npm run lint` — Run ESLint across the repo.
-- `npm test` — No tests yet (prints a note and exits 0). The legacy template tests were removed; planned market tests are listed in `docs/TASKS.md`.
+- `npm test` — Run the unit suite (`tests/*.test.ts` and `server/*.test.ts`) with `NODE_ENV=test`.
+- `npm run test:coverage` — Same suite with coverage gates (90% lines, 80% branches, 88% functions) on `server/**` and `src/lib/**`.
 
 ## Non-Negotiable Guardrails
 - **Privacy (P0, #1)**: Karin's own trades, holdings, stop levels and personal coin positions must **never** appear on the public site, in published sheets, or in any file served from it (including the seed spreadsheet in `public/assets/` and the `/api/market/graph` data). Before publishing a Google Sheet, keep personal rows out of the published tab, or in a separate unpublished spreadsheet. Before using `docs/DEPLOYMENT.md` **Option A1 (Live Auto-Sync Feed)**, publish **only the public timeline tab**, never "Entire document", because publishing to the web can expose every tab (see the comment on #1). If you find personal trading data in public content, flag it on #1; do not republish it.
@@ -17,7 +18,7 @@ Interactive Coinbase BTC/USD market timeline, causal knowledge graph, and live e
 - **Readability**: Zero overlapping labels on tablet/mobile viewports; use `tabular-nums` for dates, prices, and percentages; avoid static metadata pills or `border-l-4` accent strips.
 - **Real Data Only**: BTC prices come from live Coinbase Exchange candles (`server/btc-price-feed.ts`) blended with real spreadsheet quotes (`server/seed-market-data.ts`). Never fabricate placeholder prices or events.
 - **Active vs Legacy Code**: Active app lives in `server.ts`, `server/market-*`, `server/seed-market-data.ts`, `server/btc-price-feed.ts`, `src/App.tsx`, `src/components/`, `src/lib/graph-analytics.ts`, and `src/types/market-graph.ts`. The unused `sam-2025-year-in-money` template leftovers have been removed.
-- **GitHub Source of Truth**: Canonical repo is `https://github.com/jeunjetta/market-movers-timeline`; GitHub `main` is the source of truth for code and docs. All changes (human or bot PRs) must target `main` via PR using `.github/pull_request_template.md` and pass `.github/workflows/ci.yml` (`typecheck`, `lint`, `build`). Never commit `.env` files, API keys, or runtime cache artifacts.
+- **GitHub Source of Truth**: Canonical repo is `https://github.com/jeunjetta/market-movers-timeline`; GitHub `main` is the source of truth for code and docs. All changes (human or bot PRs) must target `main` via PR using `.github/pull_request_template.md` and pass `.github/workflows/ci.yml` (`typecheck`, `lint`, `test:coverage`, `build`). Never commit `.env` files, API keys, or runtime cache artifacts.
 
 ## How Changes Get Made
 1. **Every change links a GitHub issue.** If there isn't one, open it first (issue forms under "New issue", or an agent files it on Karin's behalf from chat).

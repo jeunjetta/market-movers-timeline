@@ -10,7 +10,7 @@ process.env.BTC_CANDLES_CACHE_FILE = cacheFile;
 process.env.NODE_ENV = 'test';
 
 const realCache = path.resolve('data/btc_candles_cache.json');
-const realCacheStamp = fs.statSync(realCache).mtimeMs;
+const realCacheStamp = fs.existsSync(realCache) ? fs.statSync(realCache).mtimeMs : null;
 
 const { fetchRealCoinbaseBtcHistory, loadCachedBtcCandles } = await import('../server/btc-price-feed.js');
 
@@ -44,7 +44,7 @@ describe('fetchRealCoinbaseBtcHistory', () => {
   after(() => {
     globalThis.fetch = originalFetch;
     fs.rmSync(tempDir, { recursive: true, force: true });
-    assert.equal(fs.statSync(realCache).mtimeMs, realCacheStamp);
+    if (realCacheStamp !== null) assert.equal(fs.statSync(realCache).mtimeMs, realCacheStamp);
   });
 
   it('parses candle tuples, skips bad rows, dedupes timestamps, and writes a long cache', async () => {

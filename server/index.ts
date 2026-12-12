@@ -586,8 +586,8 @@ export function createAskHttpServer(options?: ApiHandlerOptions): http.Server {
 }
 
 /**
- * Graceful shutdown handler: closes the DuckDB store cleanly on SIGTERM/SIGINT.
- * This ensures pending writes are flushed and the connection is properly closed.
+ * Graceful shutdown handler: closes the HTTP server and DuckDB store cleanly on SIGTERM/SIGINT.
+ * This ensures pending writes are flushed and connections are properly closed.
  */
 function setupGracefulShutdown(server: http.Server): void {
   let isShuttingDown = false;
@@ -597,16 +597,17 @@ function setupGracefulShutdown(server: http.Server): void {
     isShuttingDown = true;
     console.log(`[MarketMoversTimeline] Received ${signal}, shutting down gracefully...`);
 
-    server.close(() => {
-      console.log('[MarketMoversTimeline] HTTP server closed');
-    });
-
-    try {
-      await closeDefaultDuckDbStore();
-      console.log('[MarketMoversTimeline] DuckDB store closed');
-    } catch (err) {
-      console.error('[MarketMoversTimeline] Error closing DuckDB store:', err);
-    }
+    await Promise.all([
+      new Promise<void>((resolve) => {
+        server.close(() => {
+          console.log('[MarketMoversTimeline] HTTP server closed');
+          resolve();
+        });
+      }),
+      closeDefaultDuckDbStore()
+        .then(() => console.log('[MarketMoversTimeline] DuckDB store closed'))
+        .catch((err) => console.error('[MarketMoversTimeline] Error closing DuckDB store:', err)),
+    ]);
 
     process.exit(0);
   };

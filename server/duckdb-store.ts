@@ -444,6 +444,13 @@ type StoreState = 'idle' | 'connecting' | 'ready' | 'failed' | 'closed';
 
 const toNumber = (v: unknown): number => (typeof v === 'bigint' ? Number(v) : Number(v));
 
+/** Convert a DuckDB timestamp value to ISO string format for re-insertion. */
+function toIsoTimestamp(v: unknown): string | null {
+  if (v === null || v === undefined) return null;
+  const d = new Date(String(v));
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
 export class DuckDbStore implements PriceBarStore {
   readonly backend: DbBackend;
   readonly database: string;
@@ -765,12 +772,14 @@ export class DuckDbStore implements PriceBarStore {
   }
 
   /**
-   * Batch upsert movers. Uses INSERT OR REPLACE for idempotency.
+   * Batch upsert movers using transactional DELETE + INSERT to work with secondary indexes.
+   * Preserves `created_at` on existing rows.
    * Returns the number of rows upserted.
    */
   async upsertMovers(movers: readonly Mover[]): Promise<number> {
     if (movers.length === 0) return 0;
     this.#requireRead();
+    const read = this.#read as ConnectionLike;
     const write = this.#write as ConnectionLike;
     const run = async (): Promise<number> => {
       await write.run('BEGIN TRANSACTION');
@@ -778,15 +787,22 @@ export class DuckDbStore implements PriceBarStore {
         for (let i = 0; i < movers.length; i += UPSERT_CHUNK_SIZE) {
           const chunk = movers.slice(i, i + UPSERT_CHUNK_SIZE);
           for (const m of chunk) {
+            const existing = await read.runAndReadAll(
+              'SELECT created_at FROM movers WHERE id = $1',
+              [m.id]
+            );
+            const existingCreatedAt = existing.getRowObjectsJS()[0]?.created_at;
+            await write.run('DELETE FROM movers WHERE id = $1', [m.id]);
+            const createdAt = toIsoTimestamp(existingCreatedAt) ?? (m.created_at?.toISOString() ?? null);
             await write.run(
-              `INSERT OR REPLACE INTO movers (id, content_hash, start_at, start_variance, end_at, end_variance,
+              `INSERT INTO movers (id, content_hash, start_at, start_variance, end_at, end_variance,
                short_text, long_text, type, person, person_cred, org, num_views, potential_impact, created_at, updated_at)
                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, COALESCE($15, now()), now())`,
               [
                 m.id, m.content_hash ?? null, m.start_at.toISOString(), m.start_variance ?? null,
                 m.end_at?.toISOString() ?? null, m.end_variance ?? null, m.short_text, m.long_text,
                 m.type, m.person ?? null, m.person_cred ?? null, m.org ?? null, m.num_views ?? null,
-                m.potential_impact ?? null, m.created_at?.toISOString() ?? null,
+                m.potential_impact ?? null, createdAt,
               ]
             );
           }
@@ -883,24 +899,32 @@ export class DuckDbStore implements PriceBarStore {
     }
   }
 
-  /** Batch upsert price_move rows. */
+  /** Batch upsert price_move rows using transactional DELETE + INSERT. Preserves `created_at`. */
   async upsertPriceMoves(moves: readonly PriceMove[]): Promise<number> {
     if (moves.length === 0) return 0;
     this.#requireRead();
+    const read = this.#read as ConnectionLike;
     const write = this.#write as ConnectionLike;
     const run = async (): Promise<number> => {
       await write.run('BEGIN TRANSACTION');
       try {
         for (const pm of moves) {
+          const existing = await read.runAndReadAll(
+            'SELECT created_at FROM price_move WHERE id = $1',
+            [pm.id]
+          );
+          const existingCreatedAt = existing.getRowObjectsJS()[0]?.created_at;
+          await write.run('DELETE FROM price_move WHERE id = $1', [pm.id]);
+          const createdAt = toIsoTimestamp(existingCreatedAt) ?? (pm.created_at?.toISOString() ?? null);
           await write.run(
-            `INSERT OR REPLACE INTO price_move (id, ticker, start_at, start_variance, end_at, end_variance,
+            `INSERT INTO price_move (id, ticker, start_at, start_variance, end_at, end_variance,
              price_before, price_after, pct_move, created_at, updated_at)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10, now()), now())`,
             [
               pm.id, pm.ticker, pm.start_at.toISOString(), pm.start_variance ?? null,
               pm.end_at?.toISOString() ?? null, pm.end_variance ?? null,
               pm.price_before ?? null, pm.price_after ?? null, pm.pct_move ?? null,
-              pm.created_at?.toISOString() ?? null,
+              createdAt,
             ]
           );
         }
@@ -917,22 +941,30 @@ export class DuckDbStore implements PriceBarStore {
     return result;
   }
 
-  /** Batch upsert event_groups rows. */
+  /** Batch upsert event_groups rows using transactional DELETE + INSERT. Preserves `created_at`. */
   async upsertEventGroups(groups: readonly EventGroup[]): Promise<number> {
     if (groups.length === 0) return 0;
     this.#requireRead();
+    const read = this.#read as ConnectionLike;
     const write = this.#write as ConnectionLike;
     const run = async (): Promise<number> => {
       await write.run('BEGIN TRANSACTION');
       try {
         for (const g of groups) {
+          const existing = await read.runAndReadAll(
+            'SELECT created_at FROM event_groups WHERE id = $1',
+            [g.id]
+          );
+          const existingCreatedAt = existing.getRowObjectsJS()[0]?.created_at;
+          await write.run('DELETE FROM event_groups WHERE id = $1', [g.id]);
+          const createdAt = toIsoTimestamp(existingCreatedAt) ?? (g.created_at?.toISOString() ?? null);
           await write.run(
-            `INSERT OR REPLACE INTO event_groups (id, short_text, long_text, group_type, start_at, end_at, created_at, updated_at)
+            `INSERT INTO event_groups (id, short_text, long_text, group_type, start_at, end_at, created_at, updated_at)
              VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, now()), now())`,
             [
               g.id, g.short_text, g.long_text ?? null, g.group_type ?? null,
               g.start_at?.toISOString() ?? null, g.end_at?.toISOString() ?? null,
-              g.created_at?.toISOString() ?? null,
+              createdAt,
             ]
           );
         }
@@ -949,19 +981,27 @@ export class DuckDbStore implements PriceBarStore {
     return result;
   }
 
-  /** Batch upsert actors rows. */
+  /** Batch upsert actors rows using transactional DELETE + INSERT. Preserves `created_at`. */
   async upsertActors(actors: readonly Actor[]): Promise<number> {
     if (actors.length === 0) return 0;
     this.#requireRead();
+    const read = this.#read as ConnectionLike;
     const write = this.#write as ConnectionLike;
     const run = async (): Promise<number> => {
       await write.run('BEGIN TRANSACTION');
       try {
         for (const a of actors) {
+          const existing = await read.runAndReadAll(
+            'SELECT created_at FROM actors WHERE id = $1',
+            [a.id]
+          );
+          const existingCreatedAt = existing.getRowObjectsJS()[0]?.created_at;
+          await write.run('DELETE FROM actors WHERE id = $1', [a.id]);
+          const createdAt = toIsoTimestamp(existingCreatedAt) ?? (a.created_at?.toISOString() ?? null);
           await write.run(
-            `INSERT OR REPLACE INTO actors (id, name, entity_type, credibility, bio, created_at, updated_at)
+            `INSERT INTO actors (id, name, entity_type, credibility, bio, created_at, updated_at)
              VALUES ($1, $2, $3, $4, $5, COALESCE($6, now()), now())`,
-            [a.id, a.name, a.entity_type, a.credibility ?? null, a.bio ?? null, a.created_at?.toISOString() ?? null]
+            [a.id, a.name, a.entity_type, a.credibility ?? null, a.bio ?? null, createdAt]
           );
         }
         await write.run('COMMIT');
@@ -977,21 +1017,29 @@ export class DuckDbStore implements PriceBarStore {
     return result;
   }
 
-  /** Batch upsert links rows. */
+  /** Batch upsert links rows using transactional DELETE + INSERT. Preserves `created_at`. */
   async upsertLinks(links: readonly Link[]): Promise<number> {
     if (links.length === 0) return 0;
     this.#requireRead();
+    const read = this.#read as ConnectionLike;
     const write = this.#write as ConnectionLike;
     const run = async (): Promise<number> => {
       await write.run('BEGIN TRANSACTION');
       try {
         for (const l of links) {
+          const existing = await read.runAndReadAll(
+            'SELECT created_at FROM links WHERE id = $1',
+            [l.id]
+          );
+          const existingCreatedAt = existing.getRowObjectsJS()[0]?.created_at;
+          await write.run('DELETE FROM links WHERE id = $1', [l.id]);
+          const createdAt = toIsoTimestamp(existingCreatedAt) ?? (l.created_at?.toISOString() ?? null);
           await write.run(
-            `INSERT OR REPLACE INTO links (id, from_id, from_type, to_id, to_type, type, skew, confidence, created_by, created_at, updated_at)
+            `INSERT INTO links (id, from_id, from_type, to_id, to_type, type, skew, confidence, created_by, created_at, updated_at)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10, now()), now())`,
             [
               l.id, l.from_id, l.from_type, l.to_id, l.to_type, l.type,
-              l.skew ?? null, l.confidence ?? null, l.created_by ?? null, l.created_at?.toISOString() ?? null,
+              l.skew ?? null, l.confidence ?? null, l.created_by ?? null, createdAt,
             ]
           );
         }
@@ -1008,21 +1056,29 @@ export class DuckDbStore implements PriceBarStore {
     return result;
   }
 
-  /** Batch upsert sources rows. */
+  /** Batch upsert sources rows using transactional DELETE + INSERT. Preserves `created_at`. */
   async upsertSources(sources: readonly Source[]): Promise<number> {
     if (sources.length === 0) return 0;
     this.#requireRead();
+    const read = this.#read as ConnectionLike;
     const write = this.#write as ConnectionLike;
     const run = async (): Promise<number> => {
       await write.run('BEGIN TRANSACTION');
       try {
         for (const s of sources) {
+          const existing = await read.runAndReadAll(
+            'SELECT created_at FROM sources WHERE id = $1',
+            [s.id]
+          );
+          const existingCreatedAt = existing.getRowObjectsJS()[0]?.created_at;
+          await write.run('DELETE FROM sources WHERE id = $1', [s.id]);
+          const createdAt = toIsoTimestamp(existingCreatedAt) ?? (s.created_at?.toISOString() ?? null);
           await write.run(
-            `INSERT OR REPLACE INTO sources (id, target_id, target_type, url, source_type, title, published_at, created_at)
+            `INSERT INTO sources (id, target_id, target_type, url, source_type, title, published_at, created_at)
              VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8, now()))`,
             [
               s.id, s.target_id, s.target_type, s.url, s.source_type ?? null,
-              s.title ?? null, s.published_at?.toISOString() ?? null, s.created_at?.toISOString() ?? null,
+              s.title ?? null, s.published_at?.toISOString() ?? null, createdAt,
             ]
           );
         }
@@ -1039,27 +1095,35 @@ export class DuckDbStore implements PriceBarStore {
     return result;
   }
 
-  /** Batch upsert pending_submissions rows. */
+  /** Batch upsert pending_submissions rows using transactional DELETE + INSERT. Preserves `created_at`. */
   async upsertPendingSubmissions(submissions: readonly PendingSubmission[]): Promise<number> {
     if (submissions.length === 0) return 0;
     this.#requireRead();
+    const read = this.#read as ConnectionLike;
     const write = this.#write as ConnectionLike;
     const run = async (): Promise<number> => {
       await write.run('BEGIN TRANSACTION');
       try {
         for (const sub of submissions) {
+          const existing = await read.runAndReadAll(
+            'SELECT created_at FROM pending_submissions WHERE id = $1',
+            [sub.id]
+          );
+          const existingCreatedAt = existing.getRowObjectsJS()[0]?.created_at;
+          await write.run('DELETE FROM pending_submissions WHERE id = $1', [sub.id]);
+          const createdAt = toIsoTimestamp(existingCreatedAt) ?? (sub.created_at?.toISOString() ?? null);
           const sourceUrls = sub.source_urls && sub.source_urls.length > 0
             ? listValue(sub.source_urls)
             : null;
           await write.run(
-            `INSERT OR REPLACE INTO pending_submissions (id, submitter_id, submitted_at, status, reviewed_by, reviewed_at,
+            `INSERT INTO pending_submissions (id, submitter_id, submitted_at, status, reviewed_by, reviewed_at,
              rejection_reason, short_text, long_text, type, start_at, source_urls, created_at)
              VALUES ($1, $2, COALESCE($3, now()), $4, $5, $6, $7, $8, $9, $10, $11, $12, COALESCE($13, now()))`,
             [
               sub.id, sub.submitter_id, sub.submitted_at?.toISOString() ?? null, sub.status,
               sub.reviewed_by ?? null, sub.reviewed_at?.toISOString() ?? null, sub.rejection_reason ?? null,
               sub.short_text, sub.long_text, sub.type, sub.start_at.toISOString(),
-              sourceUrls, sub.created_at?.toISOString() ?? null,
+              sourceUrls, createdAt,
             ]
           );
         }

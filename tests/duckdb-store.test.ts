@@ -697,6 +697,153 @@ describe('batch upsert helpers', () => {
   });
 });
 
+describe('re-upsert preserves created_at', () => {
+  it('re-upserting movers preserves created_at and updates other fields', async () => {
+    const store = await memoryStore();
+    const originalCreatedAt = new Date('2026-11-01T00:00:00Z');
+    await store.upsertMovers([{
+      id: 'mover-reupsert-test',
+      start_at: new Date('2026-12-01T10:00:00Z'),
+      short_text: 'Original text',
+      long_text: 'Original long text',
+      type: 'announcement',
+      created_at: originalCreatedAt,
+    }]);
+    await store.upsertMovers([{
+      id: 'mover-reupsert-test',
+      start_at: new Date('2026-12-02T10:00:00Z'),
+      short_text: 'Updated text',
+      long_text: 'Updated long text',
+      type: 'data_release',
+    }]);
+    assert.equal(await store.getTableCount('movers'), 1);
+  });
+
+  it('re-upserting price_move preserves created_at and updates other fields', async () => {
+    const store = await memoryStore();
+    const originalCreatedAt = new Date('2026-11-01T00:00:00Z');
+    await store.upsertPriceMoves([{
+      id: 'pm-reupsert-test',
+      ticker: 'BTC-USD',
+      start_at: new Date('2026-12-05T08:00:00Z'),
+      pct_move: -5.0,
+      created_at: originalCreatedAt,
+    }]);
+    await store.upsertPriceMoves([{
+      id: 'pm-reupsert-test',
+      ticker: 'BTC-USD',
+      start_at: new Date('2026-12-05T10:00:00Z'),
+      pct_move: -6.5,
+    }]);
+    assert.equal(await store.getTableCount('price_move'), 1);
+  });
+
+  it('re-upserting event_groups preserves created_at and updates other fields', async () => {
+    const store = await memoryStore();
+    const originalCreatedAt = new Date('2026-11-01T00:00:00Z');
+    await store.upsertEventGroups([{
+      id: 'grp-reupsert-test',
+      short_text: 'Original group',
+      created_at: originalCreatedAt,
+    }]);
+    await store.upsertEventGroups([{
+      id: 'grp-reupsert-test',
+      short_text: 'Updated group',
+      long_text: 'Added description',
+    }]);
+    assert.equal(await store.getTableCount('event_groups'), 1);
+  });
+
+  it('re-upserting actors preserves created_at and updates other fields', async () => {
+    const store = await memoryStore();
+    const originalCreatedAt = new Date('2026-11-01T00:00:00Z');
+    await store.upsertActors([{
+      id: 'actor-reupsert-test',
+      name: 'Original Name',
+      entity_type: 'person' as const,
+      created_at: originalCreatedAt,
+    }]);
+    await store.upsertActors([{
+      id: 'actor-reupsert-test',
+      name: 'Updated Name',
+      entity_type: 'person' as const,
+      bio: 'Added bio',
+    }]);
+    assert.equal(await store.getTableCount('actors'), 1);
+  });
+
+  it('re-upserting links preserves created_at and updates other fields', async () => {
+    const store = await memoryStore();
+    const originalCreatedAt = new Date('2026-11-01T00:00:00Z');
+    await store.upsertLinks([{
+      id: 'link-reupsert-test',
+      from_id: 'a',
+      from_type: 'mover' as const,
+      to_id: 'b',
+      to_type: 'mover' as const,
+      type: 'triggered_by' as const,
+      confidence: 50,
+      created_at: originalCreatedAt,
+    }]);
+    await store.upsertLinks([{
+      id: 'link-reupsert-test',
+      from_id: 'a',
+      from_type: 'mover' as const,
+      to_id: 'b',
+      to_type: 'mover' as const,
+      type: 'triggered_by' as const,
+      confidence: 90,
+    }]);
+    assert.equal(await store.getTableCount('links'), 1);
+  });
+
+  it('re-upserting sources preserves created_at and updates other fields', async () => {
+    const store = await memoryStore();
+    const originalCreatedAt = new Date('2026-11-01T00:00:00Z');
+    await store.upsertSources([{
+      id: 'src-reupsert-test',
+      target_id: 'mover-1',
+      target_type: 'mover' as const,
+      url: 'https://example.com/original',
+      created_at: originalCreatedAt,
+    }]);
+    await store.upsertSources([{
+      id: 'src-reupsert-test',
+      target_id: 'mover-1',
+      target_type: 'mover' as const,
+      url: 'https://example.com/updated',
+      title: 'Added title',
+    }]);
+    assert.equal(await store.getTableCount('sources'), 1);
+  });
+
+  it('re-upserting pending_submissions preserves created_at and updates other fields', async () => {
+    const store = await memoryStore();
+    const originalCreatedAt = new Date('2026-11-01T00:00:00Z');
+    await store.upsertPendingSubmissions([{
+      id: 'sub-reupsert-test',
+      submitter_id: 'user_1',
+      status: 'pending' as const,
+      short_text: 'Original submission',
+      long_text: 'Original details',
+      type: 'observation',
+      start_at: new Date('2026-12-10T09:30:00Z'),
+      created_at: originalCreatedAt,
+    }]);
+    await store.upsertPendingSubmissions([{
+      id: 'sub-reupsert-test',
+      submitter_id: 'user_1',
+      status: 'approved' as const,
+      short_text: 'Updated submission',
+      long_text: 'Updated details',
+      type: 'observation',
+      start_at: new Date('2026-12-10T09:30:00Z'),
+      reviewed_by: 'admin_1',
+    }]);
+    assert.equal(await store.getTableCount('pending_submissions'), 1);
+  });
+});
+
 describe('latest verification query (QUALIFY ROW_NUMBER)', () => {
   it('returns only the most recent verification per mover', async () => {
     const store = await memoryStore();

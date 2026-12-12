@@ -419,26 +419,33 @@ export class MultiTickerPriceService {
   /**
    * Determine the starting point for delta-fetch: if we have stored bars that cover
    * the beginning of the window without gaps, start from just after the latest one.
-   * Falls back to the full fetch range if the store is unavailable, empty, has gaps,
-   * or the window is still open (includes the current bar).
+   * For live windows (including the current open bar), we still delta-fetch from the
+   * latest stored bar to only request missing tail bars, overlapping the latest bar
+   * so the open bar refreshes cleanly.
+   * Falls back to the full fetch range if the store is unavailable, empty, or has gaps.
    */
   private async getDeltaFetchStart(
     def: TickerDefinition,
     fetchFrom: number,
     fetchTo: number,
     interval: PriceInterval,
-    nowMs: number
+    _nowMs: number
   ): Promise<{ deltaFrom: number; storedBars: PriceBars }> {
     const store = this.barStore;
     if (!store || !store.isConnected()) {
       return { deltaFrom: fetchFrom, storedBars: { t: [], c: [] } };
     }
-    if (fetchTo >= nowMs - INTERVAL_MS[interval]) {
-      return { deltaFrom: fetchFrom, storedBars: { t: [], c: [] } };
-    }
     try {
+      const latestTs = await withTimeout(
+        store.getLatestBarTimestamp(def.ticker, interval),
+        STORE_READ_TIMEOUT_MS,
+        'delta-fetch lookup'
+      );
+      if (latestTs === null || latestTs < fetchFrom) {
+        return { deltaFrom: fetchFrom, storedBars: { t: [], c: [] } };
+      }
       const found = await withTimeout(
-        store.getBars(def.ticker, interval, fetchFrom, fetchTo),
+        store.getBars(def.ticker, interval, fetchFrom, latestTs),
         STORE_READ_TIMEOUT_MS,
         'delta-fetch read'
       );
@@ -454,8 +461,7 @@ export class MultiTickerPriceService {
           return { deltaFrom: fetchFrom, storedBars: { t: [], c: [] } };
         }
       }
-      const latestTs = found.t[found.t.length - 1]!;
-      const deltaFrom = latestTs + INTERVAL_MS[interval];
+      const deltaFrom = latestTs;
       if (deltaFrom >= fetchTo) {
         return { deltaFrom: fetchTo, storedBars: { t: found.t, c: found.c } };
       }

@@ -1,0 +1,293 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, beforeEach, describe, it } from 'node:test';
+import * as XLSX from 'xlsx';
+import type { MarketGraphDataset } from '../src/types/market-graph.js';
+
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt-api-'));
+process.env.NODE_ENV = 'test';
+process.env.MARKET_GRAPH_DATA_FILE = path.join(tempDir, 'market_graph.json');
+process.env.BTC_CANDLES_CACHE_FILE = path.join(tempDir, 'btc.json');
+
+const { createAskHttpServer } = await import('../server/index.js');
+
+describe('market HTTP API', () => {
+  let server: http.Server;
+  let base = '';
+
+  before(async () => {
+    server = createAskHttpServer({
+      config: {
+        port: 0,
+        host: '127.0.0.1',
+        modelName: 'gemini-4-neon',
+        agentId: 'test-agent',
+        apiKey: null,
+        hasApiKey: false,
+      },
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    base = `http://127.0.0.1:${address.port}`;
+  });
+
+  beforeEach(async () => {
+    const res = await fetch(`${base}/api/market/reset`, { method: 'POST' });
+    assert.equal(res.status, 200);
+  });
+
+  after(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  async function graph(): Promise<MarketGraphDataset> {
+    const res = await fetch(`${base}/api/market/graph`);
+    assert.equal(res.status, 200);
+    return (await res.json()) as MarketGraphDataset;
+  }
+
+  it('reports health, the graph, and a browser page', async () => {
+    const health = await fetch(`${base}/api/health`);
+    assert.equal(health.status, 200);
+    const healthBody = (await health.json()) as { ok: boolean; hasApiKey: boolean; marketEventsCount: number; model: string };
+    assert.equal(healthBody.ok, true);
+    assert.equal(healthBody.hasApiKey, false);
+    assert.equal(healthBody.model, 'gemini-4-neon');
+    assert.ok(healthBody.marketEventsCount > 100);
+
+    const dataset = await graph();
+    assert.ok(dataset.events.length > 100);
+    assert.ok(Array.isArray(dataset.prices));
+
+    const page = await fetch(`${base}/`);
+    assert.equal(page.status, 200);
+    assert.match(page.headers.get('content-type') ?? '', /text\/html/);
+    const unknown = await fetch(`${base}/api/not-a-route`);
+    assert.equal(unknown.status, 404);
+  });
+
+  it('allows the studio origin and the configured app origin', async () => {
+    const studio = await fetch(`${base}/api/health`, { headers: { Origin: 'https://preview.ai.studio' } });
+    assert.equal(studio.headers.get('access-control-allow-origin'), 'https://preview.ai.studio');
+
+    const denied = await fetch(`${base}/api/health`, { headers: { Origin: 'http://evil.example' } });
+    assert.equal(denied.headers.get('access-control-allow-origin'), null);
+
+    process.env.APP_URL = 'https://marketmoverstimeline.com';
+    try {
+      const app = await fetch(`${base}/api/market/graph`, {
+        method: 'OPTIONS',
+        headers: { Origin: 'https://marketmoverstimeline.com' },
+      });
+      assert.equal(app.status, 204);
+      assert.equal(app.headers.get('access-control-allow-origin'), 'https://marketmoverstimeline.com');
+    } finally {
+      delete process.env.APP_URL;
+    }
+
+    const malformed = await fetch(`${base}/api/health`, { headers: { Origin: 'not a url' } });
+    assert.equal(malformed.headers.get('access-control-allow-origin'), null);
+  });
+
+  it('adds an event from the flat UI payload and deletes it', async () => {
+    const seed = await graph();
+    const anchor = seed.events[0]!;
+    const created = await fetch(`${base}/api/market/events`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Flat payload catalyst',
+        date: '2026-12-12',
+        btcMove24hPct: -2.5,
+        links: [
+          {
+            targetEventId: anchor.id,
+            direction: 'incoming',
+            type: 'amplified',
+            label: 'After the anchor',
+          },
+        ],
+      }),
+    });
+    assert.equal(created.status, 201);
+    const createdBody = (await created.json()) as { event: { id: string }; dataset: MarketGraphDataset };
+    assert.equal(createdBody.event.id.length > 0, true);
+    assert.ok(
+      createdBody.dataset.edges.some(
+        (edge) => edge.target === createdBody.event.id && edge.source === anchor.id && edge.type === 'amplified'
+      )
+    );
+
+    const missing = await fetch(`${base}/api/market/events`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'No date' }),
+    });
+    assert.equal(missing.status, 400);
+
+    const broken = await fetch(`${base}/api/market/events`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{',
+    });
+    assert.equal(broken.status, 400);
+
+    const removed = await fetch(`${base}/api/market/events/${encodeURIComponent(createdBody.event.id)}`, { method: 'DELETE' });
+    assert.equal(removed.status, 200);
+    const removedBody = (await removed.json()) as { dataset: MarketGraphDataset };
+    assert.equal(removedBody.dataset.events.some((event) => event.id === createdBody.event.id), false);
+
+    const blank = await fetch(`${base}/api/market/events/`, { method: 'DELETE' });
+    assert.equal(blank.status, 400);
+  });
+
+  it('creates and deletes edges and entity relations', async () => {
+    const seed = await graph();
+    const [left, right] = seed.events;
+    assert.ok(left && right);
+    const edge = await fetch(`${base}/api/market/edges`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source: left.id, target: right.id, type: 'triggered', label: 'API link', strength: 3 }),
+    });
+    assert.equal(edge.status, 201);
+    const edgeBody = (await edge.json()) as { dataset: MarketGraphDataset };
+    const created = edgeBody.dataset.edges.find((item) => item.source === left.id && item.target === right.id && item.label === 'API link');
+    assert.ok(created);
+
+    const same = await fetch(`${base}/api/market/edges`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source: left.id, target: left.id, type: 'triggered', label: 'self' }),
+    });
+    assert.equal(same.status, 400);
+
+    const deleted = await fetch(`${base}/api/market/edges/${encodeURIComponent(created.id)}`, { method: 'DELETE' });
+    assert.equal(deleted.status, 200);
+
+    const relation = await fetch(`${base}/api/market/entity-relations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sourceEntity: 'Ada Analyst',
+        targetEntity: 'Example Desk',
+        type: 'affiliated_with',
+        label: 'Covers',
+        sourceType: 'person',
+      }),
+    });
+    assert.equal(relation.status, 201);
+    const relationBody = (await relation.json()) as { dataset: MarketGraphDataset };
+    const stored = relationBody.dataset.entityRelations.find((item) => item.sourceEntity === 'Ada Analyst');
+    assert.ok(stored);
+    const removed = await fetch(`${base}/api/market/entity-relations/${encodeURIComponent(stored.id)}`, { method: 'DELETE' });
+    assert.equal(removed.status, 200);
+
+    const identical = await fetch(`${base}/api/market/entity-relations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sourceEntity: 'Same', targetEntity: 'same', type: 'competes_with', label: 'nope' }),
+    });
+    assert.equal(identical.status, 400);
+  });
+
+  it('accepts the Ledger upload body and the documented import body', async () => {
+    const sheet = XLSX.utils.aoa_to_sheet([
+      ['Event', 'Date/Time (UTC)', 'Category', 'BTC Price', 'BTC move after 1h', 'BTC move after 24h'],
+      ['UI upload shock', 'Fri 04 Dec 2026 21:00', 'hack', 41679, -0.081, -0.125],
+    ]);
+    sheet['E2']!.z = '0.00%';
+    sheet['F2']!.z = '0.00%';
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, sheet, 'Events');
+    const contentBase64 = Buffer.from(XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer).toString('base64');
+
+    const uploaded = await fetch(`${base}/api/market/import`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filename: 'timeline.xlsx', contentBase64, replaceExisting: false }),
+    });
+    assert.equal(uploaded.status, 200);
+    const uploadedBody = (await uploaded.json()) as { dataset: MarketGraphDataset; addedEvents: number };
+    const shock = uploadedBody.dataset.events.find((event) => event.summary === 'UI upload shock');
+    assert.ok(shock);
+    assert.equal(shock.btcMove1hPct, -8.1);
+    assert.equal(shock.btcMove24hPct, -12.5);
+    assert.ok(uploadedBody.dataset.events.length > 100);
+
+    const empty = await fetch(`${base}/api/market/import`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fileName: 'empty.csv' }),
+    });
+    assert.equal(empty.status, 400);
+
+    const replaced = await fetch(`${base}/api/market/import`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fileName: 'only.csv',
+        content: 'Event,Date/Time (UTC),BTC move after 1h\nCanonical replace row,Sat 05 Dec 2026 12:00,-1.50%\n',
+        isBase64: false,
+        mode: 'replace',
+      }),
+    });
+    assert.equal(replaced.status, 200);
+    const replacedBody = (await replaced.json()) as { dataset: MarketGraphDataset };
+    assert.equal(replacedBody.dataset.events.length, 1);
+    assert.equal(replacedBody.dataset.events[0]?.btcMove1hPct, -1.5);
+    assert.equal(replacedBody.dataset.events[0]?.summary, 'Canonical replace row');
+  });
+
+  it('refuses research without a key and streams dataset updates', async () => {
+    const research = await fetch(`${base}/api/market/research`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: 'What moved BTC?' }),
+    });
+    assert.equal(research.status, 403);
+    const emptyQuery = await fetch(`${base}/api/market/research`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: '   ' }),
+    });
+    assert.equal(emptyQuery.status, 400);
+
+    const stream = await fetch(`${base}/api/market/stream`);
+    assert.equal(stream.status, 200);
+    assert.match(stream.headers.get('content-type') ?? '', /text\/event-stream/);
+    const reader = stream.body?.getReader();
+    assert.ok(reader);
+    const decoder = new TextDecoder();
+    let buf = '';
+    const readUntil = async (needle: string) => {
+      const deadline = Date.now() + 3000;
+      while (!buf.includes(needle) && Date.now() < deadline) {
+        const next = await reader.read();
+        if (next.done) break;
+        buf += decoder.decode(next.value);
+      }
+    };
+    try {
+      await readUntil('event: init');
+      assert.equal(buf.includes('event: init'), true);
+
+      const created = await fetch(`${base}/api/market/events`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: 'Stream catalyst', date: '2026-12-16' }),
+      });
+      assert.equal(created.status, 201);
+      await readUntil('Stream catalyst');
+      assert.equal(buf.includes('event: update'), true);
+      assert.equal(buf.includes('Stream catalyst'), true);
+    } finally {
+      await reader.cancel();
+    }
+  });
+});

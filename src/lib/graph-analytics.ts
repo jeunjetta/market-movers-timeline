@@ -513,12 +513,19 @@ export function matchesEventSearch(ev: MarketEventNode, rawQuery: string): boole
   const tokens = q.split(/\s+/).filter((t) => t.length >= 2);
   if (tokens.length > 1 && tokens.every((tok) => hay.includes(tok))) return true;
 
-  // Concept / synonym expansion match
+  // Concept / synonym expansion match.
+  // A trigger hits when the query contains the full trigger phrase, or a single-word
+  // trigger equals a query token. Do not treat `trigger.includes(query)` as a hit:
+  // that made "hack" expand through "ai hack" and "intel" expand through "superintelligence".
+  const hitsTrigger = (trigger: string): boolean => {
+    if (q.includes(trigger)) return true;
+    const words = trigger.split(/\s+/).filter((word) => word.length >= 2);
+    if (words.length > 1) return words.every((word) => q.includes(word));
+    return tokens.includes(trigger);
+  };
+
   for (const group of SEARCH_SYNONYM_GROUPS) {
-    const triggered = group.triggers.some(
-      (trig) => q.includes(trig) || trig.includes(q) || tokens.some((tok) => tok.length >= 3 && trig.includes(tok))
-    );
-    if (triggered && group.expansions.some((exp) => hay.includes(exp))) {
+    if (group.triggers.some(hitsTrigger) && group.expansions.some((exp) => hay.includes(exp))) {
       return true;
     }
   }

@@ -73,6 +73,172 @@ function toFiniteNumber(raw: unknown): number | null {
   return null;
 }
 
+function clampSeverity(raw: unknown): 1 | 2 | 3 | 4 | 5 {
+  const n = Number(raw ?? 3);
+  const rounded = Math.round(Number.isFinite(n) ? n : 3);
+  const clamped = Math.min(5, Math.max(1, rounded));
+  return (clamped || 3) as 1 | 2 | 3 | 4 | 5;
+}
+
+function isStructuredEvent(value: unknown): value is MarketEventNode {
+  if (!value || typeof value !== 'object') return false;
+  const rec = value as Partial<MarketEventNode>;
+  return (
+    typeof rec.id === 'string' &&
+    rec.id.trim().length > 0 &&
+    typeof rec.title === 'string' &&
+    rec.title.trim().length > 0 &&
+    typeof rec.date === 'string' &&
+    /^\d{4}-\d{2}-\d{2}/.test(rec.date) &&
+    typeof rec.timestampMs === 'number' &&
+    Number.isFinite(rec.timestampMs)
+  );
+}
+
+function coerceStructuredEvent(raw: MarketEventNode): MarketEventNode {
+  const title = raw.title.trim();
+  const date = raw.date.slice(0, 10);
+  const status = raw.status ?? 'occurred';
+  const confidence = raw.confidence ?? 'reported';
+  const impactDirection = raw.impactDirection ?? 'mixed';
+  const addedBy = raw.addedBy ?? 'import';
+  return {
+    ...raw,
+    id: raw.id.trim(),
+    kind: 'event',
+    title,
+    shortLabel: (raw.shortLabel || title).trim().slice(0, 42) || title.slice(0, 42),
+    date,
+    timestampMs: raw.timestampMs,
+    displayTimeUtc: raw.displayTimeUtc || `${date} (UTC)`,
+    displayTimeAedt: raw.displayTimeAedt || `${date} (AEDT)`,
+    displayTimeEt: raw.displayTimeEt || `${date} (US ET)`,
+    status:
+      status === 'occurred' ||
+      status === 'scheduled' ||
+      status === 'watch' ||
+      status === 'estimated' ||
+      status === 'hypothesis'
+        ? status
+        : 'occurred',
+    confidence:
+      confidence === 'fact' || confidence === 'reported' || confidence === 'speculation'
+        ? confidence
+        : 'reported',
+    category: normalizeCategory(String(raw.category ?? raw.rawCategory ?? 'macro-fed')),
+    rawCategory: String(raw.rawCategory ?? raw.category ?? 'macro-fed'),
+    impactDirection:
+      impactDirection === 'negative' || impactDirection === 'positive' || impactDirection === 'mixed'
+        ? impactDirection
+        : 'mixed',
+    severity: clampSeverity(raw.severity),
+    isCommentary: raw.isCommentary === true,
+    btcPriceAtTime: toFiniteNumber(raw.btcPriceAtTime),
+    btcMove1hPct: toFiniteNumber(raw.btcMove1hPct),
+    btcMove24hPct: toFiniteNumber(raw.btcMove24hPct),
+    actorRaw: (raw.actorRaw || 'Market').trim() || 'Market',
+    summary: (raw.summary || title).trim() || title,
+    whoBenefits: (raw.whoBenefits || '—').trim() || '—',
+    entities: Array.isArray(raw.entities)
+      ? raw.entities.map((entity) => String(entity).trim()).filter(Boolean).slice(0, 8)
+      : [],
+    sources: Array.isArray(raw.sources)
+      ? raw.sources.filter((source) => source && typeof source.title === 'string' && source.title.trim()).slice(0, 6)
+      : [],
+    addedBy:
+      addedBy === 'sheet' || addedBy === 'user' || addedBy === 'search' || addedBy === 'import'
+        ? addedBy
+        : 'import',
+    createdAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : new Date().toISOString(),
+  };
+}
+
+function pricesFromEvents(events: readonly MarketEventNode[]): PricePoint[] {
+  const prices: PricePoint[] = [];
+  for (const event of events) {
+    if (event.btcPriceAtTime !== null && event.btcPriceAtTime > 1000) {
+      prices.push({
+        date: event.date,
+        timestampMs: event.timestampMs,
+        btc: event.btcPriceAtTime,
+        eventId: event.id,
+        label: event.shortLabel,
+      });
+    }
+  }
+  return prices;
+}
+
+function structuredEdgesFrom(value: unknown): MarketGraphEdge[] {
+  if (!Array.isArray(value)) return [];
+  const edges: MarketGraphEdge[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Partial<MarketGraphEdge>;
+    const source = String(rec.source ?? '').trim();
+    const target = String(rec.target ?? '').trim();
+    if (!source || !target || source === target) continue;
+    const type = VALID_RELATIONS.has(rec.type as RelationType) ? (rec.type as RelationType) : 'preceded';
+    const strength = rec.strength === 1 || rec.strength === 2 || rec.strength === 3 ? rec.strength : 2;
+    edges.push({
+      id: typeof rec.id === 'string' && rec.id.trim() ? rec.id.trim() : `edge-imp-${slugify(source)}-${slugify(target)}`,
+      source,
+      target,
+      type,
+      label: String(rec.label ?? 'Imported link').trim() || 'Imported link',
+      strength,
+      notes: typeof rec.notes === 'string' && rec.notes.trim() ? rec.notes.trim() : undefined,
+    });
+  }
+  return edges;
+}
+
+function structuredPricesFrom(value: unknown): PricePoint[] {
+  if (!Array.isArray(value)) return [];
+  const prices: PricePoint[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Partial<PricePoint>;
+    const timestampMs = typeof rec.timestampMs === 'number' ? rec.timestampMs : Number.NaN;
+    const btc = toFiniteNumber(rec.btc);
+    if (!Number.isFinite(timestampMs) || btc === null || btc <= 1000) continue;
+    prices.push({
+      date: typeof rec.date === 'string' && rec.date ? rec.date.slice(0, 10) : new Date(timestampMs).toISOString().slice(0, 10),
+      timestampMs,
+      btc,
+      eventId: typeof rec.eventId === 'string' ? rec.eventId : undefined,
+      label: typeof rec.label === 'string' ? rec.label : undefined,
+    });
+  }
+  return prices;
+}
+
+function structuredEntityRelationsFrom(value: unknown): EntityRelation[] {
+  if (!Array.isArray(value)) return [];
+  const relations: EntityRelation[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Partial<EntityRelation>;
+    const sourceEntity = String(rec.sourceEntity ?? '').trim();
+    const targetEntity = String(rec.targetEntity ?? '').trim();
+    if (!sourceEntity || !targetEntity || sourceEntity.toLowerCase() === targetEntity.toLowerCase()) continue;
+    const type = VALID_ENTITY_REL_TYPES.has(rec.type as EntityRelation['type'])
+      ? (rec.type as EntityRelation['type'])
+      : 'acquaintance_of';
+    relations.push({
+      id:
+        typeof rec.id === 'string' && rec.id.trim()
+          ? rec.id.trim()
+          : `er-imp-${slugify(sourceEntity)}-${slugify(targetEntity)}`,
+      sourceEntity,
+      targetEntity,
+      type,
+      label: String(rec.label ?? 'Imported entity link').trim() || 'Imported entity link',
+    });
+  }
+  return relations;
+}
+
 function sortDataset(dataset: MarketGraphDataset): MarketGraphDataset {
   const events = [...dataset.events].sort((a, b) => a.timestampMs - b.timestampMs);
   const prices = [...dataset.prices].sort((a, b) => a.timestampMs - b.timestampMs);
@@ -319,7 +485,7 @@ class MarketGraphStore {
       rawCategory: String(input.rawCategory ?? input.category ?? 'macro-fed'),
       impactDirection:
         input.impactDirection ??
-        (btcMove24hPct !== null ? (btcMove24hPct < 0 ? 'negative' : 'positive') : 'mixed'),
+        (btcMove24hPct === null || btcMove24hPct === 0 ? 'mixed' : btcMove24hPct < 0 ? 'negative' : 'positive'),
       severity,
       btcPriceAtTime,
       btcMove1hPct,
@@ -342,7 +508,7 @@ class MarketGraphStore {
           ? current.events.map((e, idx) => (idx === existingIdx ? event : e))
           : [...current.events, event];
 
-      const prices = [...current.prices];
+      const prices = current.prices.filter((point) => point.eventId !== event.id);
       if (event.btcPriceAtTime !== null && event.btcPriceAtTime > 1000) {
         prices.push({
           date: event.date,
@@ -397,6 +563,10 @@ class MarketGraphStore {
   }): MarketGraphDataset {
     if (!edgeInput.source || !edgeInput.target || edgeInput.source === edgeInput.target) {
       throw new Error('Edge requires two distinct event IDs.');
+    }
+    const knownIds = new Set(this.dataset.events.map((event) => event.id));
+    if (!knownIds.has(edgeInput.source) || !knownIds.has(edgeInput.target)) {
+      throw new Error('Edge endpoints must be existing event IDs.');
     }
     const relType = VALID_RELATIONS.has(edgeInput.type) ? edgeInput.type : 'preceded';
     return this.commit((current) => {
@@ -505,27 +675,45 @@ class MarketGraphStore {
     const lower = fileName.toLowerCase();
     let importedEvents: MarketEventNode[] = [];
     let importedPrices: PricePoint[] = [];
-    const importedEdges: MarketGraphEdge[] = [];
+    let importedEdges: MarketGraphEdge[] = [];
     let importedEntityRelations: EntityRelation[] = [];
 
     if (lower.endsWith('.json')) {
       const text = isBase64
         ? Buffer.from(contentBase64OrText, 'base64').toString('utf8')
         : contentBase64OrText;
-      const parsed = JSON.parse(text) as Record<string, unknown>;
+      const parsed = JSON.parse(text) as unknown;
       if (Array.isArray(parsed)) {
-        const res = parseEventsSheetRows(parsed as Record<string, unknown>[], 'import');
-        importedEvents = res.events;
-        importedPrices = res.prices;
-      } else {
-        if (Array.isArray(parsed.events)) {
-          const res = parseEventsSheetRows(parsed.events as Record<string, unknown>[], 'import');
+        if (parsed.length > 0 && parsed.every(isStructuredEvent)) {
+          importedEvents = parsed.map(coerceStructuredEvent);
+          importedPrices = pricesFromEvents(importedEvents);
+        } else {
+          const res = parseEventsSheetRows(parsed as Record<string, unknown>[], 'import');
+          importedEvents = res.events;
+          importedPrices = res.prices;
+        }
+      } else if (parsed && typeof parsed === 'object') {
+        const record = parsed as Record<string, unknown>;
+        const structured = Array.isArray(record.events) ? record.events.filter(isStructuredEvent) : [];
+        const sheetLike =
+          Array.isArray(record.events) &&
+          record.events.length > 0 &&
+          structured.length !== record.events.length;
+        if (Array.isArray(record.events) && record.events.length > 0 && !sheetLike) {
+          importedEvents = structured.map(coerceStructuredEvent);
+        } else if (Array.isArray(record.events)) {
+          const res = parseEventsSheetRows(record.events as Record<string, unknown>[], 'import');
           importedEvents = res.events;
           importedPrices.push(...res.prices);
         }
-        if (Array.isArray(parsed.entityRelations)) {
-          importedEntityRelations = parsed.entityRelations as EntityRelation[];
+        importedEdges.push(...structuredEdgesFrom(record.edges));
+        const explicitPrices = structuredPricesFrom(record.prices);
+        if (explicitPrices.length > 0) {
+          importedPrices.push(...explicitPrices);
+        } else if (importedEvents.length > 0 && importedPrices.length === 0) {
+          importedPrices.push(...pricesFromEvents(importedEvents));
         }
+        importedEntityRelations = structuredEntityRelationsFrom(record.entityRelations);
       }
     } else {
       const buf = isBase64
@@ -598,6 +786,16 @@ class MarketGraphStore {
       }
     }
 
+    const endpointIds = new Set<string>();
+    {
+      const baseEvents = mode === 'replace' ? [] : this.dataset.events;
+      const eventMap = new Map<string, MarketEventNode>();
+      for (const event of baseEvents) eventMap.set(`${event.date}|${event.shortLabel.toLowerCase()}`, event);
+      for (const event of importedEvents) eventMap.set(`${event.date}|${event.shortLabel.toLowerCase()}`, event);
+      for (const event of eventMap.values()) endpointIds.add(event.id);
+    }
+    importedEdges = importedEdges.filter((edge) => endpointIds.has(edge.source) && endpointIds.has(edge.target));
+
     const dataset = this.commit((current) => {
       const baseEvents = mode === 'replace' ? [] : current.events;
       const basePrices = mode === 'replace' ? [] : current.prices;
@@ -616,11 +814,11 @@ class MarketGraphStore {
       for (const ed of baseEdges) edgeMap.set(`${ed.source}->${ed.target}:${ed.type}`, ed);
       for (const ed of importedEdges) edgeMap.set(`${ed.source}->${ed.target}:${ed.type}`, ed);
 
+      const entRelKey = (relation: EntityRelation) =>
+        `${relation.sourceEntity.toLowerCase()}->${relation.targetEntity.toLowerCase()}:${relation.type}`;
       const entRelMap = new Map<string, EntityRelation>();
-      for (const r of baseEntRels) entRelMap.set(`${r.sourceEntity.toLowerCase()}->${r.targetEntity.toLowerCase()}`, r);
-      for (const r of importedEntityRelations) {
-        entRelMap.set(`${r.sourceEntity.toLowerCase()}->${r.targetEntity.toLowerCase()}`, r);
-      }
+      for (const r of baseEntRels) entRelMap.set(entRelKey(r), r);
+      for (const r of importedEntityRelations) entRelMap.set(entRelKey(r), r);
 
       return {
         ...current,

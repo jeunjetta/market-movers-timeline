@@ -16,16 +16,16 @@
 - [x] Tablet/mobile-safe chart layout: zero-overlap numbered catalyst pins (`1`–`6`), full-sentence readout bar, clickable full-sentence legend, and enlarged architectural graph cards with visible dates.
 - [x] Chart zoom & preset fixes: auto-select event on `Zoom (N)`, dedicated scheduled-window canvas with **Back to Live BTC** banner, non-squished presets, 1-tap **Reset** button, unambiguous axis dates, and non-clipping edge ticks.
 - [x] Dynamic `liveCutoffMs` & rolling presets derived from the latest real Coinbase candle timestamp, plus `Esc` key close on the `+ Add Event` modal.
-- [x] GitHub Actions CI workflow (`.github/workflows/ci.yml`) checking `typecheck`, `lint`, and `build` on all PRs to `main`.
+- [x] GitHub Actions CI workflow (`.github/workflows/ci.yml`) checking `typecheck`, `lint`, unit tests with coverage, and `build` on all PRs and pushes to `main`.
 
 ---
 
 ## Outstanding Backlog
 
 ### P0 — Automated Testing (High Priority)
-- [ ] **Unit tests for ingestion (`tests/market-seed.test.ts`)**: Verify `parseEventsSheetRows` handles `%` strings (`raw: false`), avoids matching prior-close price headers for `1h`/`24h`, tags `isCommentary` accurately, and parses multi-sheet player/edge workbooks.
-- [ ] **Unit tests for analytics (`tests/graph-analytics.test.ts`)**: Cover `matchesEventSearch` synonym expansion (`cryptography`, `RSI`, `RSA`, `quantum`, `AI hack`), `isEventMatchingSignal` thresholds, `formatAxisDate` edge spans (no `"Feb 7, 21"` ambiguity), `traceCausalChain`, and `discoverPotentialRelationships`.
-- [ ] **Unit tests for store & price merge (`tests/market-store.test.ts`)**: Cover `addEvent`, `deleteEvent`, `addEdge`, `addEntityRelation`, CSV/XLSX merge vs replace deduplication, and `mergeRealCandlesWithSheetPrices` fallback behavior.
+- [x] **Unit tests for ingestion (`tests/market-seed.test.ts`)**: Verify `parseEventsSheetRows` handles `%` strings (`raw: false`), avoids matching prior-close price headers for `1h`/`24h`, tags `isCommentary` accurately, and parses multi-sheet player/edge workbooks.
+- [x] **Unit tests for analytics (`tests/graph-analytics.test.ts`)**: Cover `matchesEventSearch` synonym expansion (`cryptography`, `RSI`, `RSA`, `quantum`, `AI hack`), `isEventMatchingSignal` thresholds, `formatAxisDate` edge spans (no `"Feb 7, 21"` ambiguity), `traceCausalChain`, and `discoverPotentialRelationships`.
+- [x] **Unit tests for store & price merge (`tests/market-store.test.ts`)**: Cover `addEvent`, `deleteEvent`, `addEdge`, `addEntityRelation`, CSV/XLSX merge vs replace deduplication, and `mergeRealCandlesWithSheetPrices` fallback behavior.
 - [ ] **Playwright UI & responsive regression tests (`tests/market-ui.spec.ts`)**: Run against tablet split-screen (`720×900`) and mobile (`390×844`) viewports to verify zero overlapping labels, search + `Zoom (1)` on future scheduled events (e.g., `"Cloudflare"`), `Reset` restoration, and all 3 Network graph modes.
 
 ### P1 — Production Persistence & Daily Operations

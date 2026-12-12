@@ -5911,29 +5911,78 @@
       "createdAt": "2026-12-07T13:24:30.266Z"
     },
     {
+      "id": "evt-20261207-194",
+      "kind": "event",
+      "title": "Tesla (TSLA) and SpaceX (SPCX) end…",
+      "shortLabel": "Tesla (TSLA) and SpaceX (SPCX) end…",
+      "date": "2026-12-07",
+      "timestampMs": 1796643900000,
+      "displayTimeUtc": "Mon 07 Dec 2026 11:45",
+      "displayTimeAedt": "Mon 07 Dec 2026 22:45",
+      "displayTimeEt": "Mon 07 Dec 2026 06:45",
+      "status": "occurred",
+      "confidence": "fact",
+      "category": "stocks",
+      "rawCategory": "stocks",
+      "impactDirection": "negative",
+      "severity": 3,
+      "isCommentary": false,
+      "btcPriceAtTime": 47581.22,
+      "btcMove1hPct": -1.34,
+      "btcMove24hPct": 0.65,
+      "actorRaw": "Tesla / SpaceX (SPCX) / special committees",
+      "summary": "Tesla (TSLA) and SpaceX (SPCX) end talks on a potential business combination: in separate 8-Ks (Tesla's accepted 6:45am ET) both say their special committees could not agree on terms, including valuation/price. Tesla dissolved its special committee and ended its advisers' engagements; SpaceX says it will keep executing its stand-alone strategy. TSLA closed -10.4% at $368.08 and SPCX -2.9% at $128.20 (Reuters via Investing.com); premarket reports ranged from TSLA -8.3% (MarketWatch, 7:27am ET) to -9.4% (Stock Analysis, 7:01am ET).",
+      "whoBenefits": "IMPACT: removes the merger-premium catalyst for TSLA (closed -10.4%); SpaceX says it continues its stand-alone strategy, and SPCX still closed -2.9%.",
+      "entities": [
+        "Tesla",
+        "SpaceX",
+        "Strategy (MSTR)"
+      ],
+      "sources": [
+        {
+          "title": "sec.gov",
+          "url": "https://www.sec.gov/Archives/edgar/data/1318605/000162828026077532/tsla-20261207.htm"
+        },
+        {
+          "title": "sec.gov",
+          "url": "https://www.sec.gov/Archives/edgar/data/1181412/000162828026077534/spcx-20261207.htm"
+        },
+        {
+          "title": "investing.com",
+          "url": "https://www.investing.com/news/stock-market-news/tesla-tumbles-as-musks-spacex-merger-plan-falls-apart-5070662"
+        },
+        {
+          "title": "marketwatch.com",
+          "url": "https://www.marketwatch.com/story/tesla-shares-sink-after-spacex-merger-called-off-3b9c11de"
+        }
+      ],
+      "addedBy": "sheet",
+      "createdAt": "2026-12-07T13:24:31.750Z"
+    },
+    {
       "id": "evt-20261207-166",
       "kind": "event",
-      "title": "Tesla-SpaceX merger announcement…",
-      "shortLabel": "Tesla-SpaceX merger announcement…",
+      "title": "Tesla-SpaceX merger announcement window…",
+      "shortLabel": "Tesla-SpaceX merger announcement window…",
       "date": "2026-12-07",
       "timestampMs": 1796644800000,
       "displayTimeUtc": "Mon 07 Dec 2026 (window, date only)",
       "displayTimeAedt": "Mon 07 Dec 2026 (window, date only)",
       "displayTimeEt": "Mon 07 Dec 2026 (window, date only)",
-      "status": "watch",
-      "confidence": "reported",
-      "confidenceNote": "reported (sources; no date set)",
+      "status": "occurred",
+      "confidence": "fact",
+      "confidenceNote": "fact (resolved 7 Dec; earlier reports, no date set)",
       "category": "stocks",
       "rawCategory": "stocks",
       "impactDirection": "negative",
-      "severity": 1,
-      "isCommentary": true,
+      "severity": 2,
+      "isCommentary": false,
       "btcPriceAtTime": null,
       "btcMove1hPct": null,
       "btcMove24hPct": null,
       "actorRaw": "Tesla / SpaceX (SPCX) / special committees",
-      "summary": "WATCH: Tesla-SpaceX merger announcement window. CNBC sources (3 Dec): both companies' special committees are in 'heated negotiations' and aiming to announce a deal by Christmas. Tesla's chair says no agreement yet; there was no merger vote at Tesla's 3 Dec shareholder meeting. A majority of outstanding shares must approve; regulatory hurdles include China (Tesla) and defence contracts (SpaceX). The exchange ratio is the key detail. No date is set.",
-      "whoBenefits": "IMPACT: two-way gap risk for TSLA (~$410, +2.7% last week) and SPCX (~$132; market cap ~$1.9T vs Tesla ~$1.7T) the moment terms leak or are announced; the ratio decides who gaps up. Could also override or amplify the 8 Dec SPCX lockup selling. Market Hound estimate: ~50% chance of an announcement by 25 Dec; any single day this week is low odds, so use limit orders only and do not add to either before terms.",
+      "summary": "Tesla-SpaceX merger announcement window resolved Mon 7 Dec 2026 at 6:45am ET (not 8 Dec): Tesla and SpaceX ended talks on a potential business combination after their special committees could not agree on terms, including valuation/price (see the 7 Dec row). Before that, CNBC sources (3 Dec) said both companies' special committees were in 'heated negotiations' and aiming to announce a deal by Christmas. Tesla's chair said no agreement yet; there was no merger vote at Tesla's 3 Dec shareholder meeting. A majority of outstanding shares must approve; regulatory hurdles include China (Tesla) and defence contracts (SpaceX). The exchange ratio was the key detail.",
+      "whoBenefits": "IMPACT: no deal, so the merger-premium catalyst for TSLA is gone (TSLA closed -10.4% on 7 Dec; SPCX -2.9%). The earlier two-way gap risk for TSLA and SPCX, and any overlap with the 8 Dec SPCX lockup selling, no longer applies.",
       "entities": [
         "Tesla",
         "SpaceX"
@@ -5950,6 +5999,14 @@
         {
           "title": "wetalktesla.com",
           "url": "https://wetalktesla.com/2026/12/01/tesla-december-3-shareholder-vote-no-spacex-merger/"
+        },
+        {
+          "title": "sec.gov",
+          "url": "https://www.sec.gov/Archives/edgar/data/1318605/000162828026077532/tsla-20261207.htm"
+        },
+        {
+          "title": "sec.gov",
+          "url": "https://www.sec.gov/Archives/edgar/data/1181412/000162828026077534/spcx-20261207.htm"
         }
       ],
       "addedBy": "sheet",
@@ -6291,6 +6348,49 @@
       "createdAt": "2026-12-07T13:24:30.268Z"
     },
     {
+      "id": "evt-20261208-195",
+      "kind": "event",
+      "title": "GameStop (GME) discloses in its Q3…",
+      "shortLabel": "GameStop (GME) discloses in its Q3…",
+      "date": "2026-12-08",
+      "timestampMs": 1796766720000,
+      "displayTimeUtc": "Tue 08 Dec 2026 21:52",
+      "displayTimeAedt": "Wed 09 Dec 2026 08:52",
+      "displayTimeEt": "Tue 08 Dec 2026 16:52",
+      "status": "occurred",
+      "confidence": "fact",
+      "category": "corporate",
+      "rawCategory": "corporate",
+      "impactDirection": "positive",
+      "severity": 4,
+      "isCommentary": false,
+      "btcPriceAtTime": 47464.6,
+      "btcMove1hPct": 0.02,
+      "btcMove24hPct": 5.31,
+      "actorRaw": "GameStop (GME)",
+      "summary": "GameStop (GME) discloses in its Q3 results (8-K accepted 4:52pm ET; 10-Q 4:54pm ET) that it exited all its Bitcoin in fiscal Q3, the quarter ended 31 Oct 2026: it sold approximately 3,858 BTC for $328.7M cash and delivered approximately 863.6 BTC to settle covered call options. 10-Q: 'No digital assets or related receivables remained at October 31, 2026.' Exact sale dates within the quarter were not disclosed. Row dated to the disclosure.",
+      "whoBenefits": "IMPACT: another corporate treasury holder sold; adds to the treasury-company selling theme (Metaplanet authorised possible sales on 4 Dec), though the sale itself happened by 31 Oct.",
+      "entities": [
+        "Metaplanet"
+      ],
+      "sources": [
+        {
+          "title": "sec.gov",
+          "url": "https://www.sec.gov/Archives/edgar/data/1326380/000132638026000075/gme-20261031.htm"
+        },
+        {
+          "title": "sec.gov",
+          "url": "https://www.sec.gov/Archives/edgar/data/1326380/000132638026000074/gme-20261208.htm"
+        },
+        {
+          "title": "coindesk.com",
+          "url": "https://www.coindesk.com/business/2026/12/08/gamestop-exits-all-of-its-bitcoin-position-at-nearly-20-below-purchase-price"
+        }
+      ],
+      "addedBy": "sheet",
+      "createdAt": "2026-12-07T13:24:31.750Z"
+    },
+    {
       "id": "evt-20261209-181",
       "kind": "event",
       "title": "SpaceX (SPCX) CFO Bret Johnsen at the…",
@@ -6409,6 +6509,50 @@
       "createdAt": "2026-12-07T13:24:30.260Z"
     },
     {
+      "id": "evt-20261209-196",
+      "kind": "event",
+      "title": "Fed (FOMC) raises the federal funds…",
+      "shortLabel": "Fed (FOMC) raises the federal funds…",
+      "date": "2026-12-09",
+      "timestampMs": 1796842800000,
+      "displayTimeUtc": "Wed 09 Dec 2026 19:00",
+      "displayTimeAedt": "Thu 10 Dec 2026 06:00",
+      "displayTimeEt": "Wed 09 Dec 2026 14:00",
+      "status": "occurred",
+      "confidence": "fact",
+      "category": "macro-fed",
+      "rawCategory": "macro-Fed",
+      "impactDirection": "negative",
+      "severity": 4,
+      "isCommentary": false,
+      "btcPriceAtTime": 50912.6,
+      "btcMove1hPct": -1.96,
+      "btcMove24hPct": -6.91,
+      "actorRaw": "Federal Reserve (FOMC)",
+      "summary": "Fed (FOMC) raises the federal funds target range by 1/4 point to 4-4.25%, 12-0 vote. December projections: 2027 median fed funds rate 4.6% (two more 25bp hikes); of 18 participants' 2027 dots, 9 imply two more hikes, 8 imply three, 1 implies cuts. CNBC: stocks moved lower after the decision (Dow, S&P 500 about -0.8%).",
+      "whoBenefits": "IMPACT: higher-for-longer rates; headwind for risk assets incl. BTC. BTC -1.96% in the hour after the decision and -6.91% over 24h (Coinbase).",
+      "entities": [
+        "Federal Reserve",
+        "Coinbase"
+      ],
+      "sources": [
+        {
+          "title": "federalreserve.gov",
+          "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a.htm"
+        },
+        {
+          "title": "federalreserve.gov",
+          "url": "https://www.federalreserve.gov/monetarypolicy/fomcprojtabl20261209.htm"
+        },
+        {
+          "title": "cnbc.com",
+          "url": "https://www.cnbc.com/2026/12/09/fed-rate-decision-december-2026-live-updates.html"
+        }
+      ],
+      "addedBy": "sheet",
+      "createdAt": "2026-12-07T13:24:31.750Z"
+    },
+    {
       "id": "evt-20261209-182",
       "kind": "event",
       "title": "Intel (INTC) at the Barclays Global…",
@@ -6486,6 +6630,46 @@
       "createdAt": "2026-12-07T13:24:30.268Z"
     },
     {
+      "id": "evt-20261209-197",
+      "kind": "event",
+      "title": "US spot BTC ETFs take in $177.1M on Wed…",
+      "shortLabel": "US spot BTC ETFs take in $177.1M on Wed…",
+      "date": "2026-12-09",
+      "timestampMs": 1796853600000,
+      "displayTimeUtc": "Wed 09 Dec 2026 ~22:00",
+      "displayTimeAedt": "Thu 10 Dec 2026 ~09:00",
+      "displayTimeEt": "Wed 09 Dec 2026 ~17:00",
+      "status": "occurred",
+      "confidence": "fact",
+      "category": "etf-flows",
+      "rawCategory": "etf-flows",
+      "impactDirection": "positive",
+      "severity": 3,
+      "isCommentary": false,
+      "btcPriceAtTime": 49999.02,
+      "btcMove1hPct": 0.74,
+      "btcMove24hPct": null,
+      "actorRaw": "US spot BTC ETF holders (FBTC led)",
+      "summary": "US spot BTC ETFs take in $177.1M on Wed 9 Dec (Farside), a third straight inflow day: Mon 7 Dec +$214.0M, Tue 8 Dec +$418.2M, Wed 9 Dec +$177.1M = +$809.3M. Fidelity's FBTC led all three days (+$340.4M, +$298.2M, +$130.1M). CryptoSlate: the three-day total offset about 59% of the $1,376M net outflows of 1-4 Dec; December still -$566M net through 9 Dec. Thu 10 Dec flows not yet published.",
+      "whoBenefits": "IMPACT: first sign of returning ETF demand after the heavy 1-4 Dec outflows, but December is still net negative through 9 Dec and BTC fell after the Fed.",
+      "entities": [
+        "Federal Reserve",
+        "Spot ETF Flows"
+      ],
+      "sources": [
+        {
+          "title": "farside.co.uk",
+          "url": "https://farside.co.uk/btc/"
+        },
+        {
+          "title": "cryptoslate.com",
+          "url": "https://cryptoslate.com/fidelity-led-three-days-of-bitcoin-etf-inflows-totaling-809-million/"
+        }
+      ],
+      "addedBy": "sheet",
+      "createdAt": "2026-12-07T13:24:31.750Z"
+    },
+    {
       "id": "evt-20261210-095",
       "kind": "event",
       "title": "US November CPI",
@@ -6559,6 +6743,46 @@
       ],
       "addedBy": "sheet",
       "createdAt": "2026-12-07T13:24:30.260Z"
+    },
+    {
+      "id": "evt-20261210-198",
+      "kind": "event",
+      "title": "US CPI (Nov, BLS, released 8:30am ET):…",
+      "shortLabel": "US CPI (Nov, BLS, released 8:30am ET):…",
+      "date": "2026-12-10",
+      "timestampMs": 1796909400000,
+      "displayTimeUtc": "Thu 10 Dec 2026 13:30",
+      "displayTimeAedt": "Fri 11 Dec 2026 00:30",
+      "displayTimeEt": "Thu 10 Dec 2026 08:30",
+      "status": "occurred",
+      "confidence": "fact",
+      "category": "macro-fed",
+      "rawCategory": "macro-Fed",
+      "impactDirection": "negative",
+      "severity": 2,
+      "isCommentary": false,
+      "btcPriceAtTime": 48214.33,
+      "btcMove1hPct": 0.24,
+      "btcMove24hPct": null,
+      "actorRaw": "US BLS",
+      "summary": "US CPI (Nov, BLS, released 8:30am ET): headline -0.1% m/m (after +0.4% in Oct), +3.7% y/y; core (ex food and energy) +0.2% m/m, +2.9% y/y. Gasoline -8.6% m/m drove the headline drop; shelter +0.4%. CNBC: all readings in line with the Dow Jones consensus; stocks tumbled after the release.",
+      "whoBenefits": "IMPACT: in line, but annual inflation at 3.7% gives the Fed little reason to stop; keeps the 2027 hike outlook in play. Headwind for risk assets incl. BTC.",
+      "entities": [
+        "Federal Reserve",
+        "US BLS"
+      ],
+      "sources": [
+        {
+          "title": "bls.gov",
+          "url": "https://www.bls.gov/news.release/cpi.nr0.htm"
+        },
+        {
+          "title": "cnbc.com",
+          "url": "https://www.cnbc.com/2026/12/10/cpi-inflation-report-november-2026.html"
+        }
+      ],
+      "addedBy": "sheet",
+      "createdAt": "2026-12-07T13:24:31.750Z"
     },
     {
       "id": "evt-20261210-174",
@@ -12525,6 +12749,13 @@
     },
     {
       "date": "2026-12-07",
+      "timestampMs": 1796643900000,
+      "btc": 47581.22,
+      "eventId": "evt-20261207-194",
+      "label": "Tesla (TSLA) and SpaceX (SPCX) end…"
+    },
+    {
+      "date": "2026-12-07",
       "timestampMs": 1796644800000,
       "btc": 46848.81
     },
@@ -12532,6 +12763,34 @@
       "date": "2026-12-07",
       "timestampMs": 1796648400000,
       "btc": 46540.16
+    },
+    {
+      "date": "2026-12-08",
+      "timestampMs": 1796766720000,
+      "btc": 47464.6,
+      "eventId": "evt-20261208-195",
+      "label": "GameStop (GME) discloses in its Q3…"
+    },
+    {
+      "date": "2026-12-09",
+      "timestampMs": 1796842800000,
+      "btc": 50912.6,
+      "eventId": "evt-20261209-196",
+      "label": "Fed (FOMC) raises the federal funds…"
+    },
+    {
+      "date": "2026-12-09",
+      "timestampMs": 1796853600000,
+      "btc": 49999.02,
+      "eventId": "evt-20261209-197",
+      "label": "US spot BTC ETFs take in $177.1M on Wed…"
+    },
+    {
+      "date": "2026-12-10",
+      "timestampMs": 1796909400000,
+      "btc": 48214.33,
+      "eventId": "evt-20261210-198",
+      "label": "US CPI (Nov, BLS, released 8:30am ET):…"
     }
   ],
   "sync": {
@@ -12540,6 +12799,6 @@
     "autoRefreshMinutes": 60,
     "lastSyncedAt": "2026-12-07T13:24:30.279Z",
     "lastSyncStatus": "ok",
-    "lastSyncMessage": "193 events · 766 real Coinbase Exchange BTC-USD (6h + 1h candles) points"
+    "lastSyncMessage": "198 events · 771 real Coinbase Exchange BTC-USD (6h + 1h candles) points"
   }
 }

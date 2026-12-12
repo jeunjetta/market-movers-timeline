@@ -10,11 +10,21 @@ Interactive Coinbase BTC/USD market timeline, causal knowledge graph, and live e
 - `npm test` — Run Vitest suite (note: current tests are legacy starter tests; see `docs/TASKS.md`).
 
 ## Non-Negotiable Guardrails
-- **Palette**: Calm institutional cool-slate, deep teal (`#0F766E`), steel indigo (`#2546A6`), muted rose crimson (`#BE123C`). **Never use orange or yellow.**
+- **Privacy (P0, #1)**: Karin's own trades, holdings, stop levels and personal coin positions must **never** appear on the public site, in published sheets, or in any file served from it (including the seed spreadsheet in `public/assets/` and the `/api/market/graph` data). Before publishing a Google Sheet, keep personal rows out of the published tab, or in a separate unpublished spreadsheet. Before using `docs/DEPLOYMENT.md` **Option A1 (Live Auto-Sync Feed)**, publish **only the public timeline tab**, never "Entire document", because publishing to the web can expose every tab (see the comment on #1). If you find personal trading data in public content, flag it on #1; do not republish it.
+- **Palette**: Calm institutional cool-slate, deep teal (`#0F766E`), steel indigo (`#2546A6`). **No red, green, orange or yellow** (red and green read as selling and buying; see #2).
+  - *Known conflict*: this line used to list muted rose crimson (`#BE123C`), and ADR-001 in `docs/DESIGN_CHOICES.md` still does. Treat the no-red rule as current; changing existing crimson styling is a separate change for Karin to approve.
+- **Time zone**: Charts, axes, event times and timestamps shown to readers use **US Eastern (New York) time**, with the zone written next to the time (`ET`, i.e. `EST`/`EDT` as applicable). See #3.
 - **Readability**: Zero overlapping labels on tablet/mobile viewports; use `tabular-nums` for dates, prices, and percentages; avoid static metadata pills or `border-l-4` accent strips.
 - **Real Data Only**: BTC prices come from live Coinbase Exchange candles (`server/btc-price-feed.ts`) blended with real spreadsheet quotes (`server/seed-market-data.ts`). Never fabricate placeholder prices or events.
 - **Active vs Legacy Code**: Active app lives in `server.ts`, `server/market-*`, `server/seed-market-data.ts`, `server/btc-price-feed.ts`, `src/App.tsx`, `src/components/`, `src/lib/graph-analytics.ts`, and `src/types/market-graph.ts`. Folders `contracts/`, `pipeline/`, `story/`, `src/ask/`, and `src/chapters/` are unused template leftovers—do not edit them unless cleaning up.
-- **GitHub Source of Truth**: Canonical repo is `https://github.com/jeunjetta/market-movers-timeline`. All changes (human or bot PRs) must target `main` via PR using `.github/pull_request_template.md` and pass `.github/workflows/ci.yml` (`typecheck`, `lint`, `build`). Never commit `.env` files, API keys, or runtime cache artifacts.
+- **GitHub Source of Truth**: Canonical repo is `https://github.com/jeunjetta/market-movers-timeline`; GitHub `main` is the source of truth for code and docs. All changes (human or bot PRs) must target `main` via PR using `.github/pull_request_template.md` and pass `.github/workflows/ci.yml` (`typecheck`, `lint`, `build`). Never commit `.env` files, API keys, or runtime cache artifacts.
+
+## How Changes Get Made
+1. **Every change links a GitHub issue.** If there isn't one, open it first (issue forms under "New issue", or an agent files it on Karin's behalf from chat).
+2. **Every change goes through a Pull Request** to `main`. No direct pushes to `main`.
+3. **Big Boss reviews every PR.** Karin has delegated PR reviews to Big Boss (an agent). Big Boss checks that the PR matches its issue, won't break deploys, contains no secrets, includes no personal holdings or trades, and follows the palette rule, then posts a verdict on the PR. Big Boss does **not** merge, and pings Karin only when needed.
+4. **Karin merges.** No agent merges.
+5. Triage and labels follow `docs/agents/triage-labels.md`.
 
 ## Progressive Disclosure (Read Only When Relevant)
 Load these topic files on demand rather than guessing:
@@ -22,3 +32,17 @@ Load these topic files on demand rather than guessing:
 - **Architecture, visual system & ADRs** → `docs/DESIGN_CHOICES.md`
 - **Completed work & prioritized backlog (tests, persistence, cleanup)** → `docs/TASKS.md`
 - **Deployment & GitHub sync runbook (Data-only vs Code updates)** → `docs/DEPLOYMENT.md`
+
+## Agent skills
+
+### Issue tracker
+
+Requests, specs and tickets live as GitHub issues in `jeunjetta/market-movers-timeline`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Five triage states (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`) plus category labels (`bug`, `enhancement`, `content`, `data`, `privacy`) and priority (`P0`–`P2`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context. Glossary: `docs/GLOSSARY.md`. Architecture decisions: ADR-001…ADR-007 in `docs/DESIGN_CHOICES.md`. See `docs/agents/domain.md`.

@@ -1,0 +1,33 @@
+name: Change or improvement
+description: Change something that already exists (look, wording, behaviour).
+title: "[Change] "
+labels: ["needs-triage", "enhancement"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What should change?
+      description: Say what it is now and what you'd like instead.
+      placeholder: "e.g. Show the 'Last updated' time in New York time with 'ET' next to it."
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why?
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part?
+      options:
+        - Timeline chart
+        - Network graph
+        - Ledger table
+        - Add Event / research / sync
+        - Wording or labels
+        - Docs
+        - Not sure
+    validations:
+      required: false

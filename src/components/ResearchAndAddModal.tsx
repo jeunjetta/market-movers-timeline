@@ -122,6 +122,7 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
   const [feedUrl, setFeedUrl] = useState(syncConfig.feedUrl ?? '');
   const [refreshMins, setRefreshMins] = useState(syncConfig.autoRefreshMinutes || 60);
   const [syncingFeed, setSyncingFeed] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
 
   React.useEffect(() => {
     if (open) setTab(initialTab);
@@ -791,9 +792,18 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                       disabled={syncingFeed}
                       onClick={async () => {
                         setSyncingFeed(true);
+                        setSyncNotice(null);
                         try {
-                          await onConfigureFeed(feedUrl.trim() || null, refreshMins);
-                          if (feedUrl.trim()) await onSyncNow();
+                          const trimmed = feedUrl.trim() || null;
+                          await onConfigureFeed(trimmed, refreshMins);
+                          if (trimmed) {
+                            await onSyncNow();
+                            setSyncNotice('Feed saved and synced.');
+                          } else {
+                            setSyncNotice('Auto-sync feed cleared.');
+                          }
+                        } catch (err) {
+                          setSyncNotice(err instanceof Error ? err.message : 'Feed sync failed.');
                         } finally {
                           setSyncingFeed(false);
                         }
@@ -805,6 +815,11 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                     </button>
                   </div>
                 </div>
+                {(syncNotice || syncConfig.lastSyncMessage) && (
+                  <p className="text-xs text-[#2546A6] font-medium">
+                    {syncNotice ?? syncConfig.lastSyncMessage}
+                  </p>
+                )}
               </div>
             </div>
           )}
@@ -813,3 +828,4 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
     </div>
   );
 };
+

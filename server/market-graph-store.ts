@@ -27,7 +27,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const APP_ROOT = path.resolve(__dirname, '..');
 const DATA_DIR = path.join(APP_ROOT, 'data');
-export const GRAPH_DATA_FILE = path.join(DATA_DIR, 'market_graph.json');
+export const GRAPH_DATA_FILE =
+  process.env.MARKET_GRAPH_DATA_FILE?.trim() || path.join(DATA_DIR, 'market_graph.json');
 
 const CURRENT_SCHEMA_VERSION = 14;
 
@@ -97,12 +98,15 @@ class MarketGraphStore {
 
   constructor() {
     this.dataset = this.loadFromDisk();
-    this.startFileWatchers();
-    this.scheduleFeedSync();
-    void this.refreshCoinbasePrices();
-    this.btcPriceTimer = setInterval(() => {
+    if (process.env.NODE_ENV !== 'test') {
+      this.startFileWatchers();
+      this.scheduleFeedSync();
       void this.refreshCoinbasePrices();
-    }, 30 * 60 * 1000);
+      this.btcPriceTimer = setInterval(() => {
+        void this.refreshCoinbasePrices();
+      }, 30 * 60 * 1000);
+      this.btcPriceTimer.unref();
+    }
   }
 
   public async refreshCoinbasePrices(): Promise<number> {
@@ -238,6 +242,7 @@ class MarketGraphStore {
     this.feedTimer = setInterval(() => {
       void this.syncFromFeedUrl(feedUrl);
     }, intervalMs);
+    this.feedTimer.unref();
   }
 
   private broadcast(): void {
@@ -642,10 +647,7 @@ class MarketGraphStore {
     };
   }
 
-  public async configureAndSyncFeed(
-    feedUrl: string | null,
-    autoRefreshMinutes: number
-  ): Promise<{ dataset: MarketGraphDataset; synced: boolean; message: string }> {
+  public configureFeed(feedUrl: string | null, autoRefreshMinutes: number): MarketGraphDataset {
     const cleanUrl = feedUrl?.trim() || null;
     if (cleanUrl) {
       let parsed: URL;
@@ -659,16 +661,41 @@ class MarketGraphStore {
       }
     }
 
+    const safeMinutes = Number.isFinite(autoRefreshMinutes)
+      ? Math.max(0, Math.min(1440, Math.round(autoRefreshMinutes)))
+      : 60;
+
     this.commit((current) => ({
       ...current,
       sync: {
         ...current.sync,
         feedUrl: cleanUrl,
-        autoRefreshMinutes: Math.max(0, Math.min(1440, Math.round(autoRefreshMinutes))),
+        autoRefreshMinutes: safeMinutes,
       },
     }));
     this.scheduleFeedSync();
+    return this.dataset;
+  }
 
+  public async syncNow(): Promise<{
+    dataset: MarketGraphDataset;
+    synced: boolean;
+    message: string;
+  }> {
+    const feedUrl = this.dataset.sync.feedUrl?.trim() || null;
+    if (!feedUrl) {
+      throw new Error('No feed URL configured. Save a feed URL first.');
+    }
+    const result = await this.syncFromFeedUrl(feedUrl);
+    return { dataset: this.dataset, synced: result.ok, message: result.message };
+  }
+
+  public async configureAndSyncFeed(
+    feedUrl: string | null,
+    autoRefreshMinutes: number
+  ): Promise<{ dataset: MarketGraphDataset; synced: boolean; message: string }> {
+    this.configureFeed(feedUrl, autoRefreshMinutes);
+    const cleanUrl = this.dataset.sync.feedUrl;
     if (cleanUrl) {
       const result = await this.syncFromFeedUrl(cleanUrl);
       return { dataset: this.dataset, synced: result.ok, message: result.message };
@@ -715,3 +742,4 @@ class MarketGraphStore {
 }
 
 export const marketGraphStore = new MarketGraphStore();
+

@@ -325,13 +325,19 @@ export default function App() {
       body: JSON.stringify({ feedUrl, autoRefreshMinutes }),
     });
     const json = await res.json();
-    if (res.ok && json.dataset) setDataset(json.dataset as MarketGraphDataset);
+    if (!res.ok) {
+      throw new Error(typeof json.error === 'string' ? json.error : 'Failed to save feed settings.');
+    }
+    if (json.dataset) setDataset(json.dataset as MarketGraphDataset);
   };
 
   const handleSyncNow = async () => {
     const res = await fetch('/api/market/sync-now', { method: 'POST' });
     const json = await res.json();
-    if (res.ok && json.dataset) setDataset(json.dataset as MarketGraphDataset);
+    if (!res.ok) {
+      throw new Error(typeof json.error === 'string' ? json.error : 'Feed sync failed.');
+    }
+    if (json.dataset) setDataset(json.dataset as MarketGraphDataset);
   };
 
   return (
@@ -780,3 +786,4 @@ export default function App() {
     </div>
   );
 }
+

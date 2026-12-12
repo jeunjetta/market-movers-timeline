@@ -45,7 +45,7 @@ const sentinel: MarketEventNode = {
 fs.writeFileSync(
   dataFile,
   JSON.stringify({
-    version: 15,
+    version: 16,
     updatedAt: '2026-12-01T00:00:00.000Z',
     events: [sentinel],
     edges: [
@@ -82,7 +82,7 @@ describe('store boot', () => {
     assert.equal(booted.events[0]?.id, 'sentinel-kept');
     assert.equal(booted.events[0]?.btcMove24hPct, -4.25);
     assert.equal(booted.edges.length, 0);
-    assert.ok(booted.version >= 15);
+    assert.ok(booted.version >= 16);
   });
 });
 

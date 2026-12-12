@@ -1,0 +1,159 @@
+/**
+ * Curated ticker registry (`GET /api/market/tickers`).
+ *
+ * This is a strict allowlist: `GET /api/market/prices` rejects any ticker not listed here,
+ * so the server never proxies arbitrary symbols to upstream data providers.
+ */
+import type {
+  AssetClass,
+  ChartAxis,
+  NormalizeMode,
+  PriceProviderId,
+  TickerInfo,
+  TickerSession,
+  TickerUnit,
+} from '../src/types/price-series.js';
+
+export interface TickerDefinition {
+  ticker: string;
+  label: string;
+  assetClass: AssetClass;
+  provider: PriceProviderId;
+  /** Symbol sent to the provider (e.g. `DX-Y.NYB` for `DXY` on Yahoo). */
+  providerSymbol: string;
+  fallbackProvider?: PriceProviderId;
+  fallbackSymbol?: string;
+  session: TickerSession;
+  unit: TickerUnit;
+  normalize: NormalizeMode;
+  axis: ChartAxis;
+}
+
+function crypto(ticker: string, label: string): TickerDefinition {
+  return {
+    ticker,
+    label,
+    assetClass: 'crypto',
+    provider: 'coinbase',
+    providerSymbol: ticker,
+    session: '24x7',
+    unit: 'usd',
+    normalize: 'percent',
+    axis: 'primary',
+  };
+}
+
+function usListed(ticker: string, label: string, assetClass: AssetClass): TickerDefinition {
+  return {
+    ticker,
+    label,
+    assetClass,
+    provider: 'yahoo',
+    providerSymbol: ticker,
+    session: 'us-equity',
+    unit: 'usd',
+    normalize: 'percent',
+    axis: 'primary',
+  };
+}
+
+export const TICKER_REGISTRY: readonly TickerDefinition[] = Object.freeze([
+  crypto('BTC-USD', 'Bitcoin'),
+  crypto('ETH-USD', 'Ethereum'),
+  crypto('SOL-USD', 'Solana'),
+  usListed('SPY', 'S&P 500 (SPY)', 'etf'),
+  usListed('QQQ', 'Nasdaq-100 (QQQ)', 'etf'),
+  usListed('SOXX', 'Semiconductors (SOXX)', 'etf'),
+  usListed('NVDA', 'NVIDIA', 'equity'),
+  usListed('GOOGL', 'Alphabet', 'equity'),
+  usListed('MSFT', 'Microsoft', 'equity'),
+  usListed('TSLA', 'Tesla', 'equity'),
+  usListed('NET', 'Cloudflare', 'equity'),
+  usListed('GLD', 'Gold (GLD)', 'etf'),
+  {
+    ticker: '^TNX',
+    label: 'US 10-year Treasury yield',
+    assetClass: 'macro',
+    provider: 'yahoo',
+    providerSymbol: '^TNX',
+    fallbackProvider: 'fred',
+    fallbackSymbol: 'DGS10',
+    session: 'us-equity',
+    unit: 'pct_yield',
+    normalize: 'delta',
+    axis: 'secondary',
+  },
+  {
+    ticker: 'DXY',
+    label: 'US Dollar Index',
+    assetClass: 'macro',
+    provider: 'yahoo',
+    providerSymbol: 'DX-Y.NYB',
+    session: 'fx-24x5',
+    unit: 'index',
+    normalize: 'percent',
+    axis: 'primary',
+  },
+  {
+    ticker: '^VIX',
+    label: 'CBOE Volatility Index',
+    assetClass: 'macro',
+    provider: 'yahoo',
+    providerSymbol: '^VIX',
+    session: 'us-equity',
+    unit: 'index',
+    normalize: 'delta',
+    axis: 'secondary',
+  },
+]);
+
+const BY_TICKER = new Map(TICKER_REGISTRY.map((d) => [d.ticker, d]));
+
+/** Look up a curated ticker (case-insensitive, surrounding whitespace ignored). */
+export function getTickerDefinition(ticker: string): TickerDefinition | undefined {
+  return BY_TICKER.get(ticker.trim().toUpperCase());
+}
+
+/** Public, provider-symbol-free view of the registry. */
+export function listTickers(): TickerInfo[] {
+  return TICKER_REGISTRY.map((d) => {
+    const info: TickerInfo = {
+      ticker: d.ticker,
+      label: d.label,
+      assetClass: d.assetClass,
+      provider: d.provider,
+      session: d.session,
+      unit: d.unit,
+      normalize: d.normalize,
+      axis: d.axis,
+    };
+    if (d.fallbackProvider) info.fallbackProvider = d.fallbackProvider;
+    return info;
+  });
+}
+
+/**
+ * Parse a comma-separated `tickers` query value against the allowlist.
+ * Returns the known definitions (deduplicated, request order) and any unknown symbols.
+ */
+export function parseTickerList(raw: string | null | undefined): {
+  tickers: TickerDefinition[];
+  unknown: string[];
+} {
+  const tickers: TickerDefinition[] = [];
+  const unknown: string[] = [];
+  const seen = new Set<string>();
+  for (const part of (raw ?? '').split(',')) {
+    const symbol = part.trim();
+    if (!symbol) continue;
+    const def = getTickerDefinition(symbol);
+    if (!def) {
+      unknown.push(symbol);
+      continue;
+    }
+    if (seen.has(def.ticker)) continue;
+    seen.add(def.ticker);
+    tickers.push(def);
+  }
+  return { tickers, unknown };
+}

@@ -30,7 +30,7 @@ const DATA_DIR = path.join(APP_ROOT, 'data');
 export const GRAPH_DATA_FILE =
   process.env.MARKET_GRAPH_DATA_FILE?.trim() || path.join(DATA_DIR, 'market_graph.json');
 
-const CURRENT_SCHEMA_VERSION = 15;
+const CURRENT_SCHEMA_VERSION = 16;
 
 type Listener = (dataset: MarketGraphDataset) => void;
 

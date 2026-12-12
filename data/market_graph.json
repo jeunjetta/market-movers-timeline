@@ -5881,7 +5881,7 @@
       "btcMove24hPct": null,
       "actorRaw": "Nasdaq / NYSE Arca / Cboe EDGX / MEMX / 24X; Interactive Brokers",
       "summary": "SCHEDULED: US stocks start 23/5 trading. New overnight session 9pm-4am ET on Nasdaq, NYSE Arca, Cboe EDGX, MEMX and 24X (NYSE main board unchanged). Trading week now runs 9pm Sun-8pm Fri ET with a daily pause 8-9pm ET Mon-Thu. Overnight is limit orders only (no market orders) with +/-20% price bands. Interactive Brokers retired its OVERNIGHT venue the same day: use SMART with Outside RTH (the old Overnight time-in-force is rejected; new 'Early' time-in-force covers 8-9pm ET). Fidelity is not joining until 2027; Robinhood, Schwab and Webull keep their own off-exchange 24/5 systems.",
-      "whoBenefits": "IMPACT: volatility/gap risk, not a direction call. Overnight was only 0.9% of US share volume in Aug 2026 and the top 10 stocks were 43% of it (SEC), so expect thin books, wide spreads and jumpy prints, especially the first nights. Asia-hours news (Seoul is 11am when it opens) now moves US stocks before the 9:30am ET open, so Monday's open can gap. Stops set 'Outside RTH' can now trigger on thin overnight prints: check IBKR order settings. Overnight prints do not count toward the regular-session high/low/close.",
+      "whoBenefits": "IMPACT: volatility/gap risk, not a direction call. Overnight was only 0.9% of US share volume in Aug 2026 and the top 10 stocks were 43% of it (SEC), so expect thin books, wide spreads and jumpy prints, especially the first nights. Asia-hours news (Seoul is 11am when it opens) now moves US stocks before the 9:30am ET open, so Monday's open can gap. Stops set 'Outside RTH' can now trigger on thin overnight prints. Overnight prints do not count toward the regular-session high/low/close.",
       "entities": [
         "SEC"
       ],
@@ -6070,7 +6070,7 @@
       "btcMove1hPct": null,
       "btcMove24hPct": null,
       "actorRaw": "US spot BTC ETF holders (IBIT led)",
-      "summary": "WATCH (daily): Farside US spot BTC ETF flows for Mon 7 Dec, posted after each US close. Last week: -$423.5M, -$314.4M, +$190.2M, -$715.6M, -$535.7M (week -$1.8B; IBIT -$528.4M on 4 Dec). Market Hound rule for the paused extra buys: wait for 2 inflow days in a row AND a BTC daily close above $48K.",
+      "summary": "WATCH (daily): Farside US spot BTC ETF flows for Mon 7 Dec, posted after each US close. Last week: -$423.5M, -$314.4M, +$190.2M, -$715.6M, -$535.7M (week -$1.8B; IBIT -$528.4M on 4 Dec).",
       "whoBenefits": "IMPACT: bearish while outflows persist (3rd straight week above $1.6B out; only 1 inflow day in 13). Two consecutive inflow days would be the first sign forced/institutional selling is fading; a 4th week of >$1.6B out points to more downside toward the $40.7K low.",
       "entities": [
         "BlackRock IBIT",
@@ -6314,7 +6314,7 @@
       "btcMove24hPct": null,
       "actorRaw": "SpaceX (SPCX) staff and early investors; Musk still locked",
       "summary": "RED FLAG - SCHEDULED: SpaceX (SPCX) final 180-day IPO lockup ends after the US close on Tue 8 Dec (prospectus date; some trackers say 9 Dec). Up to 797.6M Class A shares (about 6% of 13.58B shares, roughly $105-111B) become sellable for staff and early investors; Wed 9 Dec is the first full trading day. Over 80% of the 180-day pool was already free; Musk's ~6.4B shares stay locked to 12 Jun 2027 and ~7.8B shares sit in extended lockups; ~351M more wait for Q4 results. Only one insider sale is on file (Shotwell, 342,170 shares on 22 Sep under a 10b5-1 plan). SPCX closed $132.01 on 4 Dec vs the $135 IPO price.",
-      "whoBenefits": "IMPACT: bearish, moderate. Eligible is not sold (Mizuho): holders need open trading windows, many close near quarter-end. Past unlocks: 6 Aug 911M shares (+6% that day, then -4% on 20 Aug); 22 Oct 1.3B shares (-9% on 197M shares traded); typical IPO lockup dip is 1-3%. Market Hound estimate: SPCX -3% to -10% over 9-10 Dec, worse if the Fed is hawkish the same afternoon; can drag TSLA and high-beta tech. Wed 9 Dec stacks lockup + FOMC 2pm ET + Broadcom/Adobe after the close + thin 23/5 overnight.",
+      "whoBenefits": "IMPACT: bearish, moderate. Eligible is not sold (Mizuho): holders need open trading windows, many close near quarter-end. Past unlocks: 6 Aug 911M shares (+6% that day, then -4% on 20 Aug); 22 Oct 1.3B shares (-9% on 197M shares traded); typical IPO lockup dip is 1-3%. Estimate: SPCX -3% to -10% over 9-10 Dec, worse if the Fed is hawkish the same afternoon; can drag TSLA and high-beta tech. Wed 9 Dec stacks lockup + FOMC 2pm ET + Broadcom/Adobe after the close + thin 23/5 overnight.",
       "entities": [
         "Federal Reserve",
         "Tesla",
@@ -6648,7 +6648,7 @@
       "isCommentary": false,
       "btcPriceAtTime": 49999.02,
       "btcMove1hPct": 0.74,
-      "btcMove24hPct": null,
+      "btcMove24hPct": -5.34,
       "actorRaw": "US spot BTC ETF holders (FBTC led)",
       "summary": "US spot BTC ETFs take in $177.1M on Wed 9 Dec (Farside), a third straight inflow day: Mon 7 Dec +$214.0M, Tue 8 Dec +$418.2M, Wed 9 Dec +$177.1M = +$809.3M. Fidelity's FBTC led all three days (+$340.4M, +$298.2M, +$130.1M). CryptoSlate: the three-day total offset about 59% of the $1,376M net outflows of 1-4 Dec; December still -$566M net through 9 Dec. Thu 10 Dec flows not yet published.",
       "whoBenefits": "IMPACT: first sign of returning ETF demand after the heavy 1-4 Dec outflows, but December is still net negative through 9 Dec and BTC fell after the Fed.",
@@ -6763,7 +6763,7 @@
       "isCommentary": false,
       "btcPriceAtTime": 48214.33,
       "btcMove1hPct": 0.24,
-      "btcMove24hPct": null,
+      "btcMove24hPct": -3.08,
       "actorRaw": "US BLS",
       "summary": "US CPI (Nov, BLS, released 8:30am ET): headline -0.1% m/m (after +0.4% in Oct), +3.7% y/y; core (ex food and energy) +0.2% m/m, +2.9% y/y. Gasoline -8.6% m/m drove the headline drop; shelter +0.4%. CNBC: all readings in line with the Dow Jones consensus; stocks tumbled after the release.",
       "whoBenefits": "IMPACT: in line, but annual inflation at 3.7% gives the Fed little reason to stop; keeps the 2027 hike outlook in play. Headwind for risk assets incl. BTC.",

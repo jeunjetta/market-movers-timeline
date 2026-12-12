@@ -90,13 +90,15 @@ function parseDotEnvFile(filePath: string): Record<string, string> {
   return result;
 }
 
-function readDevEnvJsonKey(): string | null {
-  const candidateFiles = [
-    path.resolve(process.cwd(), '.dev.env.json'),
-    path.join(APP_ROOT, '.dev.env.json'),
-    path.join(WORKSPACE_ROOT, '.dev.env.json'),
-    '/tmp/.dev.env.json',
-  ];
+function readDevEnvJsonKey(explicitPath?: string): string | null {
+  const candidateFiles = explicitPath
+    ? [explicitPath]
+    : [
+        path.resolve(process.cwd(), '.dev.env.json'),
+        path.join(APP_ROOT, '.dev.env.json'),
+        path.join(WORKSPACE_ROOT, '.dev.env.json'),
+        '/tmp/.dev.env.json',
+      ];
   for (const filePath of candidateFiles) {
     try {
       if (!fs.existsSync(filePath)) continue;
@@ -115,7 +117,8 @@ function readDevEnvJsonKey(): string | null {
 }
 
 export function resolveRuntimeApiKey(
-  envSource: Record<string, string | undefined> = process.env
+  envSource: Record<string, string | undefined> = process.env,
+  options?: { devEnvJson?: string }
 ): string | null {
   const candidates = [
     envSource.MODEL_API_KEY,
@@ -130,23 +133,26 @@ export function resolveRuntimeApiKey(
       return candidate.trim();
     }
   }
-  return readDevEnvJsonKey();
+  return readDevEnvJsonKey(options?.devEnvJson);
 }
 
 /**
  * Load configuration from `process.env`, falling back to `app/.env`, `../.env`,
  * and AI Studio `.dev.env.json` / `/tmp/.dev.env.json`.
  */
-export function loadServerConfig(): ServerConfig {
-  const rootEnv = parseDotEnvFile(path.join(WORKSPACE_ROOT, '.env'));
-  const appEnv = parseDotEnvFile(path.join(APP_ROOT, '.env'));
+export function loadServerConfig(options?: { envFile?: string; devEnvJson?: string }): ServerConfig {
+  const fileEnv = options?.envFile
+    ? parseDotEnvFile(options.envFile)
+    : {
+        ...parseDotEnvFile(path.join(WORKSPACE_ROOT, '.env')),
+        ...parseDotEnvFile(path.join(APP_ROOT, '.env')),
+      };
   const merged: Record<string, string | undefined> = {
-    ...rootEnv,
-    ...appEnv,
+    ...fileEnv,
     ...process.env,
   };
 
-  const apiKey = resolveRuntimeApiKey(merged);
+  const apiKey = resolveRuntimeApiKey(merged, { devEnvJson: options?.devEnvJson });
 
   const modelName =
     (merged.AGENT_MODEL || merged.MODEL_NAME || DEFAULT_MODEL_NAME).trim() || DEFAULT_MODEL_NAME;

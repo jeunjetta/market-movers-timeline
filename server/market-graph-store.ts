@@ -54,6 +54,22 @@ const VALID_ENTITY_REL_TYPES = new Set([
   'collaborates_with',
 ] as const);
 
+function formatEasternClock(timestampMs: number): string {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York',
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+    timeZoneName: 'short',
+  }).formatToParts(new Date(timestampMs));
+  const pick = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value ?? '';
+  return `${pick('weekday')} ${pick('day')} ${pick('month')} ${pick('year')} ${pick('hour')}:${pick('minute')} ${pick('timeZoneName')}`;
+}
+
 function slugify(value: string): string {
   return value
     .toLowerCase()
@@ -112,7 +128,7 @@ function coerceStructuredEvent(raw: MarketEventNode): MarketEventNode {
     timestampMs: raw.timestampMs,
     displayTimeUtc: raw.displayTimeUtc || `${date} (UTC)`,
     displayTimeAedt: raw.displayTimeAedt || `${date} (AEDT)`,
-    displayTimeEt: raw.displayTimeEt || `${date} (US ET)`,
+    displayTimeEt: raw.displayTimeEt || formatEasternClock(raw.timestampMs),
     status:
       status === 'occurred' ||
       status === 'scheduled' ||
@@ -181,7 +197,10 @@ function structuredEdgesFrom(value: unknown): MarketGraphEdge[] {
     const type = VALID_RELATIONS.has(rec.type as RelationType) ? (rec.type as RelationType) : 'preceded';
     const strength = rec.strength === 1 || rec.strength === 2 || rec.strength === 3 ? rec.strength : 2;
     edges.push({
-      id: typeof rec.id === 'string' && rec.id.trim() ? rec.id.trim() : `edge-imp-${slugify(source)}-${slugify(target)}`,
+      id:
+        typeof rec.id === 'string' && rec.id.trim()
+          ? rec.id.trim()
+          : `edge-imp-${slugify(source)}-${slugify(target)}-${type}`,
       source,
       target,
       type,
@@ -229,7 +248,7 @@ function structuredEntityRelationsFrom(value: unknown): EntityRelation[] {
       id:
         typeof rec.id === 'string' && rec.id.trim()
           ? rec.id.trim()
-          : `er-imp-${slugify(sourceEntity)}-${slugify(targetEntity)}`,
+          : `er-imp-${slugify(sourceEntity)}-${slugify(targetEntity)}-${type}`,
       sourceEntity,
       targetEntity,
       type,
@@ -468,6 +487,7 @@ class MarketGraphStore {
     const btcPriceAtTime = toFiniteNumber(input.btcPriceAtTime);
     const btcMove1hPct = toFiniteNumber(input.btcMove1hPct);
     const btcMove24hPct = toFiniteNumber(input.btcMove24hPct);
+    const timestampMs = typeof input.timestampMs === 'number' ? input.timestampMs : parsed.timestampMs;
 
     const event: MarketEventNode = {
       id,
@@ -475,10 +495,10 @@ class MarketGraphStore {
       title: input.title.trim(),
       shortLabel: (input.shortLabel || input.title).trim().slice(0, 42),
       date: parsed.date,
-      timestampMs: typeof input.timestampMs === 'number' ? input.timestampMs : parsed.timestampMs,
+      timestampMs,
       displayTimeUtc: input.displayTimeUtc || `${parsed.date} (UTC)`,
       displayTimeAedt: input.displayTimeAedt || `${parsed.date} (AEDT)`,
-      displayTimeEt: input.displayTimeEt || `${parsed.date} (US ET)`,
+      displayTimeEt: input.displayTimeEt || formatEasternClock(timestampMs),
       status: input.status ?? 'occurred',
       confidence: input.confidence ?? 'reported',
       category: normalizeCategory(String(input.category ?? 'macro-fed')),

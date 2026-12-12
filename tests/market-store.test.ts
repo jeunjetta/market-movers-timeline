@@ -151,6 +151,14 @@ describe('market graph mutations', () => {
     });
     assert.equal(positive.event.impactDirection, 'positive');
     assert.equal(positive.event.severity, 5);
+    assert.equal(positive.event.displayTimeEt, 'Sun 13 Dec 2026 07:00 EST');
+
+    const summer = marketGraphStore.addEvent({
+      title: 'Summer clock',
+      date: '2026-07-15',
+      timestampMs: Date.UTC(2026, 6, 15, 16),
+    });
+    assert.equal(summer.event.displayTimeEt, 'Wed 15 Jul 2026 12:00 EDT');
     assert.equal(positive.dataset.prices.some((point) => point.eventId === positive.event.id), false);
 
     const removed = marketGraphStore.deleteEvent(event.id);
@@ -286,6 +294,8 @@ describe('market graph mutations', () => {
       edges: [
         { id: 'edge-structured', source: 'evt-structured', target: anchor.id, type: 'triggered', label: 'Linked', strength: 3 },
         { id: 'edge-dangling', source: 'evt-structured', target: 'missing-event', type: 'preceded', label: 'Drop me', strength: 1 },
+        { source: 'evt-structured', target: anchor.id, type: 'amplified', label: 'No id A' },
+        { source: 'evt-structured', target: anchor.id, type: 'mitigated', label: 'No id B' },
       ],
       prices: [
         { date: '2026-12-06', timestampMs: Date.UTC(2026, 11, 6, 18), btc: 41000, eventId: 'evt-structured' },
@@ -296,6 +306,8 @@ describe('market graph mutations', () => {
         { id: 'er-a', sourceEntity: 'Ada Analyst', targetEntity: 'Binance', type: 'affiliated_with', label: 'Covers' },
         { id: 'er-b', sourceEntity: 'Ada Analyst', targetEntity: 'Binance', type: 'competes_with', label: 'Also competes' },
         { sourceEntity: 'Ada Analyst', targetEntity: 'Ada Analyst', type: 'affiliated_with', label: 'self' },
+        { sourceEntity: 'Coinbase', targetEntity: 'Binance', type: 'collaborates_with', label: 'One' },
+        { sourceEntity: 'Coinbase', targetEntity: 'Binance', type: 'competes_with', label: 'Two' },
       ],
     };
     const imported = marketGraphStore.importFromBuffer('graph.json', JSON.stringify(payload), false, 'merge');
@@ -304,13 +316,24 @@ describe('market graph mutations', () => {
     assert.equal(saved.btcMove24hPct, -12.5);
     assert.equal(saved.btcMove1hPct, -3.2);
     assert.equal(saved.severity, 5);
-    assert.equal(imported.addedEdges, 1);
+    assert.equal(saved.displayTimeEt, 'Sun 6 Dec 2026 13:00 EST');
+    assert.equal(imported.addedEdges, 3);
     assert.ok(imported.dataset.edges.some((edge) => edge.id === 'edge-structured'));
     assert.equal(imported.dataset.edges.some((edge) => edge.id === 'edge-dangling'), false);
+    const generatedEdges = imported.dataset.edges.filter((edge) => edge.id.startsWith('edge-imp-') && edge.source === 'evt-structured');
+    assert.deepEqual(
+      generatedEdges.map((edge) => edge.id).sort(),
+      generatedEdges.map((edge) => `edge-imp-${edge.source}-${edge.target}-${edge.type}`).sort()
+    );
+    assert.equal(new Set(generatedEdges.map((edge) => edge.id)).size, 2);
     assert.equal(imported.dataset.prices.find((point) => point.timestampMs === Date.UTC(2026, 11, 6, 18))?.btc, 41679);
     assert.equal(imported.dataset.prices.some((point) => point.btc === 20), false);
     const relations = imported.dataset.entityRelations.filter((relation) => relation.sourceEntity === 'Ada Analyst');
     assert.equal(relations.length, 2);
+    const coinbase = imported.dataset.entityRelations.filter((relation) => relation.sourceEntity === 'Coinbase');
+    assert.equal(coinbase.length, 2);
+    assert.equal(new Set(coinbase.map((relation) => relation.id)).size, 2);
+    assert.ok(coinbase.every((relation) => relation.id.endsWith(`-${relation.type}`)));
 
     const sheetJson = marketGraphStore.importFromBuffer(
       'rows.json',

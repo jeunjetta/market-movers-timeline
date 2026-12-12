@@ -5,7 +5,7 @@
 ## GitHub as Source of Truth (AI Studio + Bot PRs + Cloud Run)
 1. **Branch & PR Flow:** Keep `main` protected and always merge changes (human edits, AI Studio syncs, or Grok bot PRs) via Pull Request. `.github/workflows/ci.yml` automatically runs `npm run typecheck`, `npm run lint`, `npm run test:coverage`, and `npm run build` on every PR and on pushes to `main`.
 2. **Syncing AI Studio → GitHub:** After editing in AI Studio, use AI Studio's top-bar **GitHub Sync / Push** button to commit workspace changes to `jeunjetta/market-movers-timeline` (the sandbox shell itself does not hold your GitHub token).
-3. **Syncing GitHub → Cloud Run (Recommended):** In Google Cloud Console → **Cloud Run → your service → Edit & Deploy New Revision → Continuously deploy from a repository**, connect `jeunjetta/market-movers-timeline` (`main` branch, root `Dockerfile`). Every merged PR to `main` will then automatically build and deploy to `https://marketmoverstimeline.com/` without needing manual pushes!
+3. **Syncing GitHub → Cloud Run (Automated via `cloudbuild.yaml`):** In Google Cloud Console → **Cloud Build → Triggers → Create trigger**, connect `jeunjetta/market-movers-timeline` (`^main$` branch) with **Cloud Build configuration file (`/cloudbuild.yaml`)**. It auto-creates the Artifact Registry repo if needed, builds `/Dockerfile`, and deploys to `market-movers-timeline` in `asia-southeast1` while preserving existing Cloud Run env vars (`GEMINI_API_KEY`). Map `marketmoverstimeline.com` to `market-movers-timeline` (`asia-southeast1`) under **Cloud Run → Domain mappings**.
 4. **Pulling Bot PRs back into AI Studio:** After merging a Grok bot PR on GitHub, pull/sync from GitHub in AI Studio before making new edits here so both stay in lockstep.
 
 ---

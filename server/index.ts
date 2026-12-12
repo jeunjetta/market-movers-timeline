@@ -12,7 +12,9 @@
  * - `POST   /api/market/entity-relations`     -> Add an entity relationship
  * - `DELETE /api/market/entity-relations/:id` -> Delete an entity relationship
  * - `POST   /api/market/import`               -> Import events from a CSV/XLSX/JSON upload
- * - `POST   /api/market/sync-source`          -> Configure the live auto-sync feed
+ * - `POST   /api/market/sync-config`          -> Save live auto-sync feed URL and interval
+ * - `POST   /api/market/sync-now`             -> Trigger an immediate sync from the configured feed
+ * - `POST   /api/market/sync-source`          -> Configure and immediately sync the live feed
  * - `POST   /api/market/reset`                -> Reset the dataset to the bundled seed spreadsheet
  * - `POST   /api/market/research`             -> Gemini online research for a market event
  */
@@ -353,6 +355,33 @@ export function createApiHandler(
         return true;
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Failed to parse imported file.';
+        sendJson(res, 400, { error: message }, req);
+        return true;
+      }
+    }
+
+    if (pathname === '/api/market/sync-config' && method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const feedUrl = typeof body.feedUrl === 'string' ? body.feedUrl : null;
+        const autoRefreshMinutes = Number(body.autoRefreshMinutes ?? 60);
+        const dataset = marketGraphStore.configureFeed(feedUrl, autoRefreshMinutes);
+        sendJson(res, 200, { ok: true, dataset }, req);
+        return true;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Failed to save feed sync configuration.';
+        sendJson(res, 400, { error: message }, req);
+        return true;
+      }
+    }
+
+    if (pathname === '/api/market/sync-now' && method === 'POST') {
+      try {
+        const result = await marketGraphStore.syncNow();
+        sendJson(res, 200, { ok: true, ...result }, req);
+        return true;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Failed to sync feed.';
         sendJson(res, 400, { error: message }, req);
         return true;
       }

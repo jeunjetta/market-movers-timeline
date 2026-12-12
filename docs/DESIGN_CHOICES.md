@@ -60,3 +60,13 @@ Node Full-Stack Server (server.ts → server/index.ts)
 - **Context**: Dataset is updated frequently (daily spreadsheet edits, manual additions, AI research additions, or auto-sync feeds).
 - **Decision**: `MarketGraphStore` persists to `data/market_graph.json`, watches both `market_graph.json` and the attached spreadsheet with `fs.watch`, polls optional remote feed URLs, and broadcasts updates over Server-Sent Events (`GET /api/market/stream`).
 - **Consequences**: Open browser sessions update live without refreshing. *(Trade-off on Cloud Run: local disk is ephemeral across container restarts; see `docs/DEPLOYMENT.md` and `docs/TASKS.md`.)*
+
+### ADR-008: MotherDuck / DuckDB Persistence Layer
+- **Context**: The in-memory price cache and JSON file store (`data/market_graph.json`) do not scale for historical price bars or survive Cloud Run restarts. A durable, queryable store is needed for closed price bars, catalysts, verifications, and the causal knowledge graph.
+- **Decision**:
+  1. **Cloud database**: MotherDuck Cloud with database name `md:market-movers-db`. Local and test runs default to `:memory:` DuckDB; opt into local file persistence with `DUCKDB_PATH`.
+  2. **OLAP batch-write design**: A single Read-Write Duckling connection handles all writes. Inserts use batched `UNNEST` / `INSERT ... SELECT` for efficiency. The `verified` table is append-only (new verifications create rows, never update existing ones).
+  3. **Logical foreign keys**: Referential integrity is enforced by application code and integration tests rather than strict DuckDB `FOREIGN KEY` constraints, improving MotherDuck Cloud write throughput.
+  4. **Graph query strategy**: Use `WITH RECURSIVE` CTEs for multi-hop traversals on MotherDuck Cloud. The vertex/edge table layout (`movers`, `price_move`, `actors`, `event_groups` as vertices; `links` as directed edges) is 100% compatible with DuckPGQ for local graph queries, but DuckPGQ (a community extension) does not run server-side on MotherDuck Cloud.
+  5. **Cloud-supported extensions**: Leverage `fts` (full-text search on `short_text`/`long_text`), `json` (structured metadata), `parquet` (bulk export/import), and `excel` (spreadsheet ingestion) which are available on MotherDuck Cloud.
+- **Consequences**: Historical price bars are durable and queryable without hitting upstream APIs. The schema supports future features (community submissions after Clerk auth #48, multi-ticker correlation analysis) while remaining compatible with local DuckPGQ graph algorithms. See `docs/SCHEMA.md` for full DDL and example queries.

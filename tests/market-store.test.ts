@@ -159,6 +159,20 @@ describe('market graph mutations', () => {
       timestampMs: Date.UTC(2026, 6, 15, 16),
     });
     assert.equal(summer.event.displayTimeEt, 'Wed 15 Jul 2026 12:00 EDT');
+
+    const badClock = marketGraphStore.addEvent({
+      title: 'Out of range clock',
+      date: '2026-12-13',
+      timestampMs: 1e20,
+    });
+    assert.equal(badClock.event.timestampMs, Date.UTC(2026, 11, 13, 12));
+    assert.equal(badClock.event.displayTimeEt, 'Sun 13 Dec 2026 07:00 EST');
+    const nanClock = marketGraphStore.addEvent({
+      title: 'NaN clock',
+      date: '2026-12-13',
+      timestampMs: Number.NaN,
+    });
+    assert.equal(nanClock.event.timestampMs, Date.UTC(2026, 11, 13, 12));
     assert.equal(positive.dataset.prices.some((point) => point.eventId === positive.event.id), false);
 
     const removed = marketGraphStore.deleteEvent(event.id);

@@ -54,7 +54,12 @@ const VALID_ENTITY_REL_TYPES = new Set([
   'collaborates_with',
 ] as const);
 
+function usableTimestamp(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && Number.isFinite(new Date(value).getTime());
+}
+
 function formatEasternClock(timestampMs: number): string {
+  if (!usableTimestamp(timestampMs)) return '';
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: 'America/New_York',
     weekday: 'short',
@@ -487,7 +492,7 @@ class MarketGraphStore {
     const btcPriceAtTime = toFiniteNumber(input.btcPriceAtTime);
     const btcMove1hPct = toFiniteNumber(input.btcMove1hPct);
     const btcMove24hPct = toFiniteNumber(input.btcMove24hPct);
-    const timestampMs = typeof input.timestampMs === 'number' ? input.timestampMs : parsed.timestampMs;
+    const timestampMs = usableTimestamp(input.timestampMs) ? input.timestampMs : parsed.timestampMs;
 
     const event: MarketEventNode = {
       id,

@@ -1,0 +1,38 @@
+name: Feature request
+description: Ask for something new on Market Movers Timeline.
+title: "[Feature] "
+labels: ["needs-triage", "enhancement"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What would you like?
+      description: Describe the new feature in plain English.
+      placeholder: "e.g. Show future events on the plot, marked as scheduled or predicted."
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why is it useful?
+      description: Who is it for, and what will it help with?
+    validations:
+      required: false
+  - type: textarea
+    id: done
+    attributes:
+      label: How will we know it's done?
+      description: What should be true when this is finished?
+    validations:
+      required: false
+  - type: dropdown
+    id: priority
+    attributes:
+      label: How urgent is it?
+      options:
+        - Not sure
+        - P0 - do first
+        - P1 - next
+        - P2 - later
+    validations:
+      required: false

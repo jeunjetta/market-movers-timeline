@@ -29,7 +29,7 @@ const APP_ROOT = path.resolve(__dirname, '..');
 const DATA_DIR = path.join(APP_ROOT, 'data');
 export const GRAPH_DATA_FILE = path.join(DATA_DIR, 'market_graph.json');
 
-const CURRENT_SCHEMA_VERSION = 3;
+const CURRENT_SCHEMA_VERSION = 14;
 
 type Listener = (dataset: MarketGraphDataset) => void;
 

@@ -8,6 +8,7 @@
 - [x] Real continuous Coinbase Exchange BTC-USD candle feed (`server/btc-price-feed.ts`): `6h` quarter candles + `1h` recent 14-day candles, disk cache (`data/btc_candles_cache.json`), 30-min refresh, and spreadsheet quote blending.
 - [x] Live SSE sync (`GET /api/market/stream`), `fs.watch` file reload, CSV/XLSX/JSON upload (Merge/Replace), and remote Auto-Sync Feed URL polling.
 - [x] Gemini online event research (`POST /api/market/research`) with Google Search grounding and 1-click add-to-graph with causal link suggestions.
+- [x] Multi-ticker cached price feed (#38): curated ticker registry (`GET /api/market/tickers`), `GET /api/market/prices` (Coinbase / Yahoo Finance / FRED `DGS10` fallback, single-flight cache, 24 h stale-on-error), and pure carry-forward % / point-delta rebase helpers (`src/lib/price-normalization.ts`). Chart wiring follows in #40/#41.
 
 ### Timeline, Graph & UI
 - [x] Calm institutional visual theme (cool slate, deep teal `#0F766E`, steel indigo `#2546A6`, rose crimson `#BE123C`; zero orange/yellow).

@@ -4,6 +4,8 @@
  * Serves:
  * - `GET    /api/health`                      -> Server & model health check, market event count, `meta`
  * - `GET    /api/market/graph`                -> Full market graph dataset (+ `meta`: sync times, schema & build version)
+ * - `GET    /api/market/tickers`              -> Curated multi-ticker registry (strict allowlist)
+ * - `GET    /api/market/prices`               -> Cached columnar price series (`?tickers=&from=&to=&interval=`)
  * - `GET    /api/market/stream`               -> SSE stream: `init` (on connect) then `update` (every change), both carrying `meta`
  * - `POST   /api/market/events`               -> Add a market event (with optional links)
  * - `DELETE /api/market/events/:id`           -> Delete a market event
@@ -27,6 +29,12 @@ import { loadServerConfig, resolveRuntimeApiKey, type ServerConfig } from './con
 import { buildMeta, withMeta } from './build-meta.js';
 import { CURRENT_SCHEMA_VERSION, marketGraphStore } from './market-graph-store.js';
 import { researchMarketEventOnline } from './market-research.js';
+import {
+  getDefaultPriceService,
+  parsePricesQuery,
+  type MultiTickerPriceService,
+} from './multi-ticker-price-service.js';
+import { listTickers } from './ticker-registry.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -140,6 +148,26 @@ function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown
 
 export interface ApiHandlerOptions {
   config?: ServerConfig;
+  /** Multi-ticker price service (injectable for tests); defaults to the shared process-wide service. */
+  priceService?: MultiTickerPriceService;
+}
+
+/** Cache policy for successful multi-ticker price responses. */
+export const MARKET_PRICES_CACHE_CONTROL = 'public, max-age=60, stale-while-revalidate=600';
+
+function sendCacheableJson(
+  res: http.ServerResponse,
+  statusCode: number,
+  body: unknown,
+  cacheControl: string,
+  req?: http.IncomingMessage
+): void {
+  res.writeHead(statusCode, {
+    'Content-Type': 'application/json; charset=utf-8',
+    ...buildCorsHeaders(req),
+    'Cache-Control': cacheControl,
+  });
+  res.end(JSON.stringify(body));
 }
 
 /**
@@ -202,6 +230,29 @@ export function createApiHandler(
         },
         req
       );
+      return true;
+    }
+
+    // --- Multi-ticker price feed (additive; graph + SSE below are unchanged) ---
+    if (pathname === '/api/market/tickers' && method === 'GET') {
+      sendCacheableJson(res, 200, { tickers: listTickers() }, 'public, max-age=3600', req);
+      return true;
+    }
+
+    if (pathname === '/api/market/prices' && method === 'GET') {
+      const parsed = parsePricesQuery(parsedUrl.searchParams, Date.now());
+      if (!parsed.ok) {
+        sendJson(res, 400, { error: parsed.error }, req);
+        return true;
+      }
+      const service = options?.priceService ?? getDefaultPriceService();
+      const { tickers, fromMs, toMs, interval } = parsed.query;
+      const body = await service.getMany(tickers, fromMs, toMs, interval);
+      if (body.series.length === 0) {
+        sendJson(res, 502, body, req);
+        return true;
+      }
+      sendCacheableJson(res, 200, body, MARKET_PRICES_CACHE_CONTROL, req);
       return true;
     }
 

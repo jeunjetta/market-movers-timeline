@@ -34,6 +34,10 @@ Canonical vocabulary for **MarketMoversTimeline**. Use these exact terms in UI c
 | **Key Catalyst Pins** | Collision-free numbered circles (`1`–`6`, ≥38px apart) placed above the chart and mapped to full-sentence clickable rows directly beneath the SVG. | `cleanCallouts` (`src/components/MarketTimeline.tsx`) |
 | **Graph View Modes** | Three structured layouts in the network canvas: **Focused Neighborhood**, **People & Orgs**, and **Causal Chains**. | `CausalGraphView` (`src/components/CausalGraphView.tsx`) |
 | **SSE Live Stream** | Server-Sent Events endpoint pushing `init` and `update` dataset payloads to all open browsers whenever data changes on disk, via UI, or via auto-sync. | `GET /api/market/stream` (`server/index.ts`) |
+| **Ticker Registry** | Curated allowlist of 15 tickers (crypto `BTC-USD`/`ETH-USD`/`SOL-USD` via Coinbase; `SPY`, `QQQ`, `SOXX`, `NVDA`, `GOOGL`, `MSFT`, `TSLA`, `NET`, `GLD`, `^TNX`, `DXY`, `^VIX` via Yahoo Finance, FRED `DGS10` fallback for `^TNX`). Unknown tickers are rejected. | `TICKER_REGISTRY` (`server/ticker-registry.ts`), `GET /api/market/tickers` |
+| **Price Provider** | Swappable upstream candle source (Coinbase, Yahoo Finance, FRED) returning clean, sorted bars; failures are typed (`rate_limited`, `upstream_error`, `html_challenge`, ...). | `PriceProvider`, `PriceProviderError` (`server/price-providers.ts`) |
+| **Multi-Ticker Price Feed** | Cached columnar series (`t[]`/`c[]`) for one or more curated tickers; single-flight cache with 5 min / 15 min / 6 h TTLs and a 24 h stale-on-error fallback (`stale: true`). | `MultiTickerPriceService` (`server/multi-ticker-price-service.ts`), `GET /api/market/prices` |
+| **Window Rebase (Carry-Forward)** | Rebasing a series to the visible window: base = last close at or before `t0`, else the first bar inside the window; `percent` mode gives % change, `delta` mode (`^TNX`, `^VIX`, secondary axis) gives point change. No bars are fabricated for closed markets. | `rebaseSeriesToWindow`, `getValueAtOrBefore` (`src/lib/price-normalization.ts`) |
 
 ## Operational & Ingestion Concepts
 

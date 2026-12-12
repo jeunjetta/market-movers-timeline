@@ -22,7 +22,7 @@ function createGeminiClient(apiKey: string): GoogleGenAI {
   });
 }
 
-function extractGroundingSources(response: unknown): EventSourceRef[] {
+export function extractGroundingSources(response: unknown): EventSourceRef[] {
   const sources: EventSourceRef[] = [];
   const seen = new Set<string>();
 
@@ -40,7 +40,7 @@ function extractGroundingSources(response: unknown): EventSourceRef[] {
   return sources.slice(0, 8);
 }
 
-function extractJsonBlock(text: string): { cleanProse: string; parsed: unknown | null } {
+export function extractResearchJsonBlock(text: string): { cleanProse: string; parsed: unknown | null } {
   const fencedMatch = text.match(/```json\s*([\s\S]*?)```/i);
   if (fencedMatch && fencedMatch[1]) {
     const cleanProse = text.replace(fencedMatch[0], '').trim();
@@ -64,7 +64,7 @@ function extractJsonBlock(text: string): { cleanProse: string; parsed: unknown |
   return { cleanProse: text.trim(), parsed: null };
 }
 
-function sanitizeCandidates(
+export function sanitizeResearchCandidates(
   raw: unknown,
   existingEvents: readonly MarketEventNode[]
 ): SearchEventCandidate[] {
@@ -80,7 +80,8 @@ function sanitizeCandidates(
   const existingMap = new Map(existingEvents.map((e) => [e.id, e]));
   const result: SearchEventCandidate[] = [];
 
-  for (const item of list.slice(0, 4)) {
+  for (const item of list) {
+    if (result.length >= 4) break;
     if (!item || typeof item !== 'object') continue;
     const rec = item as Record<string, unknown>;
     const title = String(rec.title ?? '').trim();
@@ -136,9 +137,10 @@ function sanitizeCandidates(
       });
     }
 
+    const clippedTitle = title.slice(0, 110);
     result.push({
-      title: title.slice(0, 110),
-      shortLabel: String(rec.shortLabel ?? title).trim().slice(0, 38),
+      title: clippedTitle,
+      shortLabel: String(rec.shortLabel ?? clippedTitle).trim().slice(0, 38),
       date: dateRaw.slice(0, 10),
       category,
       impactDirection,
@@ -146,7 +148,7 @@ function sanitizeCandidates(
       btcPriceAtTime,
       btcMove1hPct,
       btcMove24hPct,
-      summary: String(rec.summary ?? '').trim().slice(0, 400) || title,
+      summary: String(rec.summary ?? '').trim().slice(0, 400) || clippedTitle,
       whoBenefits:
         String(rec.whoBenefits ?? '').trim().slice(0, 240) ||
         'Market participants positioned for the shift in liquidity or policy.',
@@ -234,8 +236,8 @@ If BTC price or % moves are unknown, set them to null.`;
   }
 
   const sources = extractGroundingSources(response);
-  const { cleanProse, parsed } = extractJsonBlock(rawText);
-  const candidates = sanitizeCandidates(parsed, existingEvents);
+  const { cleanProse, parsed } = extractResearchJsonBlock(rawText);
+  const candidates = sanitizeResearchCandidates(parsed, existingEvents);
 
   return {
     query,

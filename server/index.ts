@@ -175,13 +175,18 @@ export function createApiHandler(
 
     // 1. GET /api/health
     if (pathname === '/api/health' && method === 'GET') {
-      sendJson(res, 200, {
-        ok: true,
-        status: 'ok',
-        model: config.modelName,
-        hasApiKey: config.hasApiKey,
-        marketEventsCount: marketGraphStore.getDataset().events.length,
-      });
+      sendJson(
+        res,
+        200,
+        {
+          ok: true,
+          status: 'ok',
+          model: config.modelName,
+          hasApiKey: config.hasApiKey,
+          marketEventsCount: marketGraphStore.getDataset().events.length,
+        },
+        req
+      );
       return true;
     }
 
@@ -342,10 +347,18 @@ export function createApiHandler(
     if (pathname === '/api/market/import' && method === 'POST') {
       try {
         const body = await readJsonBody(req);
-        const fileName = String(body.fileName ?? 'import.csv').trim();
-        const content = String(body.content ?? '');
-        const isBase64 = Boolean(body.isBase64);
-        const mode = body.mode === 'replace' ? 'replace' : 'merge';
+        // The Ledger upload sends `filename`, `contentBase64`, and `replaceExisting`.
+        // The documented API sends `fileName`, `content`, `isBase64`, and `mode`.
+        const fileName = String(
+          (typeof body.fileName === 'string' && body.fileName) ||
+            (typeof body.filename === 'string' && body.filename) ||
+            'import.csv'
+        ).trim();
+        const explicitContent = typeof body.content === 'string' ? body.content : '';
+        const contentBase64 = typeof body.contentBase64 === 'string' ? body.contentBase64 : '';
+        const content = explicitContent || contentBase64;
+        const isBase64 = Boolean(body.isBase64) || (!explicitContent && contentBase64.length > 0);
+        const mode = body.mode === 'replace' || body.replaceExisting === true ? 'replace' : 'merge';
         if (!content) {
           sendJson(res, 400, { error: 'Missing file content for import.' }, req);
           return true;
@@ -432,7 +445,7 @@ export function createApiHandler(
     }
 
 
-    sendJson(res, 404, { error: `Unknown API endpoint: ${pathname}` });
+    sendJson(res, 404, { error: `Unknown API endpoint: ${pathname}` }, req);
     return true;
   };
 }
@@ -497,7 +510,7 @@ export function createAskHttpServer(options?: ApiHandlerOptions): http.Server {
       return;
     }
 
-    sendJson(res, 404, { error: `Not found: ${pathname}` });
+    sendJson(res, 404, { error: `Not found: ${pathname}` }, req);
   });
 }
 

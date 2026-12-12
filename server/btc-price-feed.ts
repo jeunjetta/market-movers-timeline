@@ -6,7 +6,12 @@ import type { PricePoint } from '../src/types/market-graph.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const APP_ROOT = path.resolve(__dirname, '..');
-const CACHE_PATH = path.join(APP_ROOT, 'data', 'btc_candles_cache.json');
+
+function candlesCachePath(): string {
+  const override = process.env.BTC_CANDLES_CACHE_FILE?.trim();
+  if (override) return override;
+  return path.join(APP_ROOT, 'data', 'btc_candles_cache.json');
+}
 
 interface CachedCandles {
   fetchedAt: string;
@@ -66,8 +71,9 @@ async function fetchCoinbaseRange(
 
 export function loadCachedBtcCandles(): PricePoint[] {
   try {
-    if (!fs.existsSync(CACHE_PATH)) return [];
-    const raw = JSON.parse(fs.readFileSync(CACHE_PATH, 'utf8')) as CachedCandles;
+    const cachePath = candlesCachePath();
+    if (!fs.existsSync(cachePath)) return [];
+    const raw = JSON.parse(fs.readFileSync(cachePath, 'utf8')) as CachedCandles;
     if (Array.isArray(raw.points) && raw.points.length > 20) {
       return raw.points;
     }
@@ -104,14 +110,15 @@ export async function fetchRealCoinbaseBtcHistory(): Promise<{
 
   if (merged.length > 20) {
     try {
-      const dir = path.dirname(CACHE_PATH);
+      const cachePath = candlesCachePath();
+      const dir = path.dirname(cachePath);
       if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
       const payload: CachedCandles = {
         fetchedAt: new Date().toISOString(),
         source: 'Coinbase Exchange BTC-USD (6h + 1h candles)',
         points: merged,
       };
-      fs.writeFileSync(CACHE_PATH, JSON.stringify(payload), 'utf8');
+      fs.writeFileSync(cachePath, JSON.stringify(payload), 'utf8');
     } catch {
       // Non-fatal cache write error
     }
@@ -124,9 +131,10 @@ export async function fetchRealCoinbaseBtcHistory(): Promise<{
 }
 
 /**
- * Blend real continuous Coinbase candles with event-specific spreadsheet Coinbase quotes.
- * Event timestamps take priority when within 5 minutes of a candle, preserving exact event quotes
- * while giving a smooth, continuous real BTC trend between events.
+ * Blend real Coinbase candles with spreadsheet event quotes.
+ * A sheet quote above $1,000 replaces a candle at the same timestamp and is kept
+ * beside candles at every other timestamp. Quotes at or below $1,000 are dropped
+ * so placeholder prices cannot bend the curve. Nearby candles are not rewritten.
  */
 export function mergeRealCandlesWithSheetPrices(
   candles: readonly PricePoint[],

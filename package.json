@@ -21,6 +21,7 @@
     "check": "npm run typecheck && npm run lint && npm run test"
   },
   "dependencies": {
+    "@duckdb/node-api": "^2.0.1-r.1",
     "@fontsource/jetbrains-mono": "5.1.0",
     "@google/genai": "^3.7.0",
     "@tailwindcss/vite": "^4.3.5",

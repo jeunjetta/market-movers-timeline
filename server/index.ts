@@ -35,7 +35,7 @@ import {
   type MultiTickerPriceService,
 } from './multi-ticker-price-service.js';
 import { listTickers } from './ticker-registry.js';
-import { getDefaultDuckDbStore, type DbHealth } from './duckdb-store.js';
+import { getDefaultDuckDbStore, closeDefaultDuckDbStore, type DbHealth } from './duckdb-store.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -585,11 +585,43 @@ export function createAskHttpServer(options?: ApiHandlerOptions): http.Server {
   });
 }
 
+/**
+ * Graceful shutdown handler: closes the HTTP server and DuckDB store cleanly on SIGTERM/SIGINT.
+ * This ensures pending writes are flushed and connections are properly closed.
+ */
+function setupGracefulShutdown(server: http.Server): void {
+  let isShuttingDown = false;
+
+  const shutdown = async (signal: string): Promise<void> => {
+    if (isShuttingDown) return;
+    isShuttingDown = true;
+    console.log(`[MarketMoversTimeline] Received ${signal}, shutting down gracefully...`);
+
+    await Promise.all([
+      new Promise<void>((resolve) => {
+        server.close(() => {
+          console.log('[MarketMoversTimeline] HTTP server closed');
+          resolve();
+        });
+      }),
+      closeDefaultDuckDbStore()
+        .then(() => console.log('[MarketMoversTimeline] DuckDB store closed'))
+        .catch((err) => console.error('[MarketMoversTimeline] Error closing DuckDB store:', err)),
+    ]);
+
+    process.exit(0);
+  };
+
+  process.on('SIGTERM', () => void shutdown('SIGTERM'));
+  process.on('SIGINT', () => void shutdown('SIGINT'));
+}
+
 // Start server when run directly via `tsx server/index.ts`
 const invokedScript = process.argv[1] ? path.resolve(process.argv[1]) : '';
 if (invokedScript === __filename) {
   const config = loadServerConfig();
   const server = createAskHttpServer({ config });
+  setupGracefulShutdown(server);
   server.listen(config.port, config.host, () => {
     console.log(
       `[MarketMoversTimeline] Listening on http://${config.host}:${config.port} (model=${config.modelName}, key=${config.hasApiKey ? 'configured' : 'offline-fallback'})`

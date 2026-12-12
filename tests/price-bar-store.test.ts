@@ -207,6 +207,7 @@ describe('MultiTickerPriceService with a durable bar store', () => {
       upsertBars: async () => {
         throw new Error('write exploded');
       },
+      getLatestBarTimestamp: async () => null,
     };
     const coinbase = provider('coinbase', stepBars(H));
     const svc = new MultiTickerPriceService({
@@ -229,6 +230,7 @@ describe('MultiTickerPriceService with a durable bar store', () => {
       isConnected: () => false,
       getBars: async () => (touched++, bars({})),
       upsertBars: async () => (touched++, 0),
+      getLatestBarTimestamp: async () => (touched++, null),
     };
     const coinbase = provider('coinbase', stepBars(H));
     const svc = new MultiTickerPriceService({ providers: { coinbase }, now: () => NOW, barStore: offline });
@@ -236,19 +238,57 @@ describe('MultiTickerPriceService with a durable bar store', () => {
     assert.equal(touched, 0);
   });
 
-  it('does not read the store for an open window and writes nothing when the only bar is still open', async () => {
-    let touched = 0;
+  it('writes nothing when the only bar is still open', async () => {
+    let writeCount = 0;
     const spy: PriceBarStore = {
       isConnected: () => true,
-      getBars: async () => (touched++, bars({})),
-      upsertBars: async () => (touched++, 0),
+      getBars: async () => bars({}),
+      upsertBars: async () => (writeCount++, 0),
+      getLatestBarTimestamp: async () => null,
     };
     const coinbase = provider('coinbase', async () => ({ t: [NOW - 10 * 60_000], c: [1] }));
     const svc = new MultiTickerPriceService({ providers: { coinbase }, now: () => NOW, barStore: spy });
     await svc.getSeries(def('BTC-USD'), NOW - H, NOW, '1h');
     await svc.flushStoreWrites();
-    assert.equal(touched, 0, 'no read for an open window, no write because the only bar is still open');
-    await svc.getSeries(def('BTC-USD'), NOW, NOW, '1h');
+    assert.equal(writeCount, 0, 'no write because the only bar is still open');
     assert.equal(STALE_MAX_AGE_MS > 0, true);
+  });
+
+  it('delta-fetches for live windows using stored bars and only requests tail from upstream', async () => {
+    const store = await realStore();
+    const historicalBars: number[] = [];
+    for (let ts = NOW - 10 * D; ts < NOW - 2 * H; ts += H) historicalBars.push(ts);
+    await store.upsertBars('BTC-USD', '1h', { t: historicalBars, c: historicalBars.map(() => 100) }, 'stored', NOW - D);
+    const coinbase = provider('coinbase', stepBars(H));
+    const svc = new MultiTickerPriceService({ providers: { coinbase }, now: () => NOW, barStore: store });
+    const result = await svc.getSeries(def('BTC-USD'), NOW - 10 * D, NOW, '1h');
+    assert.equal(coinbase.calls.length, 1);
+    const call = coinbase.calls[0]!;
+    assert.ok(call.fromMs >= NOW - 3 * H, 'should only fetch from near the latest stored bar');
+    assert.ok(result.t.length > historicalBars.length, 'should include both stored and fetched bars');
+  });
+
+  it('delta-fetches for live windows and refreshes the open bar correctly', async () => {
+    const store = await realStore();
+    const storedBars: number[] = [];
+    for (let ts = NOW - 5 * D; ts < NOW - H; ts += H) storedBars.push(ts);
+    await store.upsertBars('BTC-USD', '1h', { t: storedBars, c: storedBars.map(() => 100) }, 'stored', NOW - 2 * H);
+    let callCount = 0;
+    const coinbase = provider('coinbase', async (req) => {
+      callCount++;
+      const t: number[] = [];
+      const c: number[] = [];
+      for (let ts = req.fromMs; ts <= req.toMs; ts += H) {
+        t.push(ts);
+        c.push(200);
+      }
+      return { t, c };
+    });
+    const svc = new MultiTickerPriceService({ providers: { coinbase }, now: () => NOW, barStore: store });
+    const result = await svc.getSeries(def('BTC-USD'), NOW - 5 * D, NOW, '1h');
+    assert.equal(callCount, 1);
+    assert.ok(result.t.length >= storedBars.length);
+    const lastBar = result.c[result.c.length - 1];
+    assert.equal(lastBar, 200, 'open bar should come from upstream (refreshed)');
   });
 });

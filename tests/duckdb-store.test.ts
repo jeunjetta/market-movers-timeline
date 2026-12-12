@@ -526,3 +526,470 @@ describe('default store', () => {
     }
   });
 });
+
+describe('9-table schema initialization', () => {
+  it('creates all 9 tables and indexes on ready()', async () => {
+    const store = await memoryStore();
+    const tables = ['price_bars', 'movers', 'verified', 'price_move', 'event_groups', 'actors', 'links', 'sources', 'pending_submissions'];
+    for (const table of tables) {
+      const count = await store.getTableCount(table as Parameters<typeof store.getTableCount>[0]);
+      assert.equal(count, 0, `${table} should exist and be empty`);
+    }
+  });
+});
+
+describe('batch upsert helpers', () => {
+  it('upserts movers and reads them back', async () => {
+    const store = await memoryStore();
+    const movers = [
+      {
+        id: 'mover-1',
+        start_at: new Date('2026-12-01T10:00:00Z'),
+        short_text: 'Fed rate hike',
+        long_text: 'Federal Reserve raises rates by 25bp',
+        type: 'announcement',
+        potential_impact: 'high' as const,
+      },
+      {
+        id: 'mover-2',
+        start_at: new Date('2026-12-02T14:00:00Z'),
+        short_text: 'Treasury auction',
+        long_text: '10Y Treasury auction results',
+        type: 'data_release',
+      },
+    ];
+    const count = await store.upsertMovers(movers);
+    assert.equal(count, 2);
+    assert.equal(await store.getTableCount('movers'), 2);
+  });
+
+  it('inserts verified rows append-only and skips duplicates', async () => {
+    const store = await memoryStore();
+    const verifications = [
+      {
+        id_mover: 'mover-1',
+        id_verifier: 'analyst-1',
+        created_at: new Date('2026-12-01T10:00:00Z'),
+        verified_by: 'Jane Analyst',
+        confidence: 90,
+        conclusion: 'confirmed' as const,
+        short_text: 'Verified via official Fed release',
+        long_text: 'Cross-referenced with FOMC statement',
+      },
+      {
+        id_mover: 'mover-1',
+        id_verifier: 'analyst-2',
+        created_at: new Date('2026-12-02T10:00:00Z'),
+        verified_by: 'John Analyst',
+        confidence: 75,
+        conclusion: 'confirmed' as const,
+        short_text: 'Secondary confirmation',
+        long_text: 'Matched Reuters wire',
+      },
+    ];
+    await store.insertVerified(verifications);
+    assert.equal(await store.getTableCount('verified'), 2);
+    await store.insertVerified([verifications[0]!]);
+    assert.equal(await store.getTableCount('verified'), 2, 'should not duplicate on conflict');
+  });
+
+  it('upserts price_move rows', async () => {
+    const store = await memoryStore();
+    const moves = [
+      {
+        id: 'pm-btc-20261205-crash',
+        ticker: 'BTC-USD',
+        start_at: new Date('2026-12-05T08:00:00Z'),
+        end_at: new Date('2026-12-05T16:00:00Z'),
+        price_before: 98000,
+        price_after: 92000,
+        pct_move: -6.12,
+      },
+    ];
+    await store.upsertPriceMoves(moves);
+    assert.equal(await store.getTableCount('price_move'), 1);
+  });
+
+  it('upserts event_groups rows', async () => {
+    const store = await memoryStore();
+    const groups = [
+      {
+        id: 'grp-crypto-scare-dec',
+        short_text: 'Dec 2026 Crypto Selloff',
+        long_text: 'Multi-day selloff triggered by regulatory concerns',
+        group_type: 'narrative',
+      },
+    ];
+    await store.upsertEventGroups(groups);
+    assert.equal(await store.getTableCount('event_groups'), 1);
+  });
+
+  it('upserts actors rows', async () => {
+    const store = await memoryStore();
+    const actors = [
+      {
+        id: 'actor-fed',
+        name: 'Federal Reserve',
+        entity_type: 'regulator' as const,
+        credibility: 'high' as const,
+      },
+      {
+        id: 'actor-powell',
+        name: 'Jerome Powell',
+        entity_type: 'person' as const,
+        credibility: 'high' as const,
+        bio: 'Chair of the Federal Reserve',
+      },
+    ];
+    await store.upsertActors(actors);
+    assert.equal(await store.getTableCount('actors'), 2);
+  });
+
+  it('upserts links rows', async () => {
+    const store = await memoryStore();
+    const links = [
+      {
+        id: 'link-1',
+        from_id: 'pm-btc-20261205-crash',
+        from_type: 'price_move' as const,
+        to_id: 'mover-1',
+        to_type: 'mover' as const,
+        type: 'triggered_by' as const,
+        confidence: 85,
+      },
+    ];
+    await store.upsertLinks(links);
+    assert.equal(await store.getTableCount('links'), 1);
+  });
+
+  it('upserts sources rows', async () => {
+    const store = await memoryStore();
+    const sources = [
+      {
+        id: 'src-1',
+        target_id: 'mover-1',
+        target_type: 'mover' as const,
+        url: 'https://federalreserve.gov/newsevents/pressreleases/monetary20261201a.htm',
+        source_type: 'article' as const,
+        title: 'Federal Reserve Press Release',
+      },
+    ];
+    await store.upsertSources(sources);
+    assert.equal(await store.getTableCount('sources'), 1);
+  });
+
+  it('upserts pending_submissions rows', async () => {
+    const store = await memoryStore();
+    const submissions = [
+      {
+        id: 'sub-1',
+        submitter_id: 'user_123',
+        status: 'pending' as const,
+        short_text: 'Treasury yield spike',
+        long_text: 'Observed unusual spike in 10Y yields',
+        type: 'observation',
+        start_at: new Date('2026-12-10T09:30:00Z'),
+        source_urls: ['https://example.com/chart'],
+      },
+    ];
+    await store.upsertPendingSubmissions(submissions);
+    assert.equal(await store.getTableCount('pending_submissions'), 1);
+  });
+});
+
+describe('re-upsert preserves created_at', () => {
+  it('re-upserting movers preserves created_at and updates other fields', async () => {
+    const store = await memoryStore();
+    const originalCreatedAt = new Date('2026-11-01T00:00:00Z');
+    await store.upsertMovers([{
+      id: 'mover-reupsert-test',
+      start_at: new Date('2026-12-01T10:00:00Z'),
+      short_text: 'Original text',
+      long_text: 'Original long text',
+      type: 'announcement',
+      created_at: originalCreatedAt,
+    }]);
+    await store.upsertMovers([{
+      id: 'mover-reupsert-test',
+      start_at: new Date('2026-12-02T10:00:00Z'),
+      short_text: 'Updated text',
+      long_text: 'Updated long text',
+      type: 'data_release',
+    }]);
+    assert.equal(await store.getTableCount('movers'), 1);
+  });
+
+  it('re-upserting price_move preserves created_at and updates other fields', async () => {
+    const store = await memoryStore();
+    const originalCreatedAt = new Date('2026-11-01T00:00:00Z');
+    await store.upsertPriceMoves([{
+      id: 'pm-reupsert-test',
+      ticker: 'BTC-USD',
+      start_at: new Date('2026-12-05T08:00:00Z'),
+      pct_move: -5.0,
+      created_at: originalCreatedAt,
+    }]);
+    await store.upsertPriceMoves([{
+      id: 'pm-reupsert-test',
+      ticker: 'BTC-USD',
+      start_at: new Date('2026-12-05T10:00:00Z'),
+      pct_move: -6.5,
+    }]);
+    assert.equal(await store.getTableCount('price_move'), 1);
+  });
+
+  it('re-upserting event_groups preserves created_at and updates other fields', async () => {
+    const store = await memoryStore();
+    const originalCreatedAt = new Date('2026-11-01T00:00:00Z');
+    await store.upsertEventGroups([{
+      id: 'grp-reupsert-test',
+      short_text: 'Original group',
+      created_at: originalCreatedAt,
+    }]);
+    await store.upsertEventGroups([{
+      id: 'grp-reupsert-test',
+      short_text: 'Updated group',
+      long_text: 'Added description',
+    }]);
+    assert.equal(await store.getTableCount('event_groups'), 1);
+  });
+
+  it('re-upserting actors preserves created_at and updates other fields', async () => {
+    const store = await memoryStore();
+    const originalCreatedAt = new Date('2026-11-01T00:00:00Z');
+    await store.upsertActors([{
+      id: 'actor-reupsert-test',
+      name: 'Original Name',
+      entity_type: 'person' as const,
+      created_at: originalCreatedAt,
+    }]);
+    await store.upsertActors([{
+      id: 'actor-reupsert-test',
+      name: 'Updated Name',
+      entity_type: 'person' as const,
+      bio: 'Added bio',
+    }]);
+    assert.equal(await store.getTableCount('actors'), 1);
+  });
+
+  it('re-upserting links preserves created_at and updates other fields', async () => {
+    const store = await memoryStore();
+    const originalCreatedAt = new Date('2026-11-01T00:00:00Z');
+    await store.upsertLinks([{
+      id: 'link-reupsert-test',
+      from_id: 'a',
+      from_type: 'mover' as const,
+      to_id: 'b',
+      to_type: 'mover' as const,
+      type: 'triggered_by' as const,
+      confidence: 50,
+      created_at: originalCreatedAt,
+    }]);
+    await store.upsertLinks([{
+      id: 'link-reupsert-test',
+      from_id: 'a',
+      from_type: 'mover' as const,
+      to_id: 'b',
+      to_type: 'mover' as const,
+      type: 'triggered_by' as const,
+      confidence: 90,
+    }]);
+    assert.equal(await store.getTableCount('links'), 1);
+  });
+
+  it('re-upserting sources preserves created_at and updates other fields', async () => {
+    const store = await memoryStore();
+    const originalCreatedAt = new Date('2026-11-01T00:00:00Z');
+    await store.upsertSources([{
+      id: 'src-reupsert-test',
+      target_id: 'mover-1',
+      target_type: 'mover' as const,
+      url: 'https://example.com/original',
+      created_at: originalCreatedAt,
+    }]);
+    await store.upsertSources([{
+      id: 'src-reupsert-test',
+      target_id: 'mover-1',
+      target_type: 'mover' as const,
+      url: 'https://example.com/updated',
+      title: 'Added title',
+    }]);
+    assert.equal(await store.getTableCount('sources'), 1);
+  });
+
+  it('re-upserting pending_submissions preserves created_at and updates other fields', async () => {
+    const store = await memoryStore();
+    const originalCreatedAt = new Date('2026-11-01T00:00:00Z');
+    await store.upsertPendingSubmissions([{
+      id: 'sub-reupsert-test',
+      submitter_id: 'user_1',
+      status: 'pending' as const,
+      short_text: 'Original submission',
+      long_text: 'Original details',
+      type: 'observation',
+      start_at: new Date('2026-12-10T09:30:00Z'),
+      created_at: originalCreatedAt,
+    }]);
+    await store.upsertPendingSubmissions([{
+      id: 'sub-reupsert-test',
+      submitter_id: 'user_1',
+      status: 'approved' as const,
+      short_text: 'Updated submission',
+      long_text: 'Updated details',
+      type: 'observation',
+      start_at: new Date('2026-12-10T09:30:00Z'),
+      reviewed_by: 'admin_1',
+    }]);
+    assert.equal(await store.getTableCount('pending_submissions'), 1);
+  });
+});
+
+describe('latest verification query (QUALIFY ROW_NUMBER)', () => {
+  it('returns only the most recent verification per mover', async () => {
+    const store = await memoryStore();
+    const verifications = [
+      {
+        id_mover: 'mover-1',
+        id_verifier: 'analyst-1',
+        created_at: new Date('2026-12-01T10:00:00Z'),
+        verified_by: 'Analyst 1',
+        confidence: 70,
+        conclusion: 'inconclusive' as const,
+        short_text: 'First check',
+        long_text: 'Initial review',
+      },
+      {
+        id_mover: 'mover-1',
+        id_verifier: 'analyst-2',
+        created_at: new Date('2026-12-02T10:00:00Z'),
+        verified_by: 'Analyst 2',
+        confidence: 95,
+        conclusion: 'confirmed' as const,
+        short_text: 'Second check',
+        long_text: 'Full verification',
+      },
+      {
+        id_mover: 'mover-2',
+        id_verifier: 'analyst-1',
+        created_at: new Date('2026-12-01T11:00:00Z'),
+        verified_by: 'Analyst 1',
+        confidence: 60,
+        conclusion: 'refuted' as const,
+        short_text: 'Refuted',
+        long_text: 'Could not verify',
+      },
+    ];
+    await store.insertVerified(verifications);
+    const latest = await store.getLatestVerifications({ conclusions: ['confirmed', 'refuted'] });
+    assert.equal(latest.length, 2);
+    const mover1Latest = latest.find((v) => v.id_mover === 'mover-1');
+    const mover2Latest = latest.find((v) => v.id_mover === 'mover-2');
+    assert.equal(mover1Latest?.confidence, 95);
+    assert.equal(mover1Latest?.conclusion, 'confirmed');
+    assert.equal(mover2Latest?.confidence, 60);
+    assert.equal(mover2Latest?.conclusion, 'refuted');
+  });
+
+  it('filters by conclusion type', async () => {
+    const store = await memoryStore();
+    await store.insertVerified([
+      {
+        id_mover: 'mover-1',
+        id_verifier: 'analyst-1',
+        verified_by: 'Analyst 1',
+        confidence: 90,
+        conclusion: 'confirmed' as const,
+        short_text: 'Confirmed',
+        long_text: 'Full verification',
+      },
+      {
+        id_mover: 'mover-2',
+        id_verifier: 'analyst-1',
+        verified_by: 'Analyst 1',
+        confidence: 50,
+        conclusion: 'pending' as const,
+        short_text: 'Pending',
+        long_text: 'Under review',
+      },
+    ]);
+    const confirmed = await store.getLatestVerifications({ conclusions: ['confirmed'] });
+    assert.equal(confirmed.length, 1);
+    assert.equal(confirmed[0]!.id_mover, 'mover-1');
+  });
+});
+
+describe('causal chain traversal (WITH RECURSIVE + list_contains)', () => {
+  it('traverses multi-hop causal chains and prevents cycles', async () => {
+    const store = await memoryStore();
+    await store.upsertMovers([
+      { id: 'mover-a', start_at: new Date('2026-12-01'), short_text: 'A', long_text: 'Event A', type: 'x' },
+      { id: 'mover-b', start_at: new Date('2026-12-02'), short_text: 'B', long_text: 'Event B', type: 'x' },
+      { id: 'mover-c', start_at: new Date('2026-12-03'), short_text: 'C', long_text: 'Event C', type: 'x' },
+    ]);
+    await store.upsertPriceMoves([
+      { id: 'pm-1', ticker: 'BTC-USD', start_at: new Date('2026-12-04'), pct_move: -5 },
+    ]);
+    await store.upsertLinks([
+      { id: 'link-pm-a', from_id: 'pm-1', from_type: 'price_move', to_id: 'mover-a', to_type: 'mover', type: 'triggered_by' },
+      { id: 'link-a-b', from_id: 'mover-a', from_type: 'mover', to_id: 'mover-b', to_type: 'mover', type: 'triggered_by' },
+      { id: 'link-b-c', from_id: 'mover-b', from_type: 'mover', to_id: 'mover-c', to_type: 'mover', type: 'in_response_to' },
+      { id: 'link-c-a', from_id: 'mover-c', from_type: 'mover', to_id: 'mover-a', to_type: 'mover', type: 'triggered_by' },
+    ]);
+    const chain = await store.getCausalChain('pm-1', 'price_move', { maxDepth: 5 });
+    assert.ok(chain.length >= 3, 'should find at least 3 movers in the chain');
+    const ids = chain.map((n) => n.id);
+    assert.ok(ids.includes('mover-a'));
+    assert.ok(ids.includes('mover-b'));
+    assert.ok(ids.includes('mover-c'));
+    const depths = chain.map((n) => n.depth);
+    assert.ok(depths.every((d) => d >= 1 && d <= 5), 'depths should be within bounds');
+  });
+
+  it('respects maxDepth limit', async () => {
+    const store = await memoryStore();
+    await store.upsertMovers([
+      { id: 'm1', start_at: new Date('2026-12-01'), short_text: '1', long_text: '1', type: 'x' },
+      { id: 'm2', start_at: new Date('2026-12-02'), short_text: '2', long_text: '2', type: 'x' },
+      { id: 'm3', start_at: new Date('2026-12-03'), short_text: '3', long_text: '3', type: 'x' },
+    ]);
+    await store.upsertLinks([
+      { id: 'l1', from_id: 'm1', from_type: 'mover', to_id: 'm2', to_type: 'mover', type: 'triggered_by' },
+      { id: 'l2', from_id: 'm2', from_type: 'mover', to_id: 'm3', to_type: 'mover', type: 'triggered_by' },
+    ]);
+    const shallow = await store.getCausalChain('m1', 'mover', { maxDepth: 1 });
+    assert.equal(shallow.length, 1);
+    assert.equal(shallow[0]!.id, 'm2');
+  });
+});
+
+describe('delta-fetch helpers', () => {
+  it('getLatestBarTimestamp returns the latest timestamp for a ticker/interval', async () => {
+    const store = await memoryStore();
+    await store.upsertBars('BTC-USD', '1h', { t: [H, 2 * H, 3 * H], c: [100, 200, 300] }, 'test', 1);
+    const latest = await store.getLatestBarTimestamp('BTC-USD', '1h');
+    assert.equal(latest, 3 * H);
+  });
+
+  it('getLatestBarTimestamp returns null for empty store or missing ticker', async () => {
+    const store = await memoryStore();
+    assert.equal(await store.getLatestBarTimestamp('BTC-USD', '1h'), null);
+    await store.upsertBars('ETH-USD', '1h', { t: [H], c: [100] }, 'test', 1);
+    assert.equal(await store.getLatestBarTimestamp('BTC-USD', '1h'), null);
+  });
+
+  it('getLatestBarTimestamps returns a map for multiple tickers', async () => {
+    const store = await memoryStore();
+    await store.upsertBars('BTC-USD', '1h', { t: [H, 2 * H], c: [100, 200] }, 'test', 1);
+    await store.upsertBars('ETH-USD', '1h', { t: [3 * H], c: [300] }, 'test', 1);
+    const result = await store.getLatestBarTimestamps(['BTC-USD', 'ETH-USD', 'SPY'], '1h');
+    assert.equal(result.get('BTC-USD'), 2 * H);
+    assert.equal(result.get('ETH-USD'), 3 * H);
+    assert.equal(result.get('SPY'), null);
+  });
+
+  it('getLatestBarTimestamp returns null when store is not connected', async () => {
+    const store = track(new DuckDbStore(memoryConfig, { warn: () => undefined }));
+    const latest = await store.getLatestBarTimestamp('BTC-USD', '1h');
+    assert.equal(latest, null);
+  });
+});

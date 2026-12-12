@@ -89,3 +89,7 @@ gcloud run deploy <YOUR_SERVICE_NAME> \
    - Live Coinbase BTC curve renders full-width on load (`Real Coinbase candles (...)`).
    - Filtering + **Zoom** + **Reset** works cleanly.
    - If you use an Auto-Sync Feed URL (Path A1), re-enter it in **Live Data Sync** after a fresh revision restart (until `MARKET_FEED_URL` env persistence is implemented).
+3. Open `https://<your-custom-domain>/api/health` and check the `db` block (DuckDB / MotherDuck price-bar store, issue #47):
+   - `db.backend` is `motherduck` when `MOTHERDUCK_TOKEN` is mounted from Secret Manager (`duckdb-memory` / `duckdb-local` otherwise) and `db.connected` is `true`.
+   - `db.barCount` grows after `/api/market/prices` requests; `db.error` appears only when `connected` is `false` and never contains the token. A failed connection never takes the site down: prices keep working from the in-memory cache and the connection is retried after about a minute.
+   - The first MotherDuck connection after a cold start downloads the `motherduck` DuckDB extension (needs outbound internet from Cloud Run). The `Dockerfile` uses `node:22-bookworm-slim` (glibc), which `@duckdb/node-api` supports natively.

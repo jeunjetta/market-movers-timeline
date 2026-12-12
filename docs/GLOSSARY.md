@@ -40,6 +40,6 @@ Canonical vocabulary for **MarketMoversTimeline**. Use these exact terms in UI c
 | Term | Meaning | Code Symbol / Location |
 | --- | --- | --- |
 | **Seed Spreadsheet** | Primary workbook (`public/assets/aistudio/Crypto_and_Stock_Market_event_timeline___players_22e005c6`) used to bootstrap `data/market_graph.json` on first run or reset. | `ATTACHED_SPREADSHEET_PATH` (`server/seed-market-data.ts`) |
-| **Schema Version** | Monotonic integer (`CURRENT_SCHEMA_VERSION = 14`) in `market_graph.json`; a stored file below that version is rebuilt from the spreadsheet on startup. | `CURRENT_SCHEMA_VERSION` (`server/market-graph-store.ts`) |
+| **Schema Version** | Monotonic integer (`CURRENT_SCHEMA_VERSION = 15`) in `market_graph.json`; a stored file below that version is rebuilt from the spreadsheet on startup. | `CURRENT_SCHEMA_VERSION` (`server/market-graph-store.ts`) |
 | **Auto-Sync Feed** | Optional remote CSV/JSON URL (e.g., published Google Sheet) polled on a configurable minute interval and merged into the live graph. | `configureAndSyncFeed`, `syncFromFeedUrl` (`server/market-graph-store.ts`) |
 | **Online Research** | Gemini-powered web search (`@google/genai` with Google Search grounding) that extracts a structured `MarketEventNode` + suggested causal links ready to add in real time. | `researchMarketEventOnline` (`server/market-research.ts`) |

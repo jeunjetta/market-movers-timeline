@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import * as XLSX from 'xlsx';
-import type { MarketGraphDataset } from '../src/types/market-graph.js';
+import type { MarketGraphDataset, MarketGraphMeta } from '../src/types/market-graph.js';
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt-api-'));
 process.env.NODE_ENV = 'test';
@@ -13,6 +13,7 @@ process.env.MARKET_GRAPH_DATA_FILE = path.join(tempDir, 'market_graph.json');
 process.env.BTC_CANDLES_CACHE_FILE = path.join(tempDir, 'btc.json');
 
 const { createAskHttpServer } = await import('../server/index.js');
+const { CURRENT_SCHEMA_VERSION } = await import('../server/market-graph-store.js');
 
 describe('market HTTP API', () => {
   let server: http.Server;
@@ -69,6 +70,93 @@ describe('market HTTP API', () => {
     assert.match(page.headers.get('content-type') ?? '', /text\/html/);
     const unknown = await fetch(`${base}/api/not-a-route`);
     assert.equal(unknown.status, 404);
+  });
+
+  function assertMeta(meta: MarketGraphMeta | undefined): asserts meta is MarketGraphMeta {
+    assert.ok(meta, 'response carries meta');
+    assert.ok(Number.isFinite(Date.parse(meta.eventsSyncedAt)));
+    assert.equal(new Date(meta.eventsSyncedAt).toISOString(), meta.eventsSyncedAt);
+    assert.equal(meta.schemaVersion, CURRENT_SCHEMA_VERSION);
+    assert.match(meta.buildVersion, /^v\d+\.\d+\.\d+/);
+    assert.ok(meta.pricesFetchedAt === null || Number.isFinite(Date.parse(meta.pricesFetchedAt)));
+  }
+
+  it('adds meta to /api/health and /api/market/graph without changing existing fields', async () => {
+    const health = (await (await fetch(`${base}/api/health`)).json()) as {
+      ok: boolean;
+      status: string;
+      model: string;
+      hasApiKey: boolean;
+      marketEventsCount: number;
+      meta?: MarketGraphMeta;
+    };
+    assert.equal(health.ok, true);
+    assert.equal(health.status, 'ok');
+    assert.equal(health.model, 'gemini-4-neon');
+    assert.equal(health.hasApiKey, false);
+    assert.ok(health.marketEventsCount > 100);
+    assertMeta(health.meta);
+
+    const dataset = await graph();
+    for (const key of ['version', 'updatedAt', 'events', 'edges', 'entityProfiles', 'entityRelations', 'prices', 'sync']) {
+      assert.ok(key in dataset, `still serves ${key}`);
+    }
+    assertMeta(dataset.meta);
+    assert.deepEqual(health.meta, dataset.meta);
+  });
+
+  it('streams init then update events that carry meta, so the UI refreshes live', async () => {
+    const received: Array<{ name: string; dataset: MarketGraphDataset }> = [];
+    let buffer = '';
+    const req = http.get(`${base}/api/market/stream`);
+    const waitFor = (count: number) =>
+      new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('timed out waiting for SSE events')), 5000);
+        const tick = setInterval(() => {
+          if (received.length >= count) {
+            clearTimeout(timer);
+            clearInterval(tick);
+            resolve();
+          }
+        }, 10);
+      });
+    req.on('response', (res) => {
+      assert.match(res.headers['content-type'] ?? '', /text\/event-stream/);
+      res.setEncoding('utf8');
+      res.on('data', (chunk: string) => {
+        buffer += chunk;
+        let split = buffer.indexOf('\n\n');
+        while (split !== -1) {
+          const block = buffer.slice(0, split);
+          buffer = buffer.slice(split + 2);
+          const name = /^event: (.+)$/m.exec(block)?.[1];
+          const data = /^data: (.+)$/m.exec(block)?.[1];
+          if (name && data) received.push({ name, dataset: JSON.parse(data) as MarketGraphDataset });
+          split = buffer.indexOf('\n\n');
+        }
+      });
+    });
+    try {
+      await waitFor(1);
+      assert.equal(received[0]?.name, 'init');
+      assertMeta(received[0]?.dataset.meta);
+
+      const created = await fetch(`${base}/api/market/events`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: 'SSE refresh catalyst', date: '2026-12-15' }),
+      });
+      assert.equal(created.status, 201);
+      await waitFor(2);
+      const update = received.find((entry) => entry.name === 'update');
+      assert.ok(update, 'an update event follows the change');
+      assert.ok(update.dataset.events.some((event) => event.title === 'SSE refresh catalyst'));
+      assertMeta(update.dataset.meta);
+      assert.ok(Date.parse(update.dataset.meta.eventsSyncedAt) >= Date.parse(received[0]!.dataset.meta!.eventsSyncedAt));
+      assert.equal(received.some((entry) => entry.name === 'graph-updated'), false);
+    } finally {
+      req.destroy();
+    }
   });
 
   it('allows the studio origin and the configured app origin', async () => {

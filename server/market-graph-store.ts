@@ -30,7 +30,7 @@ const DATA_DIR = path.join(APP_ROOT, 'data');
 export const GRAPH_DATA_FILE =
   process.env.MARKET_GRAPH_DATA_FILE?.trim() || path.join(DATA_DIR, 'market_graph.json');
 
-const CURRENT_SCHEMA_VERSION = 16;
+export const CURRENT_SCHEMA_VERSION = 16;
 
 type Listener = (dataset: MarketGraphDataset) => void;
 
@@ -285,6 +285,7 @@ class MarketGraphStore {
   private watchDebounce: ReturnType<typeof setTimeout> | null = null;
   private feedTimer: ReturnType<typeof setInterval> | null = null;
   private btcPriceTimer: ReturnType<typeof setInterval> | null = null;
+  private pricesFetchedAt: string | null = null;
 
   constructor() {
     this.dataset = this.loadFromDisk();
@@ -303,6 +304,7 @@ class MarketGraphStore {
     try {
       const { points, source } = await fetchRealCoinbaseBtcHistory();
       if (points.length < 20) return 0;
+      this.pricesFetchedAt = new Date().toISOString();
       this.commit((current) => {
         const merged = mergeRealCandlesWithSheetPrices(points, current.prices);
         return {
@@ -323,9 +325,7 @@ class MarketGraphStore {
 
   private loadFromDisk(): MarketGraphDataset {
     try {
-      if (!fs.existsSync(DATA_DIR)) {
-        fs.mkdirSync(DATA_DIR, { recursive: true });
-      }
+      fs.mkdirSync(path.dirname(GRAPH_DATA_FILE), { recursive: true });
       if (fs.existsSync(GRAPH_DATA_FILE)) {
         const raw = fs.readFileSync(GRAPH_DATA_FILE, 'utf8');
         const parsed = JSON.parse(raw) as Partial<MarketGraphDataset>;
@@ -365,9 +365,7 @@ class MarketGraphStore {
 
   private persistToDisk(next: MarketGraphDataset): void {
     try {
-      if (!fs.existsSync(DATA_DIR)) {
-        fs.mkdirSync(DATA_DIR, { recursive: true });
-      }
+      fs.mkdirSync(path.dirname(GRAPH_DATA_FILE), { recursive: true });
       this.writeLockUntil = Date.now() + 500;
       fs.writeFileSync(GRAPH_DATA_FILE, JSON.stringify(next, null, 2), 'utf8');
     } catch (err) {
@@ -459,6 +457,11 @@ class MarketGraphStore {
 
   public getDataset(): MarketGraphDataset {
     return this.dataset;
+  }
+
+  /** ISO time of the latest successful Coinbase price refresh, or null before the first one. */
+  public getPricesFetchedAt(): string | null {
+    return this.pricesFetchedAt;
   }
 
   public subscribe(listener: Listener): () => void {

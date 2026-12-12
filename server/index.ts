@@ -2,9 +2,9 @@
  * Runtime HTTP & API Server (`server/index.ts`)
  *
  * Serves:
- * - `GET    /api/health`                      -> Server & model health check, market event count
- * - `GET    /api/market/graph`                -> Full market graph dataset
- * - `GET    /api/market/stream`               -> Server-sent events stream of dataset updates
+ * - `GET    /api/health`                      -> Server & model health check, market event count, `meta`
+ * - `GET    /api/market/graph`                -> Full market graph dataset (+ `meta`: sync times, schema & build version)
+ * - `GET    /api/market/stream`               -> SSE stream: `init` (on connect) then `update` (every change), both carrying `meta`
  * - `POST   /api/market/events`               -> Add a market event (with optional links)
  * - `DELETE /api/market/events/:id`           -> Delete a market event
  * - `POST   /api/market/edges`                -> Add a causal relationship edge
@@ -24,7 +24,8 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadServerConfig, resolveRuntimeApiKey, type ServerConfig } from './config.js';
-import { marketGraphStore } from './market-graph-store.js';
+import { buildMeta, withMeta } from './build-meta.js';
+import { CURRENT_SCHEMA_VERSION, marketGraphStore } from './market-graph-store.js';
 import { researchMarketEventOnline } from './market-research.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -50,6 +51,15 @@ const MIME_TYPES: Record<string, string> = {
   '.ico': 'image/x-icon',
 };
 
+
+/** Dataset plus freshness/build metadata, as served by the graph endpoint and SSE stream. */
+function datasetWithMeta() {
+  return withMeta({
+    dataset: marketGraphStore.getDataset(),
+    pricesFetchedAt: marketGraphStore.getPricesFetchedAt(),
+    schemaVersion: CURRENT_SCHEMA_VERSION,
+  });
+}
 
 function buildCorsHeaders(req?: http.IncomingMessage): Record<string, string> {
   const origin = req?.headers?.origin;
@@ -184,6 +194,11 @@ export function createApiHandler(
           model: config.modelName,
           hasApiKey: config.hasApiKey,
           marketEventsCount: marketGraphStore.getDataset().events.length,
+          meta: buildMeta({
+            dataset: marketGraphStore.getDataset(),
+            pricesFetchedAt: marketGraphStore.getPricesFetchedAt(),
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+          }),
         },
         req
       );
@@ -192,7 +207,7 @@ export function createApiHandler(
 
     // --- MarketMoversTimeline Graph & Live Sync API ---
     if (pathname === '/api/market/graph' && method === 'GET') {
-      sendJson(res, 200, marketGraphStore.getDataset(), req);
+      sendJson(res, 200, datasetWithMeta(), req);
       return true;
     }
 
@@ -203,10 +218,10 @@ export function createApiHandler(
         Connection: 'keep-alive',
         ...buildCorsHeaders(req),
       });
-      res.write(`event: init\ndata: ${JSON.stringify(marketGraphStore.getDataset())}\n\n`);
+      res.write(`event: init\ndata: ${JSON.stringify(datasetWithMeta())}\n\n`);
 
-      const unsubscribe = marketGraphStore.subscribe((nextDataset) => {
-        res.write(`event: update\ndata: ${JSON.stringify(nextDataset)}\n\n`);
+      const unsubscribe = marketGraphStore.subscribe(() => {
+        res.write(`event: update\ndata: ${JSON.stringify(datasetWithMeta())}\n\n`);
       });
 
       const heartbeat = setInterval(() => {

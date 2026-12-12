@@ -135,9 +135,23 @@ export interface SyncConfig {
   lastSyncMessage?: string;
 }
 
+/** Freshness and build metadata the API attaches to dataset responses (never persisted to disk). */
+export interface MarketGraphMeta {
+  /** ISO timestamp of the latest event/dataset sync, import or edit. */
+  eventsSyncedAt: string;
+  /** ISO timestamp of the latest Coinbase price refresh, or null if none has completed yet. */
+  pricesFetchedAt: string | null;
+  /** Dataset schema version the server writes (CURRENT_SCHEMA_VERSION). */
+  schemaVersion: number;
+  /** v<package version>, plus +<short sha or revision> when the deploy exposes one. */
+  buildVersion: string;
+}
+
 export interface MarketGraphDataset {
   version: number;
   updatedAt: string;
+  /** Present on GET /api/market/graph and SSE payloads; absent on mutation responses. */
+  meta?: MarketGraphMeta;
   events: MarketEventNode[];
   edges: MarketGraphEdge[];
   entityProfiles: EntityProfile[];

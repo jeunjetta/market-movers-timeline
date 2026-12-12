@@ -431,6 +431,24 @@ describe('market graph mutations', () => {
     try {
       assert.equal(await marketGraphStore.refreshCoinbasePrices(), 0);
       assert.equal(marketGraphStore.getDataset().prices.length, before);
+      assert.equal(marketGraphStore.getPricesFetchedAt(), null, 'a failed refresh is not recorded');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('records when the latest Coinbase price refresh succeeded', async () => {
+    const originalFetch = globalThis.fetch;
+    const startSec = Math.floor(Date.UTC(2026, 11, 1) / 1000);
+    const candles = Array.from({ length: 30 }, (_, i) => [startSec + i * 3600, 1, 2, 1, 60000 + i, 5]);
+    globalThis.fetch = (async () => new Response(JSON.stringify(candles), { status: 200 })) as typeof fetch;
+    const startedAt = Date.now();
+    try {
+      assert.ok((await marketGraphStore.refreshCoinbasePrices()) >= 20);
+      const fetchedAt = marketGraphStore.getPricesFetchedAt();
+      assert.ok(fetchedAt);
+      assert.ok(Date.parse(fetchedAt) >= startedAt);
+      assert.ok(Date.parse(fetchedAt) <= Date.now());
     } finally {
       globalThis.fetch = originalFetch;
     }

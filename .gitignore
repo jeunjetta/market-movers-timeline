@@ -7,3 +7,6 @@ coverage/
 .env*
 !.env.example
 public/assets/aistudio/Screenshot_*.png
+
+# Runtime caches written by the server at start-up and refresh (regenerated from the seed sheet / Coinbase)
+data/*.json

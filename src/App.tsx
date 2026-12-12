@@ -15,6 +15,7 @@ import {
   type ImpactDirection,
   type MarketEventCategory,
   type MarketGraphDataset,
+  type MarketGraphMeta,
 } from './types/market-graph';
 import {
   discoverPotentialRelationships,
@@ -30,6 +31,8 @@ import { CausalGraphView } from './components/CausalGraphView';
 import { EventDetailPanel } from './components/EventDetailPanel';
 import { EventsLedgerView } from './components/EventsLedgerView';
 import { ResearchAndAddModal, type ModalTab } from './components/ResearchAndAddModal';
+import { LastUpdatedBadge } from './components/LastUpdatedBadge';
+import { connectDatasetStream } from './lib/dataset-stream';
 
 type WorkspaceView = 'split' | 'timeline' | 'graph' | 'ledger';
 type CategoryGroupKey = 'all' | 'macro' | 'markets' | 'rails' | 'tech' | 'risk';
@@ -37,13 +40,15 @@ type StatusFilter = 'all' | 'occurred' | 'upcoming';
 
 export default function App() {
   const [dataset, setDataset] = useState<MarketGraphDataset | null>(null);
+  // Freshness/build metadata from the latest graph fetch or SSE push (mutation responses carry none)
+  const [meta, setMeta] = useState<MarketGraphMeta | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
   const [view, setView] = useState<WorkspaceView>('split');
   const [timelineOrientation, setTimelineOrientation] =
     useState<TimelineOrientation>('horizontal');
-  const [timezone, setTimezone] = useState<DisplayTimezone>('AEDT');
+  const [timezone, setTimezone] = useState<DisplayTimezone>('ET');
 
   // Filters (default to Key Movers so running commentary & noisy rows stay hidden unless requested)
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -74,38 +79,44 @@ export default function App() {
     return preferred?.id ?? null;
   }, []);
 
-  const fetchDataset = useCallback(async () => {
-    try {
-      const res = await fetch('/api/market/graph');
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const json = (await res.json()) as MarketGraphDataset;
+  // Apply a dataset from a fetch or an SSE push: keep the selection if it still exists
+  const applyLiveDataset = useCallback(
+    (json: MarketGraphDataset) => {
       setDataset(json);
+      if (json.meta) setMeta(json.meta);
       setSelectedEventId((prev) => {
         if (prev && json.events.some((e) => e.id === prev)) return prev;
         return pickDefaultEventId(json);
       });
+    },
+    [pickDefaultEventId]
+  );
+
+  const fetchDataset = useCallback(async () => {
+    try {
+      const res = await fetch('/api/market/graph');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      applyLiveDataset((await res.json()) as MarketGraphDataset);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load market graph.');
     } finally {
       setLoading(false);
     }
-  }, [pickDefaultEventId]);
+  }, [applyLiveDataset]);
 
   useEffect(() => {
     void fetchDataset();
   }, [fetchDataset]);
 
-  // Real-time SSE live updates when spreadsheet or data file updates
+  // Real-time SSE live updates: the server emits `init` on connect/reconnect and `update` on every change
   useEffect(() => {
-    const es = new EventSource('/api/market/stream');
-    es.addEventListener('graph-updated', () => {
-      void fetchDataset();
+    const disconnect = connectDatasetStream(new EventSource('/api/market/stream'), (next) => {
+      applyLiveDataset(next);
+      setError(null);
     });
-    return () => {
-      es.close();
-    };
-  }, [fetchDataset]);
+    return disconnect;
+  }, [applyLiveDataset]);
 
   const handleSelectEvent = useCallback((id: string) => {
     setSelectedEventId(id);
@@ -381,6 +392,12 @@ export default function App() {
             ))}
           </nav>
 
+          <LastUpdatedBadge
+            meta={meta}
+            fallbackIso={dataset?.updatedAt}
+            className="hidden md:flex flex-col shrink-0 text-right"
+          />
+
           <button
             type="button"
             onClick={() => {
@@ -392,6 +409,14 @@ export default function App() {
             <Plus className="w-3.5 h-3.5" />
             Add Event
           </button>
+        </div>
+        {/* Narrow screens: the readout sits on its own line so the nav never clips */}
+        <div className="md:hidden border-t border-[#EDF2F7] bg-[#F8FAFC]">
+          <LastUpdatedBadge
+            meta={meta}
+            fallbackIso={dataset?.updatedAt}
+            className="max-w-[1600px] mx-auto px-4 sm:px-6 py-1.5 flex flex-row flex-wrap gap-x-3"
+          />
         </div>
       </header>
 
@@ -443,7 +468,7 @@ export default function App() {
                 aria-label="Display timezone"
                 className="inline-flex items-center p-0.5 bg-[#EDF2F7] rounded-lg text-[11px] font-mono"
               >
-                {(['AEDT', 'UTC', 'ET'] as const).map((tz) => (
+                {(['ET', 'UTC', 'AEDT'] as const).map((tz) => (
                   <button
                     key={tz}
                     type="button"

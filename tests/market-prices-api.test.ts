@@ -1,0 +1,194 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import type { MarketPricesResponse, TickerInfo } from '../src/types/price-series.js';
+import type { PriceBars, PriceFetchRequest, PriceProvider } from '../server/price-providers.js';
+import { PriceProviderError } from '../server/price-providers.js';
+
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt-prices-api-'));
+process.env.NODE_ENV = 'test';
+process.env.MARKET_GRAPH_DATA_FILE = path.join(tempDir, 'market_graph.json');
+process.env.BTC_CANDLES_CACHE_FILE = path.join(tempDir, 'btc.json');
+
+const { createAskHttpServer, MARKET_PRICES_CACHE_CONTROL } = await import('../server/index.js');
+const { MultiTickerPriceService } = await import('../server/multi-ticker-price-service.js');
+
+const H = 3_600_000;
+
+function mockProvider(
+  id: 'coinbase' | 'yahoo' | 'fred',
+  impl: (req: PriceFetchRequest) => Promise<PriceBars>
+): PriceProvider & { calls: PriceFetchRequest[] } {
+  const calls: PriceFetchRequest[] = [];
+  return {
+    id,
+    calls,
+    describe: (req) => 'mock ' + id + ' ' + req.symbol,
+    fetchBars: (req) => {
+      calls.push(req);
+      return impl(req);
+    },
+  };
+}
+
+describe('multi-ticker price API', () => {
+  let server: http.Server;
+  let base = '';
+  let yahooFails = false;
+  const hourly = async (req: PriceFetchRequest) => {
+    const t: number[] = [];
+    const c: number[] = [];
+    for (let ts = Math.ceil(req.fromMs / H) * H; ts <= req.toMs; ts += H) {
+      t.push(ts);
+      c.push(100 + ((ts / H) % 7));
+    }
+    return { t, c };
+  };
+  const coinbase = mockProvider('coinbase', hourly);
+  const yahoo = mockProvider('yahoo', async (req) => {
+    if (yahooFails)
+      throw new PriceProviderError('yahoo', 'rate_limited', 'yahoo rate limited (HTTP 429)', 429);
+    return hourly(req);
+  });
+  const fred = mockProvider('fred', async () => {
+    throw new PriceProviderError('fred', 'upstream_error', 'fred HTTP 503', 503);
+  });
+
+  before(async () => {
+    server = createAskHttpServer({
+      config: {
+        port: 0,
+        host: '127.0.0.1',
+        modelName: 'gemini-4-neon',
+        agentId: 'test-agent',
+        apiKey: null,
+        hasApiKey: false,
+      },
+      priceService: new MultiTickerPriceService({ providers: { coinbase, yahoo, fred } }),
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    base = 'http://127.0.0.1:' + address.port;
+  });
+
+  after(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it('GET /api/market/tickers returns the curated registry', async () => {
+    const res = await fetch(base + '/api/market/tickers');
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('cache-control') ?? '', /public/);
+    const body = (await res.json()) as { tickers: TickerInfo[] };
+    assert.equal(body.tickers.length, 15);
+    const vix = body.tickers.find((t) => t.ticker === '^VIX');
+    assert.equal(vix?.axis, 'secondary');
+  });
+
+  it('GET /api/market/prices returns columnar series with cache headers', async () => {
+    const to = new Date(Date.now() - 2 * H);
+    const from = new Date(to.getTime() - 3 * 24 * H);
+    const url =
+      base +
+      '/api/market/prices?tickers=BTC-USD,spy&from=' +
+      from.toISOString() +
+      '&to=' +
+      to.toISOString() +
+      '&interval=auto';
+    const res = await fetch(url);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('cache-control'), MARKET_PRICES_CACHE_CONTROL);
+    assert.equal(MARKET_PRICES_CACHE_CONTROL, 'public, max-age=60, stale-while-revalidate=600');
+    const body = (await res.json()) as MarketPricesResponse;
+    assert.equal(body.interval, 'auto');
+    assert.deepEqual(body.errors, []);
+    assert.deepEqual(
+      body.series.map((s) => s.ticker),
+      ['BTC-USD', 'SPY']
+    );
+    for (const s of body.series) {
+      assert.equal(s.interval, '1h');
+      assert.equal(s.t.length, s.c.length);
+      assert.ok(s.t.length > 0);
+      assert.ok(s.t.every((ts) => ts <= to.getTime()));
+      assert.equal(s.stale, false);
+      assert.ok(Number.isFinite(Date.parse(s.fetchedAt)));
+    }
+    assert.equal(body.series[0]!.source, 'mock coinbase BTC-USD');
+    assert.equal(body.series[1]!.normalize, 'percent');
+  });
+
+  it('rejects unknown tickers, empty lists and invalid ranges with HTTP 400', async () => {
+    for (const q of [
+      'tickers=AAPL',
+      'tickers=BTC-USD,DOGE-USD',
+      'tickers=',
+      'tickers=SPY&from=2026-12-10&to=2026-12-01',
+      'tickers=SPY&from=not-a-date',
+      'tickers=SPY&interval=1m',
+    ]) {
+      const res = await fetch(base + '/api/market/prices?' + q);
+      assert.equal(res.status, 400, q);
+      assert.equal(res.headers.get('cache-control'), 'no-store');
+      const body = (await res.json()) as { error: string };
+      assert.ok(body.error.length > 0);
+    }
+  });
+
+  it('reports per-ticker errors and returns 502 when every ticker fails', async () => {
+    yahooFails = true;
+    try {
+      const mixed = await fetch(base + '/api/market/prices?tickers=ETH-USD,GLD&interval=1d');
+      assert.equal(mixed.status, 200);
+      const body = (await mixed.json()) as MarketPricesResponse;
+      assert.deepEqual(
+        body.series.map((s) => s.ticker),
+        ['ETH-USD']
+      );
+      assert.deepEqual(
+        body.errors.map((e) => [e.ticker, e.code]),
+        [['GLD', 'rate_limited']]
+      );
+
+      const all = await fetch(base + '/api/market/prices?tickers=^TNX&interval=1d');
+      assert.equal(all.status, 502);
+      const failed = (await all.json()) as MarketPricesResponse;
+      assert.equal(failed.errors[0]!.code, 'rate_limited');
+    } finally {
+      yahooFails = false;
+    }
+  });
+
+  it('leaves /api/market/graph unchanged', async () => {
+    const res = await fetch(base + '/api/market/graph');
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    const body = (await res.json()) as { prices: unknown[]; events: unknown[] };
+    assert.ok(Array.isArray(body.prices));
+    assert.ok(body.events.length > 0);
+  });
+
+  it('handles a historical 30-day window >2 years ago: auto uses 1d for Yahoo, explicit 1h is 400', async () => {
+    const oldFrom = Date.now() - 900 * 24 * H;
+    const range = '&from=' + oldFrom + '&to=' + (oldFrom + 30 * 24 * H);
+    const res = await fetch(base + '/api/market/prices?tickers=SPY,BTC-USD' + range);
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as MarketPricesResponse;
+    assert.deepEqual(body.errors, []);
+    assert.deepEqual(
+      body.series.map((x) => [x.ticker, x.interval]),
+      [
+        ['SPY', '1d'],
+        ['BTC-USD', '1h'],
+      ]
+    );
+    const explicit = await fetch(base + '/api/market/prices?tickers=SPY' + range + '&interval=1h');
+    assert.equal(explicit.status, 400);
+    assert.match(((await explicit.json()) as { error: string }).error, /last 730 days/);
+  });
+});

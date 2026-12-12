@@ -207,6 +207,7 @@ describe('MultiTickerPriceService with a durable bar store', () => {
       upsertBars: async () => {
         throw new Error('write exploded');
       },
+      getLatestBarTimestamp: async () => null,
     };
     const coinbase = provider('coinbase', stepBars(H));
     const svc = new MultiTickerPriceService({
@@ -229,6 +230,7 @@ describe('MultiTickerPriceService with a durable bar store', () => {
       isConnected: () => false,
       getBars: async () => (touched++, bars({})),
       upsertBars: async () => (touched++, 0),
+      getLatestBarTimestamp: async () => (touched++, null),
     };
     const coinbase = provider('coinbase', stepBars(H));
     const svc = new MultiTickerPriceService({ providers: { coinbase }, now: () => NOW, barStore: offline });
@@ -242,6 +244,7 @@ describe('MultiTickerPriceService with a durable bar store', () => {
       isConnected: () => true,
       getBars: async () => (touched++, bars({})),
       upsertBars: async () => (touched++, 0),
+      getLatestBarTimestamp: async () => null,
     };
     const coinbase = provider('coinbase', async () => ({ t: [NOW - 10 * 60_000], c: [1] }));
     const svc = new MultiTickerPriceService({ providers: { coinbase }, now: () => NOW, barStore: spy });

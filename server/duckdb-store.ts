@@ -52,6 +52,11 @@ export interface PriceBarStore {
     source: string,
     fetchedAtMs: number
   ): Promise<number>;
+  /**
+   * Get the latest bar timestamp for a ticker and interval (for delta-fetch).
+   * Returns null if no bars are stored or the store is not connected.
+   */
+  getLatestBarTimestamp(ticker: string, interval: string): Promise<number | null>;
 }
 
 export interface DuckDbStoreConfig {
@@ -124,6 +129,281 @@ export const PRICE_BARS_DDL = `CREATE TABLE IF NOT EXISTS price_bars (
   fetched_at BIGINT NOT NULL,
   PRIMARY KEY (ticker, "interval", ts_ms)
 )`;
+
+export const MOVERS_DDL = `CREATE TABLE IF NOT EXISTS movers (
+  id VARCHAR PRIMARY KEY,
+  content_hash VARCHAR,
+  start_at TIMESTAMPTZ NOT NULL,
+  start_variance INTEGER,
+  end_at TIMESTAMPTZ,
+  end_variance INTEGER,
+  short_text VARCHAR NOT NULL,
+  long_text VARCHAR NOT NULL,
+  type VARCHAR NOT NULL,
+  person VARCHAR,
+  person_cred VARCHAR,
+  org VARCHAR,
+  num_views INTEGER,
+  potential_impact VARCHAR,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+)`;
+
+export const VERIFIED_DDL = `CREATE TABLE IF NOT EXISTS verified (
+  id_mover VARCHAR NOT NULL,
+  id_verifier VARCHAR NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  verified_by VARCHAR NOT NULL,
+  confidence SMALLINT NOT NULL CHECK (confidence BETWEEN 0 AND 100),
+  conclusion VARCHAR NOT NULL,
+  short_text VARCHAR NOT NULL,
+  long_text VARCHAR NOT NULL,
+  other_motive VARCHAR,
+  PRIMARY KEY (id_mover, id_verifier, created_at)
+)`;
+
+export const PRICE_MOVE_DDL = `CREATE TABLE IF NOT EXISTS price_move (
+  id VARCHAR PRIMARY KEY,
+  ticker VARCHAR NOT NULL,
+  start_at TIMESTAMPTZ NOT NULL,
+  start_variance INTEGER,
+  end_at TIMESTAMPTZ,
+  end_variance INTEGER,
+  price_before DOUBLE,
+  price_after DOUBLE,
+  pct_move DOUBLE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+)`;
+
+export const EVENT_GROUPS_DDL = `CREATE TABLE IF NOT EXISTS event_groups (
+  id VARCHAR PRIMARY KEY,
+  short_text VARCHAR NOT NULL,
+  long_text VARCHAR,
+  group_type VARCHAR,
+  start_at TIMESTAMPTZ,
+  end_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+)`;
+
+export const ACTORS_DDL = `CREATE TABLE IF NOT EXISTS actors (
+  id VARCHAR PRIMARY KEY,
+  name VARCHAR NOT NULL,
+  entity_type VARCHAR NOT NULL,
+  credibility VARCHAR,
+  bio VARCHAR,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+)`;
+
+export const LINKS_DDL = `CREATE TABLE IF NOT EXISTS links (
+  id VARCHAR PRIMARY KEY,
+  from_id VARCHAR NOT NULL,
+  from_type VARCHAR NOT NULL,
+  to_id VARCHAR NOT NULL,
+  to_type VARCHAR NOT NULL,
+  type VARCHAR NOT NULL,
+  skew VARCHAR,
+  confidence SMALLINT CHECK (confidence IS NULL OR (confidence BETWEEN 0 AND 100)),
+  created_by VARCHAR,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+)`;
+
+export const SOURCES_DDL = `CREATE TABLE IF NOT EXISTS sources (
+  id VARCHAR PRIMARY KEY,
+  target_id VARCHAR NOT NULL,
+  target_type VARCHAR NOT NULL,
+  url VARCHAR NOT NULL,
+  source_type VARCHAR,
+  title VARCHAR,
+  published_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+)`;
+
+export const PENDING_SUBMISSIONS_DDL = `CREATE TABLE IF NOT EXISTS pending_submissions (
+  id VARCHAR PRIMARY KEY,
+  submitter_id VARCHAR NOT NULL,
+  submitted_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  status VARCHAR NOT NULL DEFAULT 'pending',
+  reviewed_by VARCHAR,
+  reviewed_at TIMESTAMPTZ,
+  rejection_reason VARCHAR,
+  short_text VARCHAR NOT NULL,
+  long_text VARCHAR NOT NULL,
+  type VARCHAR NOT NULL,
+  start_at TIMESTAMPTZ NOT NULL,
+  source_urls VARCHAR[],
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+)`;
+
+export const ALL_DDL = [
+  PRICE_BARS_DDL,
+  MOVERS_DDL,
+  VERIFIED_DDL,
+  PRICE_MOVE_DDL,
+  EVENT_GROUPS_DDL,
+  ACTORS_DDL,
+  LINKS_DDL,
+  SOURCES_DDL,
+  PENDING_SUBMISSIONS_DDL,
+];
+
+export const MOVERS_INDEX_DDL = [
+  'CREATE INDEX IF NOT EXISTS idx_movers_start_at ON movers (start_at)',
+  'CREATE INDEX IF NOT EXISTS idx_movers_type ON movers (type)',
+];
+
+export const VERIFIED_INDEX_DDL = ['CREATE INDEX IF NOT EXISTS idx_verified_mover ON verified (id_mover)'];
+
+export const PRICE_MOVE_INDEX_DDL = [
+  'CREATE INDEX IF NOT EXISTS idx_price_move_ticker ON price_move (ticker)',
+  'CREATE INDEX IF NOT EXISTS idx_price_move_start ON price_move (start_at)',
+];
+
+export const ACTORS_INDEX_DDL = ['CREATE INDEX IF NOT EXISTS idx_actors_type ON actors (entity_type)'];
+
+export const LINKS_INDEX_DDL = [
+  'CREATE INDEX IF NOT EXISTS idx_links_from ON links (from_id, from_type)',
+  'CREATE INDEX IF NOT EXISTS idx_links_to ON links (to_id, to_type)',
+  'CREATE INDEX IF NOT EXISTS idx_links_type ON links (type)',
+];
+
+export const SOURCES_INDEX_DDL = ['CREATE INDEX IF NOT EXISTS idx_sources_target ON sources (target_id, target_type)'];
+
+export const PENDING_SUBMISSIONS_INDEX_DDL = [
+  'CREATE INDEX IF NOT EXISTS idx_pending_status ON pending_submissions (status)',
+  'CREATE INDEX IF NOT EXISTS idx_pending_submitter ON pending_submissions (submitter_id)',
+];
+
+export const ALL_INDEX_DDL = [
+  ...MOVERS_INDEX_DDL,
+  ...VERIFIED_INDEX_DDL,
+  ...PRICE_MOVE_INDEX_DDL,
+  ...ACTORS_INDEX_DDL,
+  ...LINKS_INDEX_DDL,
+  ...SOURCES_INDEX_DDL,
+  ...PENDING_SUBMISSIONS_INDEX_DDL,
+];
+
+export interface Mover {
+  id: string;
+  content_hash?: string | null;
+  start_at: Date;
+  start_variance?: number | null;
+  end_at?: Date | null;
+  end_variance?: number | null;
+  short_text: string;
+  long_text: string;
+  type: string;
+  person?: string | null;
+  person_cred?: string | null;
+  org?: string | null;
+  num_views?: number | null;
+  potential_impact?: 'high' | 'medium' | 'low' | 'unknown' | null;
+  created_at?: Date;
+  updated_at?: Date;
+}
+
+export interface Verified {
+  id_mover: string;
+  id_verifier: string;
+  created_at?: Date;
+  verified_by: string;
+  confidence: number;
+  conclusion: 'confirmed' | 'refuted' | 'inconclusive' | 'pending';
+  short_text: string;
+  long_text: string;
+  other_motive?: string | null;
+}
+
+export interface PriceMove {
+  id: string;
+  ticker: string;
+  start_at: Date;
+  start_variance?: number | null;
+  end_at?: Date | null;
+  end_variance?: number | null;
+  price_before?: number | null;
+  price_after?: number | null;
+  pct_move?: number | null;
+  created_at?: Date;
+  updated_at?: Date;
+}
+
+export interface EventGroup {
+  id: string;
+  short_text: string;
+  long_text?: string | null;
+  group_type?: string | null;
+  start_at?: Date | null;
+  end_at?: Date | null;
+  created_at?: Date;
+  updated_at?: Date;
+}
+
+export interface Actor {
+  id: string;
+  name: string;
+  entity_type: 'person' | 'organisation' | 'regulator' | 'verifier';
+  credibility?: 'high' | 'medium' | 'low' | 'unknown' | null;
+  bio?: string | null;
+  created_at?: Date;
+  updated_at?: Date;
+}
+
+export interface Link {
+  id: string;
+  from_id: string;
+  from_type: 'mover' | 'price_move' | 'event_group' | 'actor';
+  to_id: string;
+  to_type: 'mover' | 'price_move' | 'event_group' | 'actor';
+  type: 'triggered_by' | 'in_response_to' | 'in_anticipation_of' | 'member_of' | 'friend_of' | 'motivated_by';
+  skew?: 'positive' | 'negative' | 'neutral' | 'mixed' | null;
+  confidence?: number | null;
+  created_by?: string | null;
+  created_at?: Date;
+  updated_at?: Date;
+}
+
+export interface Source {
+  id: string;
+  target_id: string;
+  target_type: 'mover' | 'verified';
+  url: string;
+  source_type?: 'article' | 'tweet' | 'filing' | 'video' | null;
+  title?: string | null;
+  published_at?: Date | null;
+  created_at?: Date;
+}
+
+export interface PendingSubmission {
+  id: string;
+  submitter_id: string;
+  submitted_at?: Date;
+  status: 'pending' | 'approved' | 'rejected';
+  reviewed_by?: string | null;
+  reviewed_at?: Date | null;
+  rejection_reason?: string | null;
+  short_text: string;
+  long_text: string;
+  type: string;
+  start_at: Date;
+  source_urls?: string[] | null;
+  created_at?: Date;
+}
+
+export interface LatestVerification extends Verified {
+  row_num?: number;
+}
+
+export interface CausalChainNode {
+  id: string;
+  short_text: string;
+  start_at: Date;
+  depth: number;
+}
 
 interface ResultLike {
   getRowObjectsJS(): Record<string, unknown>[];
@@ -280,7 +560,12 @@ export class DuckDbStore implements PriceBarStore {
     this.#instance = instance;
     this.#read = await instance.connect();
     this.#write = await instance.connect();
-    await this.#write.run(PRICE_BARS_DDL);
+    for (const ddl of ALL_DDL) {
+      await this.#write.run(ddl);
+    }
+    for (const indexDdl of ALL_INDEX_DDL) {
+      await this.#write.run(indexDdl);
+    }
     await this.#read.runAndReadAll('SELECT 1 AS ok');
   }
 
@@ -427,6 +712,443 @@ export class DuckDbStore implements PriceBarStore {
     const result = this.#writeChain.then(run, run);
     this.#writeChain = result.catch(() => undefined);
     return result;
+  }
+
+  /**
+   * Get the latest bar timestamp for a ticker and interval (for delta-fetch).
+   * Returns null if no bars are stored or the store is not connected.
+   */
+  async getLatestBarTimestamp(ticker: string, interval: string): Promise<number | null> {
+    if (!this.isConnected()) return null;
+    try {
+      const read = this.#requireRead();
+      const result = await read.runAndReadAll(
+        'SELECT MAX(ts_ms) AS max_ts FROM price_bars WHERE ticker = $1 AND "interval" = $2',
+        [ticker, interval]
+      );
+      const row = result.getRowObjectsJS()[0];
+      const maxTs = row?.max_ts;
+      return maxTs !== null && maxTs !== undefined ? toNumber(maxTs) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Get the latest bar timestamps for multiple tickers and an interval (for batch delta-fetch).
+   * Returns a map of ticker -> latest timestamp (or null if no bars stored).
+   */
+  async getLatestBarTimestamps(
+    tickers: readonly string[],
+    interval: string
+  ): Promise<Map<string, number | null>> {
+    const result = new Map<string, number | null>();
+    for (const ticker of tickers) result.set(ticker, null);
+    if (!this.isConnected() || tickers.length === 0) return result;
+    try {
+      const read = this.#requireRead();
+      const rows = await read.runAndReadAll(
+        'SELECT ticker, MAX(ts_ms) AS max_ts FROM price_bars WHERE "interval" = $1 GROUP BY ticker',
+        [interval]
+      );
+      for (const row of rows.getRowObjectsJS()) {
+        const ticker = String(row.ticker);
+        const maxTs = row.max_ts;
+        if (tickers.includes(ticker) && maxTs !== null && maxTs !== undefined) {
+          result.set(ticker, toNumber(maxTs));
+        }
+      }
+    } catch {
+      // Fall back to null for all tickers on error
+    }
+    return result;
+  }
+
+  /**
+   * Batch upsert movers. Uses INSERT OR REPLACE for idempotency.
+   * Returns the number of rows upserted.
+   */
+  async upsertMovers(movers: readonly Mover[]): Promise<number> {
+    if (movers.length === 0) return 0;
+    this.#requireRead();
+    const write = this.#write as ConnectionLike;
+    const run = async (): Promise<number> => {
+      await write.run('BEGIN TRANSACTION');
+      try {
+        for (let i = 0; i < movers.length; i += UPSERT_CHUNK_SIZE) {
+          const chunk = movers.slice(i, i + UPSERT_CHUNK_SIZE);
+          for (const m of chunk) {
+            await write.run(
+              `INSERT OR REPLACE INTO movers (id, content_hash, start_at, start_variance, end_at, end_variance,
+               short_text, long_text, type, person, person_cred, org, num_views, potential_impact, created_at, updated_at)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, COALESCE($15, now()), now())`,
+              [
+                m.id, m.content_hash ?? null, m.start_at.toISOString(), m.start_variance ?? null,
+                m.end_at?.toISOString() ?? null, m.end_variance ?? null, m.short_text, m.long_text,
+                m.type, m.person ?? null, m.person_cred ?? null, m.org ?? null, m.num_views ?? null,
+                m.potential_impact ?? null, m.created_at?.toISOString() ?? null,
+              ]
+            );
+          }
+        }
+        await write.run('COMMIT');
+        this.#healthCache = null;
+        return movers.length;
+      } catch (err) {
+        try { await write.run('ROLLBACK'); } catch { /* already aborted */ }
+        throw new Error(this.#clean(err));
+      }
+    };
+    const result = this.#writeChain.then(run, run);
+    this.#writeChain = result.catch(() => undefined);
+    return result;
+  }
+
+  /**
+   * Append-only insert for verified rows. Never updates existing rows.
+   * Returns the number of rows inserted.
+   */
+  async insertVerified(rows: readonly Verified[]): Promise<number> {
+    if (rows.length === 0) return 0;
+    this.#requireRead();
+    const write = this.#write as ConnectionLike;
+    const run = async (): Promise<number> => {
+      await write.run('BEGIN TRANSACTION');
+      try {
+        for (const v of rows) {
+          await write.run(
+            `INSERT INTO verified (id_mover, id_verifier, created_at, verified_by, confidence, conclusion, short_text, long_text, other_motive)
+             VALUES ($1, $2, COALESCE($3, now()), $4, $5, $6, $7, $8, $9)
+             ON CONFLICT DO NOTHING`,
+            [
+              v.id_mover, v.id_verifier, v.created_at?.toISOString() ?? null, v.verified_by,
+              v.confidence, v.conclusion, v.short_text, v.long_text, v.other_motive ?? null,
+            ]
+          );
+        }
+        await write.run('COMMIT');
+        this.#healthCache = null;
+        return rows.length;
+      } catch (err) {
+        try { await write.run('ROLLBACK'); } catch { /* already aborted */ }
+        throw new Error(this.#clean(err));
+      }
+    };
+    const result = this.#writeChain.then(run, run);
+    this.#writeChain = result.catch(() => undefined);
+    return result;
+  }
+
+  /**
+   * Query the latest verification per mover using QUALIFY ROW_NUMBER().
+   * Optionally filter by conclusion.
+   */
+  async getLatestVerifications(options?: {
+    conclusions?: readonly ('confirmed' | 'refuted' | 'inconclusive' | 'pending')[];
+    limit?: number;
+  }): Promise<LatestVerification[]> {
+    const read = this.#requireRead();
+    const conclusions = options?.conclusions;
+    const limit = options?.limit ?? 100;
+    let sql = `
+      SELECT id_mover, id_verifier, created_at, verified_by, confidence, conclusion, short_text, long_text, other_motive
+      FROM verified
+    `;
+    const params: unknown[] = [];
+    if (conclusions && conclusions.length > 0) {
+      sql += ` WHERE conclusion IN (${conclusions.map((_, i) => `$${i + 1}`).join(', ')})`;
+      params.push(...conclusions);
+    }
+    sql += `
+      QUALIFY ROW_NUMBER() OVER (PARTITION BY id_mover ORDER BY created_at DESC) = 1
+      ORDER BY created_at DESC
+      LIMIT $${params.length + 1}
+    `;
+    params.push(limit);
+    try {
+      const result = await read.runAndReadAll(sql, params);
+      return result.getRowObjectsJS().map((row) => ({
+        id_mover: String(row.id_mover),
+        id_verifier: String(row.id_verifier),
+        created_at: new Date(String(row.created_at)),
+        verified_by: String(row.verified_by),
+        confidence: toNumber(row.confidence),
+        conclusion: String(row.conclusion) as 'confirmed' | 'refuted' | 'inconclusive' | 'pending',
+        short_text: String(row.short_text),
+        long_text: String(row.long_text),
+        other_motive: row.other_motive ? String(row.other_motive) : null,
+      }));
+    } catch (err) {
+      throw new Error(this.#clean(err));
+    }
+  }
+
+  /** Batch upsert price_move rows. */
+  async upsertPriceMoves(moves: readonly PriceMove[]): Promise<number> {
+    if (moves.length === 0) return 0;
+    this.#requireRead();
+    const write = this.#write as ConnectionLike;
+    const run = async (): Promise<number> => {
+      await write.run('BEGIN TRANSACTION');
+      try {
+        for (const pm of moves) {
+          await write.run(
+            `INSERT OR REPLACE INTO price_move (id, ticker, start_at, start_variance, end_at, end_variance,
+             price_before, price_after, pct_move, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10, now()), now())`,
+            [
+              pm.id, pm.ticker, pm.start_at.toISOString(), pm.start_variance ?? null,
+              pm.end_at?.toISOString() ?? null, pm.end_variance ?? null,
+              pm.price_before ?? null, pm.price_after ?? null, pm.pct_move ?? null,
+              pm.created_at?.toISOString() ?? null,
+            ]
+          );
+        }
+        await write.run('COMMIT');
+        this.#healthCache = null;
+        return moves.length;
+      } catch (err) {
+        try { await write.run('ROLLBACK'); } catch { /* already aborted */ }
+        throw new Error(this.#clean(err));
+      }
+    };
+    const result = this.#writeChain.then(run, run);
+    this.#writeChain = result.catch(() => undefined);
+    return result;
+  }
+
+  /** Batch upsert event_groups rows. */
+  async upsertEventGroups(groups: readonly EventGroup[]): Promise<number> {
+    if (groups.length === 0) return 0;
+    this.#requireRead();
+    const write = this.#write as ConnectionLike;
+    const run = async (): Promise<number> => {
+      await write.run('BEGIN TRANSACTION');
+      try {
+        for (const g of groups) {
+          await write.run(
+            `INSERT OR REPLACE INTO event_groups (id, short_text, long_text, group_type, start_at, end_at, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, now()), now())`,
+            [
+              g.id, g.short_text, g.long_text ?? null, g.group_type ?? null,
+              g.start_at?.toISOString() ?? null, g.end_at?.toISOString() ?? null,
+              g.created_at?.toISOString() ?? null,
+            ]
+          );
+        }
+        await write.run('COMMIT');
+        this.#healthCache = null;
+        return groups.length;
+      } catch (err) {
+        try { await write.run('ROLLBACK'); } catch { /* already aborted */ }
+        throw new Error(this.#clean(err));
+      }
+    };
+    const result = this.#writeChain.then(run, run);
+    this.#writeChain = result.catch(() => undefined);
+    return result;
+  }
+
+  /** Batch upsert actors rows. */
+  async upsertActors(actors: readonly Actor[]): Promise<number> {
+    if (actors.length === 0) return 0;
+    this.#requireRead();
+    const write = this.#write as ConnectionLike;
+    const run = async (): Promise<number> => {
+      await write.run('BEGIN TRANSACTION');
+      try {
+        for (const a of actors) {
+          await write.run(
+            `INSERT OR REPLACE INTO actors (id, name, entity_type, credibility, bio, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5, COALESCE($6, now()), now())`,
+            [a.id, a.name, a.entity_type, a.credibility ?? null, a.bio ?? null, a.created_at?.toISOString() ?? null]
+          );
+        }
+        await write.run('COMMIT');
+        this.#healthCache = null;
+        return actors.length;
+      } catch (err) {
+        try { await write.run('ROLLBACK'); } catch { /* already aborted */ }
+        throw new Error(this.#clean(err));
+      }
+    };
+    const result = this.#writeChain.then(run, run);
+    this.#writeChain = result.catch(() => undefined);
+    return result;
+  }
+
+  /** Batch upsert links rows. */
+  async upsertLinks(links: readonly Link[]): Promise<number> {
+    if (links.length === 0) return 0;
+    this.#requireRead();
+    const write = this.#write as ConnectionLike;
+    const run = async (): Promise<number> => {
+      await write.run('BEGIN TRANSACTION');
+      try {
+        for (const l of links) {
+          await write.run(
+            `INSERT OR REPLACE INTO links (id, from_id, from_type, to_id, to_type, type, skew, confidence, created_by, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10, now()), now())`,
+            [
+              l.id, l.from_id, l.from_type, l.to_id, l.to_type, l.type,
+              l.skew ?? null, l.confidence ?? null, l.created_by ?? null, l.created_at?.toISOString() ?? null,
+            ]
+          );
+        }
+        await write.run('COMMIT');
+        this.#healthCache = null;
+        return links.length;
+      } catch (err) {
+        try { await write.run('ROLLBACK'); } catch { /* already aborted */ }
+        throw new Error(this.#clean(err));
+      }
+    };
+    const result = this.#writeChain.then(run, run);
+    this.#writeChain = result.catch(() => undefined);
+    return result;
+  }
+
+  /** Batch upsert sources rows. */
+  async upsertSources(sources: readonly Source[]): Promise<number> {
+    if (sources.length === 0) return 0;
+    this.#requireRead();
+    const write = this.#write as ConnectionLike;
+    const run = async (): Promise<number> => {
+      await write.run('BEGIN TRANSACTION');
+      try {
+        for (const s of sources) {
+          await write.run(
+            `INSERT OR REPLACE INTO sources (id, target_id, target_type, url, source_type, title, published_at, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8, now()))`,
+            [
+              s.id, s.target_id, s.target_type, s.url, s.source_type ?? null,
+              s.title ?? null, s.published_at?.toISOString() ?? null, s.created_at?.toISOString() ?? null,
+            ]
+          );
+        }
+        await write.run('COMMIT');
+        this.#healthCache = null;
+        return sources.length;
+      } catch (err) {
+        try { await write.run('ROLLBACK'); } catch { /* already aborted */ }
+        throw new Error(this.#clean(err));
+      }
+    };
+    const result = this.#writeChain.then(run, run);
+    this.#writeChain = result.catch(() => undefined);
+    return result;
+  }
+
+  /** Batch upsert pending_submissions rows. */
+  async upsertPendingSubmissions(submissions: readonly PendingSubmission[]): Promise<number> {
+    if (submissions.length === 0) return 0;
+    this.#requireRead();
+    const write = this.#write as ConnectionLike;
+    const run = async (): Promise<number> => {
+      await write.run('BEGIN TRANSACTION');
+      try {
+        for (const sub of submissions) {
+          const sourceUrls = sub.source_urls && sub.source_urls.length > 0
+            ? listValue(sub.source_urls)
+            : null;
+          await write.run(
+            `INSERT OR REPLACE INTO pending_submissions (id, submitter_id, submitted_at, status, reviewed_by, reviewed_at,
+             rejection_reason, short_text, long_text, type, start_at, source_urls, created_at)
+             VALUES ($1, $2, COALESCE($3, now()), $4, $5, $6, $7, $8, $9, $10, $11, $12, COALESCE($13, now()))`,
+            [
+              sub.id, sub.submitter_id, sub.submitted_at?.toISOString() ?? null, sub.status,
+              sub.reviewed_by ?? null, sub.reviewed_at?.toISOString() ?? null, sub.rejection_reason ?? null,
+              sub.short_text, sub.long_text, sub.type, sub.start_at.toISOString(),
+              sourceUrls, sub.created_at?.toISOString() ?? null,
+            ]
+          );
+        }
+        await write.run('COMMIT');
+        this.#healthCache = null;
+        return submissions.length;
+      } catch (err) {
+        try { await write.run('ROLLBACK'); } catch { /* already aborted */ }
+        throw new Error(this.#clean(err));
+      }
+    };
+    const result = this.#writeChain.then(run, run);
+    this.#writeChain = result.catch(() => undefined);
+    return result;
+  }
+
+  /**
+   * Multi-hop causal chain traversal using WITH RECURSIVE.
+   * Finds all movers that transitively caused a given target (mover or price_move), up to maxDepth hops.
+   * Uses list_contains for cycle protection.
+   */
+  async getCausalChain(
+    targetId: string,
+    targetType: 'mover' | 'price_move',
+    options?: { maxDepth?: number; linkTypes?: readonly string[] }
+  ): Promise<CausalChainNode[]> {
+    const read = this.#requireRead();
+    const maxDepth = options?.maxDepth ?? 5;
+    const linkTypes = options?.linkTypes ?? ['triggered_by', 'in_response_to'];
+    const linkTypePlaceholders = linkTypes.map((_, i) => `$${i + 3}`).join(', ');
+    const maxDepthParam = `$${linkTypes.length + 3}`;
+    const sql = `
+      WITH RECURSIVE causal_chain AS (
+        SELECT
+          l.to_id AS mover_id,
+          1 AS depth,
+          [l.to_id] AS path
+        FROM links l
+        WHERE l.from_id = $1
+          AND l.from_type = $2
+          AND l.to_type = 'mover'
+          AND l.type IN (${linkTypePlaceholders})
+
+        UNION ALL
+
+        SELECT
+          l.to_id,
+          cc.depth + 1,
+          list_append(cc.path, l.to_id)
+        FROM causal_chain cc
+        JOIN links l
+          ON l.from_id = cc.mover_id
+         AND l.from_type = 'mover'
+         AND l.to_type = 'mover'
+         AND l.type IN (${linkTypePlaceholders})
+        WHERE cc.depth < ${maxDepthParam}
+          AND NOT list_contains(cc.path, l.to_id)
+      )
+      SELECT DISTINCT
+        m.id,
+        m.short_text,
+        m.start_at,
+        cc.depth
+      FROM causal_chain cc
+      JOIN movers m ON m.id = cc.mover_id
+      ORDER BY cc.depth, m.start_at
+    `;
+    try {
+      const result = await read.runAndReadAll(sql, [targetId, targetType, ...linkTypes, maxDepth]);
+      return result.getRowObjectsJS().map((row) => ({
+        id: String(row.id),
+        short_text: String(row.short_text),
+        start_at: new Date(String(row.start_at)),
+        depth: toNumber(row.depth),
+      }));
+    } catch (err) {
+      throw new Error(this.#clean(err));
+    }
+  }
+
+  /**
+   * Get the row count for a table (for health checks and diagnostics).
+   */
+  async getTableCount(
+    table: 'price_bars' | 'movers' | 'verified' | 'price_move' | 'event_groups' | 'actors' | 'links' | 'sources' | 'pending_submissions'
+  ): Promise<number> {
+    const read = this.#requireRead();
+    const result = await read.runAndReadAll(`SELECT count(*) AS n FROM ${table}`);
+    return toNumber(result.getRowObjectsJS()[0]?.n);
   }
 
   async close(): Promise<void> {

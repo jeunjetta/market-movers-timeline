@@ -4,6 +4,36 @@ Production-ready DDL for the Market Movers Timeline persistence layer. The schem
 
 ---
 
+## Environment Variables
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `MOTHERDUCK_TOKEN` | No | — | MotherDuck Cloud API token. When set, the store connects to `md:<MOTHERDUCK_DB>`. **Never logged, serialized, or exposed in `/api/health` or client bundles** (see `server/duckdb-store.ts` `redactSecrets`). |
+| `MOTHERDUCK_DB` | No | `market-movers-db` | MotherDuck database name (plain name, no `md:` prefix). Ignored unless `MOTHERDUCK_TOKEN` is set. |
+| `DUCKDB_PATH` | No | `:memory:` | Local DuckDB file path. Ignored when `MOTHERDUCK_TOKEN` is set. Use `:memory:` or omit for in-memory (tests, CI). |
+
+**Backend selection order:**
+1. `MOTHERDUCK_TOKEN` set → MotherDuck Cloud (`md:<MOTHERDUCK_DB>`)
+2. `DUCKDB_PATH` set and not `:memory:` → local DuckDB file
+3. Otherwise → in-memory DuckDB (`:memory:`)
+
+---
+
+## Privacy Guardrail (P0, aligned with issue #1)
+
+**Personal portfolio data must NEVER be loaded into these tables or served via `/api/market/graph`.**
+
+The following data types are strictly prohibited from ingestion into `movers`, `links`, `price_move`, `verified`, `sources`, `pending_submissions`, or any table that feeds the public API:
+
+- Personal trades, holdings, or positions
+- Stop-loss levels or limit orders
+- Personal notes or private commentary
+- Wallet addresses or account identifiers
+
+If a spreadsheet or import file contains rows with personal trading data, those rows must be filtered out before ingestion. See `AGENTS.md` for the full privacy policy.
+
+---
+
 ## Table Definitions
 
 ### `price_bars` (Implemented)
@@ -252,36 +282,40 @@ LIMIT 50;
 
 Find all movers that transitively triggered a given price move, up to 5 hops.
 
+**Edge convention:** `triggered_by` means "A was caused by B" where `from_id = A` (effect) and `to_id = B` (cause). To find movers that triggered a price move, we look for edges where the price move is the effect (`from_id`) pointing to its causes (`to_id`).
+
 ```sql
 WITH RECURSIVE causal_chain AS (
-  -- Base case: direct triggers of the target price move
+  -- Base case: direct causes of the target price move
+  -- Edge direction: price_move --triggered_by--> mover (price move was caused by mover)
   SELECT
-    l.from_id AS mover_id,
-    l.to_id AS target_id,
+    l.to_id AS mover_id,
+    l.from_id AS effect_id,
     1 AS depth,
-    ARRAY[l.from_id] AS path
+    [l.to_id] AS path
   FROM links l
-  WHERE l.to_id = 'pm-btc-20261205-crash'
-    AND l.to_type = 'price_move'
-    AND l.from_type = 'mover'
+  WHERE l.from_id = 'pm-btc-20261205-crash'
+    AND l.from_type = 'price_move'
+    AND l.to_type = 'mover'
     AND l.type = 'triggered_by'
 
   UNION ALL
 
-  -- Recursive case: upstream movers
+  -- Recursive case: upstream causes of each mover
+  -- Edge direction: mover --triggered_by--> upstream_mover
   SELECT
-    l.from_id,
+    l.to_id,
     cc.mover_id,
     cc.depth + 1,
-    cc.path || l.from_id
+    list_append(cc.path, l.to_id)
   FROM causal_chain cc
   JOIN links l
-    ON l.to_id = cc.mover_id
-   AND l.to_type = 'mover'
+    ON l.from_id = cc.mover_id
    AND l.from_type = 'mover'
+   AND l.to_type = 'mover'
    AND l.type IN ('triggered_by', 'in_response_to')
   WHERE cc.depth < 5
-    AND NOT l.from_id = ANY(cc.path)  -- Prevent cycles
+    AND NOT list_contains(cc.path, l.to_id)  -- Prevent cycles
 )
 SELECT DISTINCT
   m.id,
@@ -324,4 +358,6 @@ ORDER BY pb.ts_ms;
 
 - **Logical Foreign Keys**: DuckDB supports `FOREIGN KEY` constraints, but MotherDuck Cloud performance is better with app-enforced referential integrity. All FK relationships are enforced by application code and integration tests.
 - **Graph Compatibility**: The vertex/edge layout (`movers`, `price_move`, `actors`, `event_groups` as vertices; `links` as edges) is 100% compatible with DuckPGQ for local graph queries.
-- **Time Zone**: All `TIMESTAMPTZ` columns store UTC. Display conversion to US Eastern is handled at the application layer.
+- **Time Zone**: All `TIMESTAMPTZ` columns store UTC. Display conversion to US Eastern (with `ET` label, i.e., `EST`/`EDT` as applicable) is handled at the application layer per `AGENTS.md`.
+- **Table Naming**: This schema uses `movers` (not `events`) and `links` (not `causal_links`) as the canonical table names. The in-memory JSON store (`market_graph.json`) uses `events` for backward compatibility; the DuckDB schema is the source of truth for new persistence work.
+- **Token Security**: `MOTHERDUCK_TOKEN` is read exclusively from environment variables or Secret Manager, held only in private class fields, and is never logged, serialized, returned in health checks, or exposed to client bundles. All error messages pass through `redactSecrets()` before logging.

@@ -379,6 +379,8 @@ export class MultiTickerPriceService {
     );
     const stored = await this.readFromStore(def, fetchFrom, fetchTo, interval, nowMs);
     if (stored) return stored;
+
+    const { deltaFrom, storedBars } = await this.getDeltaFetchStart(def, fetchFrom, fetchTo, interval, nowMs);
     const attempts: { provider: PriceProvider; symbol: string }[] = [
       { provider: this.providers[def.provider], symbol: def.providerSymbol },
     ];
@@ -391,15 +393,16 @@ export class MultiTickerPriceService {
 
     let firstError: unknown = null;
     for (const { provider, symbol } of attempts) {
-      const req = { symbol, fromMs: fetchFrom, toMs: fetchTo, interval };
+      const req = { symbol, fromMs: deltaFrom, toMs: fetchTo, interval };
       try {
-        const bars = fetchFrom < fetchTo ? await provider.fetchBars(req) : { t: [], c: [] };
+        const bars = deltaFrom < fetchTo ? await provider.fetchBars(req) : { t: [], c: [] };
         const actual: PriceInterval = provider.id === 'fred' ? '1d' : interval;
         const source = provider.describe(req);
         const fetchedAtMs = this.now();
+        const mergedBars = this.mergeBars(storedBars, bars, fetchFrom, fetchTo);
         this.persistToStore(def, actual, bars, source, fetchedAtMs);
         return {
-          bars,
+          bars: mergedBars,
           source,
           fetchedAtMs,
           cachedAtMs: fetchedAtMs,
@@ -411,6 +414,81 @@ export class MultiTickerPriceService {
       }
     }
     throw firstError;
+  }
+
+  /**
+   * Determine the starting point for delta-fetch: if we have stored bars that cover
+   * the beginning of the window without gaps, start from just after the latest one.
+   * Falls back to the full fetch range if the store is unavailable, empty, has gaps,
+   * or the window is still open (includes the current bar).
+   */
+  private async getDeltaFetchStart(
+    def: TickerDefinition,
+    fetchFrom: number,
+    fetchTo: number,
+    interval: PriceInterval,
+    nowMs: number
+  ): Promise<{ deltaFrom: number; storedBars: PriceBars }> {
+    const store = this.barStore;
+    if (!store || !store.isConnected()) {
+      return { deltaFrom: fetchFrom, storedBars: { t: [], c: [] } };
+    }
+    if (fetchTo >= nowMs - INTERVAL_MS[interval]) {
+      return { deltaFrom: fetchFrom, storedBars: { t: [], c: [] } };
+    }
+    try {
+      const found = await withTimeout(
+        store.getBars(def.ticker, interval, fetchFrom, fetchTo),
+        STORE_READ_TIMEOUT_MS,
+        'delta-fetch read'
+      );
+      if (found.t.length === 0) {
+        return { deltaFrom: fetchFrom, storedBars: { t: [], c: [] } };
+      }
+      const tol = storeGapToleranceMs(def, interval);
+      if (found.t[0]! > fetchFrom + tol) {
+        return { deltaFrom: fetchFrom, storedBars: { t: [], c: [] } };
+      }
+      for (let i = 1; i < found.t.length; i++) {
+        if (found.t[i]! - found.t[i - 1]! > tol) {
+          return { deltaFrom: fetchFrom, storedBars: { t: [], c: [] } };
+        }
+      }
+      const latestTs = found.t[found.t.length - 1]!;
+      const deltaFrom = latestTs + INTERVAL_MS[interval];
+      if (deltaFrom >= fetchTo) {
+        return { deltaFrom: fetchTo, storedBars: { t: found.t, c: found.c } };
+      }
+      return { deltaFrom, storedBars: { t: found.t, c: found.c } };
+    } catch (err) {
+      this.warn('[price-store] delta-fetch lookup failed, using full fetch: ' + errorMessage(err));
+      return { deltaFrom: fetchFrom, storedBars: { t: [], c: [] } };
+    }
+  }
+
+  /**
+   * Merge stored bars with newly fetched bars, deduplicating by timestamp.
+   * Newly fetched bars take precedence (more recent data).
+   */
+  private mergeBars(storedBars: PriceBars, fetchedBars: PriceBars, fromMs: number, toMs: number): PriceBars {
+    const byTs = new Map<number, number>();
+    for (let i = 0; i < storedBars.t.length; i++) {
+      const ts = storedBars.t[i]!;
+      if (ts >= fromMs && ts <= toMs) {
+        byTs.set(ts, storedBars.c[i]!);
+      }
+    }
+    for (let i = 0; i < fetchedBars.t.length; i++) {
+      const ts = fetchedBars.t[i]!;
+      if (ts >= fromMs && ts <= toMs) {
+        byTs.set(ts, fetchedBars.c[i]!);
+      }
+    }
+    const entries = [...byTs.entries()].sort((a, b) => a[0] - b[0]);
+    return {
+      t: entries.map(([ts]) => ts),
+      c: entries.map(([, close]) => close),
+    };
   }
 
   /**

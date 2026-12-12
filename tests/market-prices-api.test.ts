@@ -172,4 +172,23 @@ describe('multi-ticker price API', () => {
     assert.ok(Array.isArray(body.prices));
     assert.ok(body.events.length > 0);
   });
+
+  it('handles a historical 30-day window >2 years ago: auto uses 1d for Yahoo, explicit 1h is 400', async () => {
+    const oldFrom = Date.now() - 900 * 24 * H;
+    const range = '&from=' + oldFrom + '&to=' + (oldFrom + 30 * 24 * H);
+    const res = await fetch(base + '/api/market/prices?tickers=SPY,BTC-USD' + range);
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as MarketPricesResponse;
+    assert.deepEqual(body.errors, []);
+    assert.deepEqual(
+      body.series.map((x) => [x.ticker, x.interval]),
+      [
+        ['SPY', '1d'],
+        ['BTC-USD', '1h'],
+      ]
+    );
+    const explicit = await fetch(base + '/api/market/prices?tickers=SPY' + range + '&interval=1h');
+    assert.equal(explicit.status, 400);
+    assert.match(((await explicit.json()) as { error: string }).error, /last 730 days/);
+  });
 });

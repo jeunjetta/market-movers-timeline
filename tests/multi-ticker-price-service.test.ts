@@ -26,6 +26,7 @@ import {
   getDefaultPriceService,
   isUsMarketHours,
   parsePricesQuery,
+  exceedsYahooIntradayLookback,
   resolveInterval,
 } from '../server/multi-ticker-price-service.js';
 import {
@@ -409,6 +410,7 @@ describe('MultiTickerPriceService', () => {
     const s = await service.getSeries(def('^TNX'), from, NOW, '1h');
     assert.equal(fred.calls[0]!.symbol, 'DGS10');
     assert.equal(s.source, 'mock fred DGS10');
+    assert.equal(s.interval, '1d'); // FRED DGS10 is daily, so the series reports 1d
     assert.deepEqual(s.c, [4.3]);
     assert.equal(s.normalize, 'delta');
     assert.equal(s.stale, false);
@@ -557,5 +559,72 @@ describe('interval, TTL and query helpers', () => {
     }
     const many = Array.from({ length: 16 }, () => 'SPY').join(',');
     assert.ok(q('tickers=' + many).ok, 'duplicates collapse');
+  });
+});
+
+describe('Yahoo 730-day intraday lookback (counted back from now)', () => {
+  const oldFrom = NOW - 900 * D;
+  const oldTo = oldFrom + 30 * D;
+
+  it('resolves auto to 1d for Yahoo tickers when the window is >2 years before now, but not for crypto', () => {
+    assert.equal(resolveInterval('auto', def('SPY'), 30 * D, oldFrom, NOW), '1d');
+    assert.equal(resolveInterval('auto', def('^TNX'), 30 * D, oldFrom, NOW), '1d');
+    assert.equal(resolveInterval('auto', def('BTC-USD'), 30 * D, oldFrom, NOW), '1h');
+    assert.equal(resolveInterval('auto', def('SPY'), 30 * D, NOW - 30 * D, NOW), '1h');
+    // Look-back counts: a window starting just inside 729 days can still fetch older hourly bars.
+    assert.equal(exceedsYahooIntradayLookback(def('SPY'), NOW - 726 * D, '1h', NOW), true);
+    assert.equal(exceedsYahooIntradayLookback(def('SPY'), NOW - 700 * D, '6h', NOW), false);
+    assert.equal(exceedsYahooIntradayLookback(def('SPY'), oldFrom, '1d', NOW), false);
+  });
+
+  it('getMany serves a historical 30-day window with daily Yahoo bars and hourly crypto', async () => {
+    const yahoo = new MockProvider('yahoo', async (req) => {
+      assert.equal(req.interval, '1d');
+      return { t: [oldFrom, oldFrom + D], c: [400, 404] };
+    });
+    const coinbase = new MockProvider('coinbase', async () => ({ t: [oldFrom], c: [20000] }));
+    const service = new MultiTickerPriceService({ providers: { yahoo, coinbase }, now: () => NOW });
+    const r = await service.getMany([def('SPY'), def('BTC-USD')], oldFrom, oldTo, 'auto');
+    assert.deepEqual(r.errors, []);
+    assert.deepEqual(
+      r.series.map((x) => [x.ticker, x.interval]),
+      [
+        ['SPY', '1d'],
+        ['BTC-USD', '1h'],
+      ]
+    );
+  });
+
+  it('rejects explicit 1h/6h for old Yahoo windows with a clear 400 message, including mixed requests', () => {
+    const q = (x: string) => parsePricesQuery(new URLSearchParams(x), NOW);
+    const range = '&from=' + oldFrom + '&to=' + oldTo;
+    for (const iv of ['1h', '6h']) {
+      const bad = q('tickers=SPY,^VIX' + range + '&interval=' + iv);
+      assert.equal(bad.ok, false);
+      assert.match(
+        (bad as { error: string }).error,
+        /Yahoo Finance only serves hourly bars for roughly the last 730 days/
+      );
+      assert.match((bad as { error: string }).error, /SPY, \^VIX/);
+    }
+    const mixed = q('tickers=BTC-USD,SPY' + range + '&interval=1h');
+    assert.equal(mixed.ok, false);
+    assert.match((mixed as { error: string }).error, /request the crypto tickers separately/);
+    assert.ok(
+      q('tickers=BTC-USD' + range + '&interval=1h').ok,
+      'old crypto hourly windows are fine'
+    );
+    assert.ok(q('tickers=SPY' + range + '&interval=1d').ok);
+    assert.ok(q('tickers=SPY' + range).ok, 'auto is allowed and falls back to 1d');
+    assert.ok(q('tickers=SPY&interval=1h').ok, 'recent explicit 1h is fine');
+  });
+
+  it('caps explicit 1h ranges at 180 days to bound Coinbase chunk fetches', () => {
+    const q = (x: string) => parsePricesQuery(new URLSearchParams(x), NOW);
+    const long = q('tickers=BTC-USD&from=' + (NOW - 200 * D) + '&to=' + NOW + '&interval=1h');
+    assert.equal(long.ok, false);
+    assert.match((long as { error: string }).error, /up to 180 days/);
+    assert.ok(q('tickers=BTC-USD&from=' + (NOW - 170 * D) + '&to=' + NOW + '&interval=1h').ok);
+    assert.ok(q('tickers=BTC-USD&from=' + (NOW - 200 * D) + '&to=' + NOW + '&interval=6h').ok);
   });
 });

@@ -34,6 +34,11 @@ export const OFF_HOURS_TTL_MS = 6 * HOUR_MS;
 /** Bars before `from` included so clients can carry forward a base across weekends/holidays. */
 export const EQUITY_LOOKBACK_MS = 5 * DAY_MS;
 export const MAX_CACHE_ENTRIES = 512;
+/**
+ * Yahoo Finance serves 60m bars only for roughly the last 730 days counted back from *now*.
+ * Use 729 days so the 5-day equity look-back and interval bucketing stay safely inside that limit.
+ */
+export const YAHOO_INTRADAY_MAX_AGE_MS = 729 * DAY_MS;
 
 const NY_PARTS = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/New_York',
@@ -66,25 +71,60 @@ export function cacheTtlMs(
   return isUsMarketHours(nowMs) ? EQUITY_MARKET_HOURS_TTL_MS : OFF_HOURS_TTL_MS;
 }
 
-/**
- * Resolve `auto`: windows over 180 days use `6h` for 24/7 crypto and `1d` for everything else;
- * windows over 2 years use `1d` everywhere; shorter windows use `1h`.
- */
-export function resolveInterval(
-  requested: RequestedPriceInterval,
-  def: TickerDefinition,
-  spanMs: number
-): PriceInterval {
-  if (requested !== 'auto') return requested;
-  if (spanMs > 730 * DAY_MS) return '1d';
-  if (spanMs > 180 * DAY_MS) return def.session === '24x7' ? '6h' : '1d';
-  return '1h';
-}
-
 export function lookbackMs(def: TickerDefinition, interval: PriceInterval): number {
   return def.session === '24x7'
     ? INTERVAL_MS[interval]
     : Math.max(EQUITY_LOOKBACK_MS, INTERVAL_MS[interval]);
+}
+
+/** Earliest timestamp fetched for a request: `fromMs` floored to the interval bucket, minus the carry-forward look-back. */
+export function fetchStartMs(
+  def: TickerDefinition,
+  fromMs: number,
+  interval: PriceInterval
+): number {
+  const size = INTERVAL_MS[interval];
+  return Math.floor(fromMs / size) * size - lookbackMs(def, interval);
+}
+
+/**
+ * True when `interval` needs Yahoo 60m bars (`1h`, or `6h` which is bucketed from `60m`) for a
+ * Yahoo-backed ticker whose fetch start is older than Yahoo's ~730-day intraday lookback from now.
+ */
+export function exceedsYahooIntradayLookback(
+  def: TickerDefinition,
+  fromMs: number,
+  interval: PriceInterval,
+  nowMs: number
+): boolean {
+  if (def.provider !== 'yahoo' || interval === '1d') return false;
+  return fetchStartMs(def, fromMs, interval) < nowMs - YAHOO_INTRADAY_MAX_AGE_MS;
+}
+
+/**
+ * Resolve `auto`: windows over 180 days use `6h` for 24/7 crypto and `1d` for everything else;
+ * windows over 2 years use `1d` everywhere; shorter windows use `1h`. Yahoo-backed tickers whose
+ * fetch start (including look-back) is older than Yahoo's ~730-day intraday lookback use `1d`.
+ */
+export function resolveInterval(
+  requested: RequestedPriceInterval,
+  def: TickerDefinition,
+  spanMs: number,
+  fromMs?: number,
+  nowMs?: number
+): PriceInterval {
+  if (requested !== 'auto') return requested;
+  let interval: PriceInterval = '1h';
+  if (spanMs > 730 * DAY_MS) interval = '1d';
+  else if (spanMs > 180 * DAY_MS) interval = def.session === '24x7' ? '6h' : '1d';
+  if (
+    fromMs !== undefined &&
+    nowMs !== undefined &&
+    exceedsYahooIntradayLookback(def, fromMs, interval, nowMs)
+  ) {
+    return '1d';
+  }
+  return interval;
 }
 
 export function cacheKey(
@@ -102,6 +142,8 @@ interface CacheEntry {
   source: string;
   fetchedAtMs: number;
   ttlMs: number;
+  /** Interval the cached bars actually have (FRED fallback data is always daily). */
+  interval: PriceInterval;
 }
 
 export interface MultiTickerPriceServiceOptions {
@@ -197,7 +239,7 @@ export class MultiTickerPriceService {
       session: def.session,
       normalize: def.normalize,
       axis: def.axis,
-      interval,
+      interval: entry.interval,
       source: entry.source,
       fetchedAt: new Date(entry.fetchedAtMs).toISOString(),
       stale,
@@ -217,7 +259,12 @@ export class MultiTickerPriceService {
     const errors: PriceSeriesError[] = [];
     const results = await Promise.allSettled(
       defs.map((def) =>
-        this.getSeries(def, fromMs, toMs, resolveInterval(requested, def, toMs - fromMs))
+        this.getSeries(
+          def,
+          fromMs,
+          toMs,
+          resolveInterval(requested, def, toMs - fromMs, fromMs, this.now())
+        )
       )
     );
     results.forEach((result, i) => {
@@ -267,10 +314,12 @@ export class MultiTickerPriceService {
     toMs: number,
     interval: PriceInterval
   ): Promise<CacheEntry> {
-    const size = INTERVAL_MS[interval];
     const nowMs = this.now();
-    const fetchFrom = Math.floor(fromMs / size) * size - lookbackMs(def, interval);
-    const fetchTo = Math.min(Math.ceil(toMs / size) * size, nowMs);
+    const fetchFrom = fetchStartMs(def, fromMs, interval);
+    const fetchTo = Math.min(
+      Math.ceil(toMs / INTERVAL_MS[interval]) * INTERVAL_MS[interval],
+      nowMs
+    );
     const attempts: { provider: PriceProvider; symbol: string }[] = [
       { provider: this.providers[def.provider], symbol: def.providerSymbol },
     ];
@@ -286,11 +335,13 @@ export class MultiTickerPriceService {
       const req = { symbol, fromMs: fetchFrom, toMs: fetchTo, interval };
       try {
         const bars = fetchFrom < fetchTo ? await provider.fetchBars(req) : { t: [], c: [] };
+        const actual: PriceInterval = provider.id === 'fred' ? '1d' : interval;
         return {
           bars,
           source: provider.describe(req),
           fetchedAtMs: this.now(),
-          ttlMs: cacheTtlMs(def, interval, nowMs, toMs),
+          ttlMs: cacheTtlMs(def, actual, nowMs, toMs),
+          interval: actual,
         };
       } catch (err) {
         firstError ??= err;
@@ -316,7 +367,8 @@ export function getDefaultPriceService(): MultiTickerPriceService {
 
 export const DEFAULT_PRICE_WINDOW_MS = 30 * DAY_MS;
 export const MAX_PRICE_WINDOW_MS = 10 * 365 * DAY_MS;
-export const MAX_HOURLY_WINDOW_MS = 730 * DAY_MS;
+/** Explicit `interval=1h` is capped at 180 days to bound upstream calls (Coinbase chunks, Yahoo). */
+export const MAX_HOURLY_WINDOW_MS = 180 * DAY_MS;
 export const MAX_TICKERS_PER_REQUEST = 15;
 
 export interface PricesQuery {
@@ -373,7 +425,24 @@ export function parsePricesQuery(params: URLSearchParams, nowMs: number): ParseP
     return { ok: false, error: 'Date range is too long (max 10 years).' };
   }
   if (interval === '1h' && toMs - fromMs > MAX_HOURLY_WINDOW_MS) {
-    return { ok: false, error: 'interval=1h supports ranges up to 730 days; use 6h, 1d or auto.' };
+    return { ok: false, error: 'interval=1h supports ranges up to 180 days; use 6h, 1d or auto.' };
+  }
+  if (interval === '1h' || interval === '6h') {
+    const limited = tickers.filter((def) =>
+      exceedsYahooIntradayLookback(def, fromMs, interval, nowMs)
+    );
+    if (limited.length > 0) {
+      return {
+        ok: false,
+        error:
+          'interval=' +
+          interval +
+          ' is not available for ' +
+          limited.map((d) => d.ticker).join(', ') +
+          ': Yahoo Finance only serves hourly bars for roughly the last 730 days. Use interval=1d or interval=auto' +
+          (limited.length < tickers.length ? ', or request the crypto tickers separately.' : '.'),
+      };
+    }
   }
   return { ok: true, query: { tickers, fromMs, toMs, interval } };
 }

@@ -3,6 +3,7 @@
 ## Completed
 
 ### Data Ingestion & Real Market Feed
+
 - [x] Multi-sheet spreadsheet ingestion (`server/seed-market-data.ts`, `server/market-graph-store.ts`) parsing all 193 rows (`Sep 2026 – Jan 2028`), exact `1h`/`24h` moves (`raw: false`), and `isCommentary` tagging.
 - [x] Canonical entity graph model: 66 `EntityProfile` entries (People, Organisations, Regulators, Market Groups), 32 `EntityRelation` links, and 23 curated causal event edges.
 - [x] Real continuous Coinbase Exchange BTC-USD candle feed (`server/btc-price-feed.ts`): `6h` quarter candles + `1h` recent 14-day candles, disk cache (`data/btc_candles_cache.json`), 30-min refresh, and spreadsheet quote blending.
@@ -11,29 +12,33 @@
 - [x] Multi-ticker cached price feed (#38): curated ticker registry (`GET /api/market/tickers`), `GET /api/market/prices` (Coinbase / Yahoo Finance / FRED `DGS10` fallback, single-flight cache, 24 h stale-on-error), and pure carry-forward % / point-delta rebase helpers (`src/lib/price-normalization.ts`). Chart wiring follows in #40/#41.
 
 ### Timeline, Graph & UI
+
 - [x] Calm institutional visual theme (cool slate, deep teal `#0F766E`, steel indigo `#2546A6`, rose crimson `#BE123C`; zero orange/yellow).
 - [x] Dual synchronized views: **Compare** (split Timeline + Network), **Timeline** (Chart + Vertical Feed), **Network** (Focused / People & Orgs / Causal Chains), and **Ledger** (searchable full table).
 - [x] Signal-over-noise filtering (**Key Movers** default, **Major Shocks**, **All Rows**), **Storyline Lenses** with 4-step **Crux Summaries**, and synonym-expanded semantic search.
 - [x] Tablet/mobile-safe chart layout: zero-overlap numbered catalyst pins (`1`–`6`), full-sentence readout bar, clickable full-sentence legend, and enlarged architectural graph cards with visible dates.
 - [x] Chart zoom & preset fixes: auto-select event on `Zoom (N)`, dedicated scheduled-window canvas with **Back to Live BTC** banner, non-squished presets, 1-tap **Reset** button, unambiguous axis dates, and non-clipping edge ticks.
 - [x] Dynamic `liveCutoffMs` & rolling presets derived from the latest real Coinbase candle timestamp, plus `Esc` key close on the `+ Add Event` modal.
-- [x] GitHub Actions CI workflow (`.github/workflows/ci.yml`) checking `typecheck`, `lint`, unit tests with coverage, and `build` on all PRs and pushes to `main`.
+- [x] GitHub Actions CI workflow (`.github/workflows/ci.yml`) checking `typecheck`, `lint`, unit tests with coverage, `build`, and Playwright tablet/mobile UI regression (`npm run test:e2e`) on all PRs and pushes to `main`.
 
 ---
 
 ## Outstanding Backlog
 
 ### P0 — Automated Testing (High Priority)
+
 - [x] **Unit tests for ingestion (`tests/market-seed.test.ts`)**: Verify `parseEventsSheetRows` handles `%` strings (`raw: false`), avoids matching prior-close price headers for `1h`/`24h`, tags `isCommentary` accurately, and parses multi-sheet player/edge workbooks.
 - [x] **Unit tests for analytics (`tests/graph-analytics.test.ts`)**: Cover `matchesEventSearch` synonym expansion (`cryptography`, `RSI`, `RSA`, `quantum`, `AI hack`), `isEventMatchingSignal` thresholds, `formatAxisDate` edge spans (no `"Feb 7, 21"` ambiguity), `traceCausalChain`, and `discoverPotentialRelationships`.
 - [x] **Unit tests for store & price merge (`tests/market-store.test.ts`)**: Cover `addEvent`, `deleteEvent`, `addEdge`, `addEntityRelation`, CSV/XLSX merge vs replace deduplication, and `mergeRealCandlesWithSheetPrices` fallback behavior.
-- [ ] **Playwright UI & responsive regression tests (`tests/market-ui.spec.ts`)**: Run against tablet split-screen (`720×900`) and mobile (`390×844`) viewports to verify zero overlapping labels, search + `Zoom (1)` on future scheduled events (e.g., `"Cloudflare"`), `Reset` restoration, and all 3 Network graph modes.
+- [x] **Playwright UI & responsive regression tests (`tests/market-ui.spec.ts`)**: Run against the built production server at tablet (`720×900`) and mobile (`390×844`) to verify zero overlapping pin/legend labels, search + `Zoom (1)` on the scheduled Cloudflare event, `Reset` restoration, the Last updated header, and all 3 Network graph modes. The ECharts 6 `?chart=v2` spike remains open on #39.
 
 ### P1 — Production Persistence & Daily Operations
+
 - [ ] **Durable storage for Cloud Run**: Persist `market_graph.json` mutations to Firestore or Google Cloud Storage (GCS) so events added via the UI or uploaded spreadsheets survive Cloud Run scale-to-zero restarts.
 - [ ] **Environment-configured default feed URL**: Add optional `MARKET_FEED_URL` and `MARKET_FEED_REFRESH_MINUTES` env vars so new Cloud Run revisions auto-sync from a live Google Sheet CSV on cold start without manual reconfiguration.
 
 ### P2 — Security, Polish & Codebase Hygiene
+
 - [ ] **Protect write endpoints for public hosting**: Add optional bearer token or Firebase Auth guard on `POST`/`DELETE /api/market/*` (and `/api/market/reset`) if the custom domain is shared publicly, keeping `GET` read-only for visitors.
 - [x] **Remove legacy starter-template files**: Clean up unused `sam-2025-year-in-money` template code (`contracts/`, `pipeline/`, `story/`, `src/ask/`, `src/chapters/`, legacy `tests/*.test.ts`, root `PLAN.md`/`DECISIONS.md`/`PROGRESS.md`, and unused `/api/ask`, `/api/ingest/*`, `/api/agent/*` routes in `server/index.ts`), and update `package.json` `name`/`description`.
 - [ ] **Export snapshot**: Add 1-click export of the current filtered timeline/graph as CSV or JSON backup directly from the Ledger/Sync UI.

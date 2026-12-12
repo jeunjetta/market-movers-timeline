@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   FileSpreadsheet,
   Globe,
@@ -33,6 +33,22 @@ import { EventsLedgerView } from './components/EventsLedgerView';
 import { ResearchAndAddModal, type ModalTab } from './components/ResearchAndAddModal';
 import { LastUpdatedBadge } from './components/LastUpdatedBadge';
 import { connectDatasetStream } from './lib/dataset-stream';
+import { isChartV2Search } from './lib/chart-v2-flag';
+
+// ECharts 6 spike (#39): only fetched when the page is opened with ?chart=v2
+const MarketTimelineV2Spike = lazy(() => import('./components/MarketTimelineV2Spike'));
+
+function ChartV2Fallback() {
+  return (
+    <div
+      className="bg-white border border-[#DDE4EC] rounded-xl p-4 text-sm text-[#526478]"
+      style={{ minHeight: 470 }}
+      role="status"
+    >
+      Loading the ECharts 6 preview chart...
+    </div>
+  );
+}
 
 type WorkspaceView = 'split' | 'timeline' | 'graph' | 'ledger';
 type CategoryGroupKey = 'all' | 'macro' | 'markets' | 'rails' | 'tech' | 'risk';
@@ -40,6 +56,11 @@ type StatusFilter = 'all' | 'occurred' | 'upcoming';
 
 export default function App() {
   const [dataset, setDataset] = useState<MarketGraphDataset | null>(null);
+  // Opt-in ECharts 6 spike; the default page keeps the hand-rolled SVG chart
+  const chartV2 = useMemo(
+    () => isChartV2Search(typeof window === 'undefined' ? '' : window.location.search),
+    []
+  );
   // Freshness/build metadata from the latest graph fetch or SSE push (mutation responses carry none)
   const [meta, setMeta] = useState<MarketGraphMeta | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -580,28 +601,39 @@ export default function App() {
             {view === 'split' && (
               <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
                 <div className="xl:col-span-8 space-y-4">
-                  <MarketTimeline
-                    events={filteredEvents}
-                    totalUnfilteredCount={dataset.events.length}
-                    edges={filteredEdges}
-                    prices={dataset.prices}
-                    timezone={timezone}
-                    signalMode={signalMode}
-                    onChangeSignalMode={setSignalMode}
-                    storylineLens={storylineLens}
-                    onChangeStorylineLens={handleChangeStorylineLens}
-                    searchQuery={searchQuery}
-                    onChangeSearchQuery={setSearchQuery}
-                    selectedEventId={selectedEventId}
-                    hoveredEventId={hoveredEventId}
-                    compareEventIds={compareEventIds}
-                    onSelectEvent={handleSelectEvent}
-                    onHoverEvent={setHoveredEventId}
-                    onToggleCompare={handleToggleCompare}
-                    orientation={timelineOrientation}
-                    onChangeOrientation={setTimelineOrientation}
-                    compact
-                  />
+                  {chartV2 ? (
+                    <Suspense fallback={<ChartV2Fallback />}>
+                      <MarketTimelineV2Spike
+                        events={filteredEvents}
+                        prices={dataset.prices}
+                        selectedEventId={selectedEventId}
+                        onSelectEvent={handleSelectEvent}
+                      />
+                    </Suspense>
+                  ) : (
+                    <MarketTimeline
+                      events={filteredEvents}
+                      totalUnfilteredCount={dataset.events.length}
+                      edges={filteredEdges}
+                      prices={dataset.prices}
+                      timezone={timezone}
+                      signalMode={signalMode}
+                      onChangeSignalMode={setSignalMode}
+                      storylineLens={storylineLens}
+                      onChangeStorylineLens={handleChangeStorylineLens}
+                      searchQuery={searchQuery}
+                      onChangeSearchQuery={setSearchQuery}
+                      selectedEventId={selectedEventId}
+                      hoveredEventId={hoveredEventId}
+                      compareEventIds={compareEventIds}
+                      onSelectEvent={handleSelectEvent}
+                      onHoverEvent={setHoveredEventId}
+                      onToggleCompare={handleToggleCompare}
+                      orientation={timelineOrientation}
+                      onChangeOrientation={setTimelineOrientation}
+                      compact
+                    />
+                  )}
 
                   <CausalGraphView
                     events={filteredEvents}
@@ -651,27 +683,38 @@ export default function App() {
             {view === 'timeline' && (
               <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
                 <div className="xl:col-span-8">
-                  <MarketTimeline
-                    events={filteredEvents}
-                    totalUnfilteredCount={dataset.events.length}
-                    edges={filteredEdges}
-                    prices={dataset.prices}
-                    timezone={timezone}
-                    signalMode={signalMode}
-                    onChangeSignalMode={setSignalMode}
-                    storylineLens={storylineLens}
-                    onChangeStorylineLens={handleChangeStorylineLens}
-                    searchQuery={searchQuery}
-                    onChangeSearchQuery={setSearchQuery}
-                    selectedEventId={selectedEventId}
-                    hoveredEventId={hoveredEventId}
-                    compareEventIds={compareEventIds}
-                    onSelectEvent={handleSelectEvent}
-                    onHoverEvent={setHoveredEventId}
-                    onToggleCompare={handleToggleCompare}
-                    orientation={timelineOrientation}
-                    onChangeOrientation={setTimelineOrientation}
-                  />
+                  {chartV2 ? (
+                    <Suspense fallback={<ChartV2Fallback />}>
+                      <MarketTimelineV2Spike
+                        events={filteredEvents}
+                        prices={dataset.prices}
+                        selectedEventId={selectedEventId}
+                        onSelectEvent={handleSelectEvent}
+                      />
+                    </Suspense>
+                  ) : (
+                    <MarketTimeline
+                      events={filteredEvents}
+                      totalUnfilteredCount={dataset.events.length}
+                      edges={filteredEdges}
+                      prices={dataset.prices}
+                      timezone={timezone}
+                      signalMode={signalMode}
+                      onChangeSignalMode={setSignalMode}
+                      storylineLens={storylineLens}
+                      onChangeStorylineLens={handleChangeStorylineLens}
+                      searchQuery={searchQuery}
+                      onChangeSearchQuery={setSearchQuery}
+                      selectedEventId={selectedEventId}
+                      hoveredEventId={hoveredEventId}
+                      compareEventIds={compareEventIds}
+                      onSelectEvent={handleSelectEvent}
+                      onHoverEvent={setHoveredEventId}
+                      onToggleCompare={handleToggleCompare}
+                      orientation={timelineOrientation}
+                      onChangeOrientation={setTimelineOrientation}
+                    />
+                  )}
                 </div>
                 <div className="xl:col-span-4 xl:sticky xl:top-18">
                   <EventDetailPanel

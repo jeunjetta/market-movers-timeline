@@ -22,7 +22,8 @@
     "src/**/*.tsx",
     "server/**/*.ts",
     "server.ts",
-    "tests/**/*.ts"
+    "tests/**/*.ts",
+    "playwright.config.ts"
   ],
   "exclude": ["node_modules", "dist"]
 }

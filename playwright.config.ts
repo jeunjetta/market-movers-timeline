@@ -1,0 +1,72 @@
+/**
+ * Tablet & mobile UI regression harness (issue #39, Playwright half).
+ *
+ * Serves the built production bundle the way Cloud Run does (`npm run build`,
+ * then `tsx server.ts` with `NODE_ENV=production`) — not the Vite dev server.
+ * Graph and candle files are pointed at a temp directory via the env vars the
+ * server already supports, so a run never writes `data/*.json` and does not
+ * need live Coinbase or Gemini responses to pass (a Coinbase miss keeps the
+ * seeded spreadsheet quotes).
+ */
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { defineConfig, devices } from '@playwright/test';
+
+const port = 3101;
+const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt-pw-'));
+
+function serverEnv(): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (typeof value === 'string') env[key] = value;
+  }
+  env.NODE_ENV = 'production';
+  env.HOST = '127.0.0.1';
+  env.PORT = String(port);
+  env.MARKET_GRAPH_DATA_FILE = path.join(runtimeDir, 'market_graph.json');
+  env.BTC_CANDLES_CACHE_FILE = path.join(runtimeDir, 'btc_candles_cache.json');
+  return env;
+}
+
+const chromium = {
+  ...devices['Desktop Chrome'],
+  launchOptions: {
+    args: ['--disable-dev-shm-usage'],
+  },
+};
+
+export default defineConfig({
+  testDir: 'tests',
+  testMatch: '**/*.spec.ts',
+  fullyParallel: true,
+  forbidOnly: Boolean(process.env.CI),
+  retries: process.env.CI ? 1 : 0,
+  workers: process.env.CI ? 2 : undefined,
+  timeout: 60_000,
+  expect: { timeout: 15_000 },
+  reporter: [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]],
+  use: {
+    baseURL: `http://127.0.0.1:${port}`,
+    trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
+  },
+  projects: [
+    {
+      name: 'tablet',
+      use: { ...chromium, viewport: { width: 720, height: 900 } },
+    },
+    {
+      name: 'mobile',
+      use: { ...chromium, viewport: { width: 390, height: 844 } },
+    },
+  ],
+  webServer: {
+    command: 'npm run build && npx tsx server.ts',
+    url: `http://127.0.0.1:${port}`,
+    reuseExistingServer: !process.env.CI,
+    timeout: 180_000,
+    env: serverEnv(),
+  },
+});

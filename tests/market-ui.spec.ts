@@ -1,0 +1,285 @@
+/**
+ * P0 UI regression checks from `docs/TASKS.md` at the viewports configured in
+ * `playwright.config.ts` (tablet 720×900 and mobile 390×844). Refs #39.
+ */
+
+import { expect, test as base, type Locator, type Page } from '@playwright/test';
+
+interface Box {
+  name: string;
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+const test = base.extend<{ diagnostics: void }>({
+  diagnostics: [
+    async ({ page }, use) => {
+      const pageErrors: string[] = [];
+      const consoleErrors: string[] = [];
+      const failedApis: string[] = [];
+
+      page.on('pageerror', (error) => {
+        pageErrors.push(error.message);
+      });
+      page.on('console', (message) => {
+        if (message.type() === 'error') consoleErrors.push(message.text());
+      });
+      page.on('response', (response) => {
+        if (!response.url().includes('/api/') || response.status() < 400) return;
+        failedApis.push(`${response.status()} ${response.url()}`);
+      });
+      page.on('requestfailed', (request) => {
+        if (!request.url().includes('/api/')) return;
+        const errorText = request.failure()?.errorText ?? 'failed';
+        if (errorText.includes('ERR_ABORTED')) return;
+        failedApis.push(`${errorText} ${request.url()}`);
+      });
+
+      await use();
+
+      expect(pageErrors, `uncaught pageerror:\n${pageErrors.join('\n')}`).toEqual([]);
+      expect(consoleErrors, `console.error:\n${consoleErrors.join('\n')}`).toEqual([]);
+      expect(failedApis, `failed /api response:\n${failedApis.join('\n')}`).toEqual([]);
+    },
+    { auto: true },
+  ],
+});
+
+function timelineSection(page: Page): Locator {
+  return page.locator('section').filter({
+    has: page.getByRole('heading', { name: 'Coinbase BTC/USD Trend & Market Movers' }),
+  });
+}
+
+function graphSection(page: Page): Locator {
+  return page.locator('section').filter({
+    has: page.getByRole('heading', { name: 'Knowledge & Causal Network' }),
+  });
+}
+
+async function assertNoPageOverflow(page: Page): Promise<void> {
+  const metrics = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    innerWidth: window.innerWidth,
+  }));
+  expect(
+    metrics.scrollWidth,
+    `page scrollWidth ${metrics.scrollWidth} exceeds innerWidth ${metrics.innerWidth}`
+  ).toBeLessThanOrEqual(metrics.innerWidth + 1);
+}
+
+async function visibleHeaderOverlaps(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const header = document.querySelector('header');
+    if (!header) return ['missing header'];
+
+    const visibleBox = (el: Element): DOMRect | null => {
+      const style = getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden') return null;
+      let rect = el.getBoundingClientRect();
+      let parent = el.parentElement;
+      while (parent) {
+        const parentStyle = getComputedStyle(parent);
+        if (parentStyle.overflowX !== 'visible' || parentStyle.overflowY !== 'visible') {
+          const bounds = parent.getBoundingClientRect();
+          const left = Math.max(rect.left, bounds.left);
+          const top = Math.max(rect.top, bounds.top);
+          const right = Math.min(rect.right, bounds.right);
+          const bottom = Math.min(rect.bottom, bounds.bottom);
+          rect = new DOMRect(left, top, Math.max(0, right - left), Math.max(0, bottom - top));
+        }
+        parent = parent.parentElement;
+      }
+      if (rect.width < 1 || rect.height < 1) return null;
+      return rect;
+    };
+
+    const nodes = [
+      ...header.querySelectorAll('button, [data-testid="last-updated"], span.font-bold'),
+    ];
+    const boxes: Box[] = [];
+    for (const node of nodes) {
+      if ([...nodes].some((other) => other !== node && node.contains(other))) continue;
+      const rect = visibleBox(node);
+      if (!rect) continue;
+      const name = (node.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 48);
+      boxes.push({
+        name: name || node.tagName.toLowerCase(),
+        left: rect.left,
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+      });
+    }
+
+    const hits: string[] = [];
+    for (let i = 0; i < boxes.length; i += 1) {
+      for (let j = i + 1; j < boxes.length; j += 1) {
+        const a = boxes[i]!;
+        const b = boxes[j]!;
+        const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        if (overlapX > 1 && overlapY > 1) {
+          hits.push(`${a.name} overlaps ${b.name}`);
+        }
+      }
+    }
+    return hits;
+  });
+}
+
+async function pinAndLegendOverlaps(page: Page): Promise<string[]> {
+  const section = timelineSection(page);
+  return section.evaluate((root) => {
+    const hits: string[] = [];
+    const collide = (boxes: Box[], label: string) => {
+      for (let i = 0; i < boxes.length; i += 1) {
+        for (let j = i + 1; j < boxes.length; j += 1) {
+          const a = boxes[i]!;
+          const b = boxes[j]!;
+          const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+          const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+          if (overlapX > 1 && overlapY > 1) {
+            hits.push(`${label}: ${a.name} overlaps ${b.name}`);
+          }
+        }
+      }
+    };
+
+    const pinBoxes: Box[] = [];
+    for (const node of root.querySelectorAll('svg.w-full text')) {
+      const name = (node.textContent ?? '').trim();
+      if (!/^[1-6]$/.test(name)) continue;
+      const rect = node.getBoundingClientRect();
+      if (rect.width < 1 || rect.height < 1) continue;
+      pinBoxes.push({
+        name: `pin ${name}`,
+        left: rect.left,
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+      });
+    }
+    if (pinBoxes.length === 0) hits.push('no visible key-catalyst pin labels');
+    collide(pinBoxes, 'pin');
+
+    const marker = [...root.querySelectorAll('span')].find((span) =>
+      (span.textContent ?? '').includes('Key Catalysts Marked on Chart')
+    );
+    const legendBoxes: Box[] = [];
+    const rows =
+      marker?.parentElement?.nextElementSibling?.querySelectorAll(':scope > button') ?? [];
+    rows.forEach((row, index) => {
+      const rect = row.getBoundingClientRect();
+      if (rect.width < 1 || rect.height < 1) return;
+      legendBoxes.push({
+        name: `legend ${index + 1}`,
+        left: rect.left,
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+      });
+    });
+    if (legendBoxes.length === 0) hits.push('no visible key-catalyst legend rows');
+    collide(legendBoxes, 'legend');
+    return hits;
+  });
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('/');
+  await expect(
+    page.getByRole('heading', { name: 'Coinbase BTC/USD Trend & Market Movers' })
+  ).toBeVisible();
+});
+
+test('boots with a readable Last updated header and collision-free catalyst pins', async ({
+  page,
+}) => {
+  const lastUpdated = page.locator('[data-testid="last-updated"]:visible');
+  await expect(lastUpdated).toHaveCount(1);
+  await expect(lastUpdated).toContainText('Last updated');
+  // The build label is a sibling with no separating space (`ESTv1.0.0`), so a
+  // trailing word boundary does not match. Require the zone next to the clock.
+  await expect(lastUpdated).toContainText(/(?:AM|PM) (?:EST|EDT)/);
+  await expect(lastUpdated).toContainText(/v\d+\.\d+\.\d+(?:\+[A-Za-z0-9._-]+)?/);
+  await expect(lastUpdated).toContainText(/·\s*s\d+/);
+
+  await assertNoPageOverflow(page);
+  expect(await visibleHeaderOverlaps(page)).toEqual([]);
+
+  const chart = timelineSection(page).locator('svg.w-full');
+  await expect(chart).toBeVisible();
+  await expect(chart.locator('path').first()).toBeVisible();
+  expect(await pinAndLegendOverlaps(page)).toEqual([]);
+});
+
+test('search, Zoom, and Reset restore the live chart', async ({ page }) => {
+  const timeline = timelineSection(page);
+  const chartSearch = timeline.getByPlaceholder('Filter chart: cryptography, RSA, AI, Fed...');
+  await expect(timeline.getByText('Scheduled future window')).toHaveCount(0);
+
+  await chartSearch.fill('Cloudflare');
+  const zoom = timeline.getByRole('button', { name: 'Zoom (1)', exact: true });
+  await expect(zoom).toBeVisible();
+  await zoom.click();
+
+  await expect(timeline.getByText('Scheduled future window')).toBeVisible();
+  await expect(timeline.getByText(/Cloudflare/i).first()).toBeVisible();
+  await assertNoPageOverflow(page);
+
+  await timeline.getByRole('button', { name: 'Reset', exact: true }).click();
+  await expect(chartSearch).toHaveValue('');
+  await expect(timeline.getByRole('button', { name: 'Zoom (1)', exact: true })).toHaveCount(0);
+  await expect(timeline.getByText('Scheduled future window')).toHaveCount(0);
+  await expect(timeline.getByRole('button', { name: /Live BTC/ })).toBeVisible();
+  await expect(timeline.locator('svg.w-full path').first()).toBeVisible();
+});
+
+test('switches Timeline, Feed, graph modes, and Ledger without overflow', async ({ page }) => {
+  const nav = page.getByRole('navigation', { name: 'Primary views' });
+
+  await nav.getByRole('button', { name: 'Timeline', exact: true }).click();
+  const timeline = timelineSection(page);
+  await expect(
+    timeline.getByRole('heading', { name: 'Coinbase BTC/USD Trend & Market Movers' })
+  ).toBeVisible();
+  await timeline.getByRole('button', { name: 'Feed', exact: true }).click();
+  await expect(timeline.locator('svg.w-full')).toHaveCount(0);
+  await expect(timeline.getByRole('heading', { level: 3 }).first()).toBeVisible();
+  await timeline.getByRole('button', { name: 'Chart', exact: true }).click();
+  await expect(timeline.locator('svg.w-full')).toBeVisible();
+  expect(await pinAndLegendOverlaps(page)).toEqual([]);
+
+  await nav.getByRole('button', { name: 'Network', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Coinbase BTC/USD Trend & Market Movers' })
+  ).toHaveCount(0);
+  const graph = graphSection(page);
+  await expect(graph.getByRole('heading', { name: 'Knowledge & Causal Network' })).toBeVisible();
+
+  const modes = [
+    {
+      name: 'Focused',
+      copy: /Click any event, person, organisation, or date card|Focused on /,
+    },
+    { name: 'People & Orgs', copy: /tracked players/ },
+    { name: 'Causal Chains', copy: /confirmed causal links/ },
+  ] as const;
+
+  for (const mode of modes) {
+    await graph.getByRole('button', { name: mode.name, exact: true }).click();
+    await expect(graph.getByText(mode.copy).first()).toBeVisible();
+    await expect(graph.locator('svg:has(text)').first()).toBeVisible();
+  }
+
+  await nav.getByRole('button', { name: 'Ledger', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: /Complete Market Events Ledger \(\d+\)/ })
+  ).toBeVisible();
+  await expect(page.getByRole('table')).toBeVisible();
+  await assertNoPageOverflow(page);
+  expect(await visibleHeaderOverlaps(page)).toEqual([]);
+});

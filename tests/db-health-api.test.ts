@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import type { DbHealth } from '../server/duckdb-store.js';
+
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt-db-health-'));
+process.env.NODE_ENV = 'test';
+// The shared default store must be the in-memory one, whatever the developer's shell exports.
+delete process.env.MOTHERDUCK_TOKEN;
+delete process.env.DUCKDB_PATH;
+process.env.MARKET_GRAPH_DATA_FILE = path.join(tempDir, 'market_graph.json');
+process.env.BTC_CANDLES_CACHE_FILE = path.join(tempDir, 'btc.json');
+
+const { createAskHttpServer } = await import('../server/index.js');
+const { DuckDbStore, closeDefaultDuckDbStore } = await import('../server/duckdb-store.js');
+const memoryConfig = { backend: 'duckdb-memory', database: ':memory:', target: ':memory:' } as const;
+
+const SECRET = 'eyJhbGciOiJIUzI1NiJ9.eyJzZWNyZXQiOiJ0b2tlbiJ9.c2lnbmF0dXJlc2lnbmF0dXJl';
+
+async function listen(server: http.Server): Promise<string> {
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return 'http://127.0.0.1:' + (server.address() as { port: number }).port;
+}
+
+describe('GET /api/health database status', () => {
+  const servers: http.Server[] = [];
+  const stores: InstanceType<typeof DuckDbStore>[] = [];
+  after(async () => {
+    await Promise.all(servers.map((s) => new Promise((r) => s.close(r))));
+    await Promise.all(stores.map((s) => s.close()));
+    await closeDefaultDuckDbStore();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  let base = '';
+  let store: InstanceType<typeof DuckDbStore>;
+  before(async () => {
+    store = new DuckDbStore(memoryConfig, { warn: () => undefined });
+    stores.push(store);
+    await store.ready();
+    await store.upsertBars('BTC-USD', '1h', { t: [3_600_000, 7_200_000], c: [1, 2] }, 's', 1);
+    const server = createAskHttpServer({ dbStore: store });
+    servers.push(server);
+    base = await listen(server);
+  });
+
+  it('adds db status with the bar count next to the existing fields', async () => {
+    const body = (await (await fetch(base + '/api/health')).json()) as { ok: boolean; db: DbHealth; meta: unknown; status: string };
+    assert.equal(body.ok, true);
+    assert.equal(body.status, 'ok');
+    assert.ok(body.meta);
+    assert.deepEqual(body.db, { backend: 'duckdb-memory', connected: true, database: ':memory:', barCount: 2 });
+  });
+
+  it('defaults to the shared process-wide store', async () => {
+    const server = createAskHttpServer();
+    servers.push(server);
+    const body = (await (await fetch((await listen(server)) + '/api/health')).json()) as { db: DbHealth };
+    assert.equal(typeof body.db.connected, 'boolean');
+    assert.equal(body.db.backend, 'duckdb-memory');
+  });
+
+  it('reports a failed MotherDuck login as connected:false without leaking the token', async () => {
+    const warnings: string[] = [];
+    const failing = new DuckDbStore(
+      { backend: 'motherduck', database: 'market-movers-db', target: 'md:market-movers-db', token: SECRET },
+      {
+        createInstance: async () => {
+          throw new Error('Authentication failed for md:market-movers-db?motherduck_token=' + SECRET + ' (' + SECRET + ')');
+        },
+        warn: (m) => warnings.push(m),
+      }
+    );
+    stores.push(failing);
+    const server = createAskHttpServer({ dbStore: failing });
+    servers.push(server);
+    const res = await fetch((await listen(server)) + '/api/health');
+    const raw = await res.text();
+    assert.equal(res.status, 200, 'a broken database never fails the health check');
+    assert.ok(!raw.includes(SECRET), 'token must not appear in /api/health');
+    assert.ok(!raw.includes('eyJ'));
+    assert.ok(!warnings.join('\n').includes(SECRET), 'token must not appear in logs');
+    const body = JSON.parse(raw) as { ok: boolean; db: DbHealth };
+    assert.equal(body.ok, true);
+    assert.equal(body.db.connected, false);
+    assert.equal(body.db.backend, 'motherduck');
+    assert.equal(body.db.database, 'market-movers-db');
+    assert.match(body.db.error ?? '', /Authentication failed/);
+  });
+});

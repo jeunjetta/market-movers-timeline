@@ -1,0 +1,528 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { inspect } from 'node:util';
+import { afterEach, describe, it } from 'node:test';
+import {
+  DuckDbStore,
+  PRICE_BARS_DDL,
+  UPSERT_CHUNK_SIZE,
+  closeDefaultDuckDbStore,
+  getDefaultDuckDbStore,
+  redactSecrets,
+  resolveDuckDbConfig,
+  sanitizeError,
+  withTimeout,
+  type ConnectionLike,
+  type CreateInstance,
+  type DuckDbStoreConfig,
+  type InstanceLike,
+} from '../server/duckdb-store.js';
+
+const TOKEN = 'eyJhbGciOiJIUzI1NiJ9.eyJzZXNzaW9uIjoic2VjcmV0In0.c2lnbmF0dXJlc2lnbmF0dXJl';
+const H = 3_600_000;
+
+const memoryConfig: DuckDbStoreConfig = {
+  backend: 'duckdb-memory',
+  database: ':memory:',
+  target: ':memory:',
+};
+const mdConfig: DuckDbStoreConfig = {
+  backend: 'motherduck',
+  database: 'market-movers-db',
+  target: 'md:market-movers-db',
+  token: TOKEN,
+};
+
+const stores: DuckDbStore[] = [];
+function track(store: DuckDbStore): DuckDbStore {
+  stores.push(store);
+  return store;
+}
+async function memoryStore(): Promise<DuckDbStore> {
+  const store = track(new DuckDbStore(memoryConfig, { warn: () => undefined }));
+  assert.equal(await store.ready(), true);
+  return store;
+}
+afterEach(async () => {
+  await Promise.all(stores.splice(0).map((s) => s.close()));
+});
+
+/** Fake native layer so connection failures can be simulated without a network. */
+function fakeInstance(overrides: Partial<ConnectionLike> = {}): InstanceLike {
+  const conn: ConnectionLike = {
+    run: async () => undefined,
+    runAndReadAll: async () => ({ getRowObjectsJS: () => [{ ok: 1, n: 0 }] }),
+    closeSync: () => undefined,
+    ...overrides,
+  };
+  return { connect: async () => conn, closeSync: () => undefined };
+}
+
+describe('resolveDuckDbConfig', () => {
+  it('defaults to in-memory DuckDB so tests and CI create no files', () => {
+    assert.deepEqual(resolveDuckDbConfig({}), memoryConfig);
+    assert.deepEqual(resolveDuckDbConfig({ MOTHERDUCK_TOKEN: '   ' }), memoryConfig);
+    assert.deepEqual(resolveDuckDbConfig({ DUCKDB_PATH: ':memory:' }), memoryConfig);
+  });
+
+  it('uses DUCKDB_PATH as a local file and only shows its base name', () => {
+    const cfg = resolveDuckDbConfig({ DUCKDB_PATH: ' ./data/market_movers.duckdb ' });
+    assert.equal(cfg.backend, 'duckdb-local');
+    assert.equal(cfg.target, './data/market_movers.duckdb');
+    assert.equal(cfg.database, 'market_movers.duckdb');
+  });
+
+  it('connects to MotherDuck when a token is set, defaulting the database name', () => {
+    const cfg = resolveDuckDbConfig({ MOTHERDUCK_TOKEN: ' ' + TOKEN + ' ', DUCKDB_PATH: './ignored.duckdb' });
+    assert.equal(cfg.backend, 'motherduck');
+    assert.equal(cfg.target, 'md:market-movers-db');
+    assert.equal(cfg.database, 'market-movers-db');
+    assert.equal(cfg.token, TOKEN);
+    assert.equal(cfg.configError, undefined);
+  });
+
+  it('accepts MOTHERDUCK_DB with or without the md: prefix and rejects odd names', () => {
+    assert.equal(resolveDuckDbConfig({ MOTHERDUCK_TOKEN: 't', MOTHERDUCK_DB: 'md:other_db' }).target, 'md:other_db');
+    assert.equal(resolveDuckDbConfig({ MOTHERDUCK_TOKEN: 't', MOTHERDUCK_DB: 'plain' }).target, 'md:plain');
+    const bad = resolveDuckDbConfig({ MOTHERDUCK_TOKEN: 't', MOTHERDUCK_DB: 'db?motherduck_token=x&y' });
+    assert.equal(bad.target, 'md:market-movers-db');
+    assert.match(bad.configError ?? '', /MOTHERDUCK_DB/);
+  });
+
+  it('reads process.env by default', () => {
+    const saved = { t: process.env.MOTHERDUCK_TOKEN, p: process.env.DUCKDB_PATH };
+    delete process.env.MOTHERDUCK_TOKEN;
+    delete process.env.DUCKDB_PATH;
+    try {
+      assert.equal(resolveDuckDbConfig().backend, 'duckdb-memory');
+    } finally {
+      if (saved.t !== undefined) process.env.MOTHERDUCK_TOKEN = saved.t;
+      if (saved.p !== undefined) process.env.DUCKDB_PATH = saved.p;
+    }
+  });
+});
+
+describe('secret redaction', () => {
+  it('removes the token, its URL-encoded form, JWTs, bearer headers and token parameters', () => {
+    const raw =
+      'failed md:db?motherduck_token=' + TOKEN + ' with ' + encodeURIComponent('a b+c') +
+      ' Authorization: Bearer abc.def-ghi token=xyz123 ' + TOKEN + ' ' + 'x'.repeat(50);
+    const out = redactSecrets(raw, [TOKEN, 'a b+c', '']);
+    assert.ok(!out.includes(TOKEN));
+    assert.ok(!out.includes('eyJ'));
+    assert.ok(!out.includes('xyz123'));
+    assert.ok(!out.includes('abc.def-ghi'));
+    assert.ok(!out.includes('a%20b%2Bc'));
+    assert.ok(!out.includes('x'.repeat(50)));
+    assert.match(out, /\[redacted\]/);
+  });
+
+  it('hides server file paths but keeps URLs readable', () => {
+    assert.equal(
+      redactSecrets('load "/home/app/.duckdb/extensions/v2/motherduck.duckdb_extension" failed: http://api.motherduck.com/extension_version'),
+      'load "[path]" failed: http://api.motherduck.com/extension_version'
+    );
+  });
+
+  it('keeps messages readable and is one line, capped in length', () => {
+    assert.equal(sanitizeError(new Error('IO Error: no route\nsecond line')), 'IO Error: no route');
+    assert.equal(sanitizeError('plain string'), 'plain string');
+    assert.equal(sanitizeError(new Error('')), 'unknown error');
+    const long = sanitizeError(new Error('word '.repeat(200)));
+    assert.ok(long.length <= 301 && long.endsWith('…'));
+  });
+});
+
+describe('withTimeout', () => {
+  it('passes results through and rejects slow work', async () => {
+    assert.equal(await withTimeout(Promise.resolve(7), 50, 'x'), 7);
+    await assert.rejects(withTimeout(new Promise(() => undefined), 10, 'slow op'), /slow op timed out after 10 ms/);
+  });
+});
+
+describe('DuckDbStore on a real in-memory database', () => {
+  it('creates the price_bars table idempotently with the documented columns', async () => {
+    const store = await memoryStore();
+    assert.match(PRICE_BARS_DDL, /PRIMARY KEY \(ticker, "interval", ts_ms\)/);
+    assert.equal(store.isConnected(), true);
+    assert.equal(await store.ready(), true);
+    assert.deepEqual(await store.getBars('BTC-USD', '1h', 0, 10 * H), {
+      t: [],
+      c: [],
+      source: null,
+      latestFetchedAtMs: null,
+    });
+  });
+
+  it('upserts and reads back only the requested range, ordered by time', async () => {
+    const store = await memoryStore();
+    const t = [5 * H, 1 * H, 3 * H, 2 * H, 4 * H];
+    const c = [50.5, 10.5, 30.5, 20.5, 40.5];
+    assert.equal(await store.upsertBars('BTC-USD', '1h', { t, c }, 'src A', 111), 5);
+    await store.upsertBars('ETH-USD', '1h', { t: [3 * H], c: [999] }, 'other', 222);
+    await store.upsertBars('BTC-USD', '1d', { t: [3 * H], c: [888] }, 'daily', 333);
+
+    const got = await store.getBars('BTC-USD', '1h', 2 * H, 4 * H);
+    assert.deepEqual(got.t, [2 * H, 3 * H, 4 * H]);
+    assert.deepEqual(got.c, [20.5, 30.5, 40.5]);
+    assert.equal(got.source, 'src A');
+    assert.equal(got.latestFetchedAtMs, 111);
+    assert.deepEqual((await store.getBars('BTC-USD', '1h', 6 * H, 9 * H)).t, []);
+    assert.deepEqual((await store.getBars('BTC-USD', '1d', 0, 9 * H)).c, [888]);
+  });
+
+  it('is idempotent: re-upserting replaces rows instead of duplicating them', async () => {
+    const store = await memoryStore();
+    await store.upsertBars('SPY', '1h', { t: [H, 2 * H], c: [1, 2] }, 'first', 100);
+    await store.upsertBars('SPY', '1h', { t: [H, 2 * H], c: [1, 2] }, 'first', 100);
+    await store.upsertBars('SPY', '1h', { t: [2 * H, 3 * H], c: [22, 3] }, 'second', 200);
+    const got = await store.getBars('SPY', '1h', 0, 10 * H);
+    assert.deepEqual(got.t, [H, 2 * H, 3 * H]);
+    assert.deepEqual(got.c, [1, 22, 3]);
+    assert.equal(got.source, 'second');
+    assert.equal(got.latestFetchedAtMs, 200);
+    assert.equal((await store.getHealth()).barCount, 3);
+  });
+
+  it('de-duplicates timestamps inside one batch and drops non-finite or unmatched values', async () => {
+    const store = await memoryStore();
+    const n = await store.upsertBars(
+      'SPY',
+      '1h',
+      { t: [H, H, 2 * H, Number.NaN, 3 * H, 4 * H], c: [1, 9, Number.POSITIVE_INFINITY, 5, 3, 4, 99] },
+      's',
+      1
+    );
+    assert.equal(n, 3);
+    const got = await store.getBars('SPY', '1h', 0, 10 * H);
+    assert.deepEqual(got.t, [H, 3 * H, 4 * H]);
+    assert.deepEqual(got.c, [9, 3, 4]);
+    assert.equal(await store.upsertBars('SPY', '1h', { t: [], c: [] }, 's', 1), 0);
+  });
+
+  it('treats SQL metacharacters in ticker and source as plain data', async () => {
+    const store = await memoryStore();
+    const evil = "X'); DROP TABLE price_bars; --";
+    await store.upsertBars(evil, '1h', { t: [H], c: [1] }, evil, 1);
+    assert.equal((await store.getBars(evil, '1h', 0, 2 * H)).source, evil);
+    assert.equal((await store.getHealth()).connected, true);
+  });
+
+  it('writes large batches in chunks and serialises concurrent writers', async () => {
+    const store = await memoryStore();
+    const total = UPSERT_CHUNK_SIZE * 2 + 17;
+    const t = Array.from({ length: total }, (_, i) => i * H);
+    const c = t.map((_, i) => i + 0.25);
+    const other = { t: [0, H], c: [7, 8] };
+    const results = await Promise.all([
+      store.upsertBars('BIG', '1h', { t, c }, 'big', 1),
+      store.upsertBars('SMALL', '1h', other, 'small', 2),
+      store.upsertBars('SMALL', '1h', other, 'small', 3),
+    ]);
+    assert.deepEqual(results, [total, 2, 2]);
+    assert.equal((await store.getBars('BIG', '1h', 0, total * H)).t.length, total);
+    assert.equal((await store.getHealth()).barCount, total + 2);
+  });
+
+  it('reports health with a bar count, caches it for 30 s and refreshes after a write', async () => {
+    let nowMs = 1_000_000;
+    const store = track(new DuckDbStore(memoryConfig, { now: () => nowMs }));
+    const first = await store.getHealth();
+    assert.deepEqual(first, { backend: 'duckdb-memory', connected: true, database: ':memory:', barCount: 0 });
+    assert.equal(await store.getHealth(), first, 'served from the cache');
+    assert.equal(await store.ping(), first);
+    await store.upsertBars('SPY', '1d', { t: [H], c: [1] }, 's', 1);
+    assert.equal((await store.getHealth()).barCount, 1, 'a write invalidates the cached count');
+    nowMs += 31_000;
+    assert.notEqual(await store.getHealth(), first);
+  });
+
+  it('shares one in-flight health check between concurrent callers', async () => {
+    const store = track(new DuckDbStore(memoryConfig));
+    const [a, b] = await Promise.all([store.getHealth(), store.getHealth()]);
+    assert.equal(a, b);
+  });
+
+  it('persists to a local file across store instances and creates parent folders', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt-duckdb-'));
+    const file = path.join(dir, 'nested', 'bars.duckdb');
+    try {
+      const cfg = resolveDuckDbConfig({ DUCKDB_PATH: file });
+      const writer = new DuckDbStore(cfg, { warn: () => undefined });
+      assert.equal(await writer.ready(), true);
+      await writer.upsertBars('SPY', '1d', { t: [H], c: [42] }, 'file', 5);
+      await writer.close();
+      const reader = track(new DuckDbStore(cfg));
+      assert.equal(await reader.ready(), true);
+      assert.deepEqual((await reader.getBars('SPY', '1d', 0, 2 * H)).c, [42]);
+      assert.deepEqual(await reader.getHealth(), {
+        backend: 'duckdb-local',
+        connected: true,
+        database: 'bars.duckdb',
+        barCount: 1,
+      });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses reads and writes after close and is safe to close twice', async () => {
+    const store = await memoryStore();
+    await store.close();
+    await store.close();
+    assert.equal(store.isConnected(), false);
+    assert.equal(await store.ready(), false);
+    await assert.rejects(store.getBars('SPY', '1d', 0, 1), /not connected/);
+    await assert.rejects(store.upsertBars('SPY', '1d', { t: [1], c: [1] }, 's', 1), /not connected/);
+    assert.deepEqual(await store.getHealth(), {
+      backend: 'duckdb-memory',
+      connected: false,
+      database: ':memory:',
+      error: 'store closed',
+    });
+  });
+
+  it('never exposes connection details through JSON or inspect', async () => {
+    const store = track(new DuckDbStore(mdConfig, { createInstance: async () => fakeInstance(), warn: () => undefined }));
+    await store.ready();
+    const dump = JSON.stringify(store) + inspect(store, { depth: 6, showHidden: true });
+    assert.ok(!dump.includes(TOKEN));
+    assert.deepEqual(JSON.parse(JSON.stringify(store)), {
+      backend: 'motherduck',
+      database: 'market-movers-db',
+      connected: true,
+    });
+  });
+});
+
+describe('DuckDbStore graceful degradation (MotherDuck failures)', () => {
+  const leakyError = (): Error =>
+    new Error('Connection failed for md:market-movers-db?motherduck_token=' + TOKEN + ' using ' + TOKEN + '\nstack');
+
+  it('stays disconnected with a sanitized error when the token is rejected', async () => {
+    const warnings: string[] = [];
+    const calls: { target: string; options?: Record<string, string> }[] = [];
+    const createInstance: CreateInstance = async (target, options) => {
+      calls.push({ target, ...(options ? { options } : {}) });
+      throw leakyError();
+    };
+    const store = track(new DuckDbStore(mdConfig, { createInstance, warn: (m) => warnings.push(m) }));
+    assert.equal(await store.ready(), false);
+    assert.equal(store.isConnected(), false);
+    assert.deepEqual(calls, [{ target: 'md:market-movers-db', options: { motherduck_token: TOKEN } }]);
+
+    const health = await store.getHealth();
+    assert.equal(health.connected, false);
+    assert.equal(health.backend, 'motherduck');
+    assert.equal(health.database, 'market-movers-db');
+    assert.equal(health.barCount, undefined);
+    const everything = JSON.stringify(health) + warnings.join('\n');
+    assert.ok(!everything.includes(TOKEN), 'token must never appear in health output or logs');
+    assert.ok(!everything.includes('motherduck_token=' + TOKEN));
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0]!, /continuing without it/);
+    await assert.rejects(store.getBars('SPY', '1d', 0, 1), /not connected/);
+  });
+
+  it('retries only after the cool-down and then recovers', async () => {
+    let nowMs = 0;
+    let attempts = 0;
+    const createInstance: CreateInstance = async () => {
+      attempts++;
+      if (attempts === 1) throw new Error('temporary outage');
+      return fakeInstance();
+    };
+    const store = track(
+      new DuckDbStore(mdConfig, { createInstance, now: () => nowMs, reconnectCooldownMs: 60_000, warn: () => undefined })
+    );
+    assert.equal(await store.ready(), false);
+    nowMs = 59_000;
+    assert.equal(await store.ready(), false);
+    assert.equal(attempts, 1, 'no hammering during the cool-down');
+    nowMs = 61_000;
+    assert.equal(await store.ready(), true);
+    assert.equal(attempts, 2);
+    assert.equal(store.isConnected(), true);
+  });
+
+  it('falls back to a connection-string token only when the option is not recognised', async () => {
+    const targets: string[] = [];
+    const createInstance: CreateInstance = async (target, options) => {
+      targets.push(target);
+      if (options) throw new Error('Invalid Input Error: The following options were not recognized: motherduck_token');
+      return fakeInstance();
+    };
+    const store = track(new DuckDbStore(mdConfig, { createInstance, warn: () => undefined }));
+    assert.equal(await store.ready(), true);
+    assert.deepEqual(targets, ['md:market-movers-db', 'md:market-movers-db?motherduck_token=' + encodeURIComponent(TOKEN)]);
+  });
+
+  it('redacts the token even when the fallback connection fails', async () => {
+    const createInstance: CreateInstance = async (target, options) => {
+      if (options) throw new Error('options were not recognized');
+      throw new Error('cannot open ' + target);
+    };
+    const warnings: string[] = [];
+    const store = track(new DuckDbStore(mdConfig, { createInstance, warn: (m) => warnings.push(m) }));
+    assert.equal(await store.ready(), false);
+    const health = await store.getHealth();
+    assert.ok(!JSON.stringify(health).includes(TOKEN));
+    assert.ok(!warnings.join('').includes(TOKEN));
+    assert.match(health.error ?? '', /cannot open md:\[redacted\]/);
+  });
+
+  it('reports a configuration error instead of connecting', async () => {
+    let created = false;
+    const store = track(
+      new DuckDbStore(
+        { ...mdConfig, configError: 'MOTHERDUCK_DB must be a plain database name' },
+        { createInstance: async () => ((created = true), fakeInstance()), warn: () => undefined }
+      )
+    );
+    assert.equal(await store.ready(), false);
+    assert.equal(created, false);
+    assert.match((await store.getHealth()).error ?? '', /MOTHERDUCK_DB/);
+  });
+
+  it('survives a failing schema step and a failing first ping', async () => {
+    const ddlFails = track(
+      new DuckDbStore(memoryConfig, {
+        createInstance: async () => fakeInstance({ run: async () => { throw new Error('read-only database'); } }),
+        warn: () => undefined,
+      })
+    );
+    assert.equal(await ddlFails.ready(), false);
+    assert.equal((await ddlFails.getHealth()).error, 'read-only database');
+  });
+
+  it('reports "still connecting" instead of stalling when the connection is slow', async () => {
+    const store = track(
+      new DuckDbStore(mdConfig, { createInstance: () => new Promise(() => undefined), healthTimeoutMs: 20 })
+    );
+    void store.ready();
+    const health = await store.getHealth();
+    assert.equal(health.connected, false);
+    assert.equal(health.error, 'still connecting');
+  });
+
+  it('reports a timeout when the health query is slow, and failed pings and counts', async () => {
+    let mode: 'slow' | 'bad-ping' | 'count-fails' = 'slow';
+    const connection: Partial<ConnectionLike> = {
+      runAndReadAll: async (sql: string) => {
+        if (sql.includes('SELECT 1') && mode === 'slow' && healthPhase) return new Promise(() => undefined);
+        if (mode === 'bad-ping' && healthPhase && sql.includes('SELECT 1')) return { getRowObjectsJS: () => [{ ok: 2 }] };
+        if (mode === 'count-fails' && healthPhase && sql.includes('count')) throw new Error('catalog error ' + TOKEN);
+        return { getRowObjectsJS: () => [{ ok: 1, n: 0 }] };
+      },
+    };
+    let healthPhase = false;
+    const make = () =>
+      track(new DuckDbStore(mdConfig, { createInstance: async () => fakeInstance(connection), healthTimeoutMs: 20, healthTtlMs: 0, warn: () => undefined }));
+    const store = make();
+    await store.ready();
+    healthPhase = true;
+    assert.match((await store.getHealth()).error ?? '', /ping timed out/);
+    mode = 'bad-ping';
+    assert.match((await store.getHealth()).error ?? '', /unexpected ping result/);
+    mode = 'count-fails';
+    const failed = await store.getHealth();
+    assert.equal(failed.connected, false);
+    assert.ok(!JSON.stringify(failed).includes(TOKEN));
+  });
+
+  it('rolls back and sanitizes the error when a write fails, and keeps working afterwards', async () => {
+    const statements: string[] = [];
+    let failInsert = true;
+    const store = track(
+      new DuckDbStore(mdConfig, {
+        createInstance: async () =>
+          fakeInstance({
+            run: async (sql: string) => {
+              statements.push(sql.split(' ')[0]!);
+              if (sql.startsWith('INSERT') && failInsert) throw leakyError();
+              if (sql === 'ROLLBACK') throw new Error('no transaction is active');
+              return undefined;
+            },
+          }),
+        warn: () => undefined,
+      })
+    );
+    await store.ready();
+    await assert.rejects(
+      store.upsertBars('SPY', '1d', { t: [1], c: [1] }, 's', 1),
+      (err: Error) => !err.message.includes(TOKEN) && /Connection failed/.test(err.message)
+    );
+    assert.deepEqual(statements.slice(-3), ['BEGIN', 'INSERT', 'ROLLBACK']);
+    failInsert = false;
+    assert.equal(await store.upsertBars('SPY', '1d', { t: [1], c: [1] }, 's', 1), 1);
+    assert.equal(statements.at(-1), 'COMMIT');
+  });
+
+  it('sanitizes read errors', async () => {
+    const store = track(
+      new DuckDbStore(mdConfig, {
+        createInstance: async () =>
+          fakeInstance({
+            runAndReadAll: async (sql: string) => {
+              if (sql.includes('ts_ms')) throw leakyError();
+              return { getRowObjectsJS: () => [{ ok: 1, n: 0 }] };
+            },
+          }),
+        warn: () => undefined,
+      })
+    );
+    await store.ready();
+    await assert.rejects(store.getBars('SPY', '1d', 0, 1), (err: Error) => !err.message.includes(TOKEN));
+  });
+
+  it('close() during a connection attempt tears it down when it settles, tolerating native close errors', async () => {
+    const store = track(
+      new DuckDbStore(memoryConfig, {
+        createInstance: async () => ({
+          connect: async () => ({ ...(await fakeInstance().connect()), closeSync: () => { throw new Error('already closed'); } }),
+          closeSync: () => { throw new Error('already closed'); },
+        }),
+      })
+    );
+    const pending = store.ready();
+    await store.close();
+    assert.equal(await pending, false);
+    assert.equal(store.isConnected(), false);
+  });
+
+  it('close() does not wait for a connection that never settles, and a late failure is ignored', async () => {
+    let fail: (err: Error) => void = () => undefined;
+    const store = track(
+      new DuckDbStore(mdConfig, { createInstance: () => new Promise((_, reject) => (fail = reject)), warn: () => undefined })
+    );
+    const pending = store.ready();
+    await store.close();
+    fail(new Error('late failure'));
+    assert.equal(await pending, false);
+    assert.equal(store.isConnected(), false);
+  });
+});
+
+describe('default store', () => {
+  it('is a shared in-memory store when no MotherDuck token or file path is configured', async () => {
+    const saved = { t: process.env.MOTHERDUCK_TOKEN, p: process.env.DUCKDB_PATH };
+    delete process.env.MOTHERDUCK_TOKEN;
+    delete process.env.DUCKDB_PATH;
+    try {
+      await closeDefaultDuckDbStore();
+      const store = getDefaultDuckDbStore();
+      assert.equal(getDefaultDuckDbStore(), store);
+      assert.equal(store.backend, 'duckdb-memory');
+      assert.equal(await store.ready(), true);
+      await closeDefaultDuckDbStore();
+      await closeDefaultDuckDbStore();
+      assert.notEqual(getDefaultDuckDbStore(), store);
+    } finally {
+      await closeDefaultDuckDbStore();
+      if (saved.t !== undefined) process.env.MOTHERDUCK_TOKEN = saved.t;
+      if (saved.p !== undefined) process.env.DUCKDB_PATH = saved.p;
+    }
+  });
+});

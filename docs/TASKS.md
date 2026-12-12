@@ -34,6 +34,7 @@
 
 ### P1 — Production Persistence & Daily Operations
 
+- [ ] **DuckDB (in progress) / MotherDuck price-bar store (#47, tracer bullet)**: `server/duckdb-store.ts` persists closed price bars and serves closed historical windows without calling Coinbase / Yahoo / FRED; `/api/health` reports `db`. Still to do under #47: delta fetch of the open tail, `events` / `causal_links` / `pending_submissions` tables (after #36) and the ADR.
 - [ ] **Durable storage for Cloud Run**: Persist `market_graph.json` mutations to Firestore or Google Cloud Storage (GCS) so events added via the UI or uploaded spreadsheets survive Cloud Run scale-to-zero restarts.
 - [ ] **Environment-configured default feed URL**: Add optional `MARKET_FEED_URL` and `MARKET_FEED_REFRESH_MINUTES` env vars so new Cloud Run revisions auto-sync from a live Google Sheet CSV on cold start without manual reconfiguration.
 

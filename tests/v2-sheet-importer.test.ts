@@ -1247,6 +1247,119 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
     assert.equal(result.success, false);
     assert.ok(result.errors.some((error) => /personal portfolio\/trading data/.test(error.message)));
   });
+
+  it('allows corporate and institutional trade-quantity headlines', () => {
+    const notes = [
+      'Strategy (MSTR) 8-K: bought 500 BTC for about $24.1M',
+      'BlackRock holding 500000 BTC in IBIT',
+      'BlackRock holding 1,200 BTC in IBIT',
+      'Tesla sold 1000 BTC in Q2',
+      'Tesla sold 10,000 BTC in Q2',
+      "Strategy's 8-K: bought 500 BTC",
+      'El Salvador bought 500 BTC',
+    ];
+    const errors: V2ImportError[] = [];
+    const movers = parseMoversTab(
+      notes.map((note, index) => ({
+        id: `m${index + 1}`,
+        start_at: '2026-12-01T10:00:00Z',
+        short_text: 'Public filing',
+        long_text: note,
+        type: 'announcement',
+      })),
+      errors
+    );
+    assert.equal(errors.length, 0, errors.map((error) => `${error.row}: ${error.message}`).join('; '));
+    assert.equal(movers.length, notes.length);
+  });
+
+  it('rejects bare, first-person, and personal trade quantities', () => {
+    const notes = [
+      'bought 500 BTC',
+      'sold 100 shares at $50',
+      'sold 10,000 shares at $50',
+      'holding 2.5 ETH',
+      'I bought 0.5 BTC',
+      'I bought 500 BTC after Strategy 8-K',
+      'my note: Strategy bought 500 BTC',
+      'Alex sold 50 shares',
+      "Alex's note: Strategy bought 500 BTC",
+      "Alex\u2019s note: Strategy bought 500 BTC",
+      'own 10 BTC',
+      'Strategy own 500 BTC',
+      'own 10,000 BTC',
+    ];
+    for (const note of notes) {
+      const errors: V2ImportError[] = [];
+      const movers = parseMoversTab(
+        [{
+          id: 'm1',
+          start_at: '2026-12-01T10:00:00Z',
+          short_text: 'Headline',
+          long_text: note,
+          type: 'announcement',
+        }],
+        errors
+      );
+      assert.equal(movers.length, 0, note);
+      assert.match(errors[0]!.message, /personal portfolio\/trading data/);
+    }
+  });
+
+  it('allows an actors-tab organisation or regulator trade headline and still rejects a person', async () => {
+    const store = await memoryStore();
+    const headline = 'Strategy (MSTR) 8-K: bought 500 BTC for about $24.1M';
+    const result = await importV2Tabs(store, {
+      actors: [
+        { id: 'bitmine', name: 'BitMine', entity_type: 'organization' },
+        { id: 'authority', name: 'Example Authority', entity_type: 'regulator' },
+        { id: 'alex', name: 'Alex', entity_type: 'person' },
+      ],
+      movers: [
+        {
+          id: 'm-bitmine',
+          start_at: '2026-12-01T10:00:00Z',
+          short_text: 'BitMine ETH buy',
+          long_text: 'BitMine bought 10000 ETH',
+          type: 'announcement',
+        },
+        {
+          id: 'm-authority',
+          start_at: '2026-12-01T11:00:00Z',
+          short_text: 'Authority purchase',
+          long_text: 'Example Authority bought 1000 BTC',
+          type: 'announcement',
+        },
+        {
+          id: 'mov-20261207-strategy-mstr-8-k',
+          start_at: '2026-12-07T15:00:00Z',
+          short_text: 'Strategy 8-K BTC buy',
+          long_text: headline,
+          type: 'announcement',
+        },
+        {
+          id: 'm-alex',
+          start_at: '2026-12-01T12:00:00Z',
+          short_text: 'Personal name',
+          long_text: 'Alex sold 50 shares',
+          type: 'announcement',
+        },
+      ],
+      sources: [{
+        id: 'src-strategy-8k',
+        target_id: 'mov-20261207-strategy-mstr-8-k',
+        target_type: 'mover',
+        url: 'https://example.com/strategy-8k',
+        title: headline,
+        source_type: 'filing',
+      }],
+    });
+    assert.equal(result.errors.length, 1, JSON.stringify(result.errors));
+    assert.equal(result.errors[0]!.tab, 'movers');
+    assert.equal(result.errors[0]!.row, 5);
+    assert.match(result.errors[0]!.message, /personal portfolio\/trading data/);
+    assert.equal(result.success, false);
+  });
 });
 
 describe('price_delta, price_delta_pct, and bounce_back', () => {

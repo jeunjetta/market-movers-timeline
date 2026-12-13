@@ -303,6 +303,11 @@ export const PENDING_SUBMISSIONS_DDL = `CREATE TABLE IF NOT EXISTS pending_submi
   type VARCHAR NOT NULL,
   start_at TIMESTAMPTZ NOT NULL,
   source_urls VARCHAR[],
+  submitter_email VARCHAR,
+  submitter_name VARCHAR,
+  submitter_category VARCHAR,
+  submission_kind VARCHAR,
+  payload_json VARCHAR,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 )`;
 
@@ -344,6 +349,15 @@ export const PENDING_SUBMISSIONS_INDEX_DDL = [
   'CREATE INDEX IF NOT EXISTS idx_pending_status ON pending_submissions (status)',
   'CREATE INDEX IF NOT EXISTS idx_pending_submitter ON pending_submissions (submitter_id)',
 ];
+
+/** Columns added for visitor attribution (#48). Applied to tables created before those columns existed. */
+export const PENDING_SUBMISSION_ATTRIBUTION_COLUMNS = [
+  'submitter_email',
+  'submitter_name',
+  'submitter_category',
+  'submission_kind',
+  'payload_json',
+] as const;
 
 export const ALL_INDEX_DDL = [
   ...MOVERS_INDEX_DDL,
@@ -459,6 +473,11 @@ export interface PendingSubmission {
   type: string;
   start_at: Date;
   source_urls?: string[] | null;
+  submitter_email?: string | null;
+  submitter_name?: string | null;
+  submitter_category?: string | null;
+  submission_kind?: string | null;
+  payload_json?: string | null;
   created_at?: Date;
 }
 
@@ -522,6 +541,16 @@ function toOptionalString(v: unknown): string | null {
   if (v === null || v === undefined) return null;
   const s = String(v).trim();
   return s === '' ? null : s;
+}
+
+function toStringList(value: unknown): string[] | null {
+  if (value == null) return null;
+  if (Array.isArray(value)) return value.map((item) => String(item));
+  if (typeof value === 'object' && value !== null && 'items' in value) {
+    const items = (value as { items?: unknown }).items;
+    if (Array.isArray(items)) return items.map((item) => String(item));
+  }
+  return null;
 }
 
 function toDate(v: unknown): Date | null {
@@ -667,6 +696,11 @@ export class DuckDbStore implements PriceBarStore {
     await this.#write.run(
       'ALTER TABLE movers ADD COLUMN IF NOT EXISTS perceived_impact_pathway VARCHAR'
     );
+    for (const column of PENDING_SUBMISSION_ATTRIBUTION_COLUMNS) {
+      await this.#write.run(
+        `ALTER TABLE pending_submissions ADD COLUMN IF NOT EXISTS ${column} VARCHAR`
+      );
+    }
     await this.#migrateMoversLegacyColumns();
     await this.#migratePriceMoveColumns();
     for (const indexDdl of ALL_INDEX_DDL) {
@@ -1324,13 +1358,16 @@ export class DuckDbStore implements PriceBarStore {
             : null;
           await write.run(
             `INSERT INTO pending_submissions (id, submitter_id, submitted_at, status, reviewed_by, reviewed_at,
-             rejection_reason, short_text, long_text, type, start_at, source_urls, created_at)
-             VALUES ($1, $2, COALESCE($3, now()), $4, $5, $6, $7, $8, $9, $10, $11, $12, COALESCE($13, now()))`,
+             rejection_reason, short_text, long_text, type, start_at, source_urls,
+             submitter_email, submitter_name, submitter_category, submission_kind, payload_json, created_at)
+             VALUES ($1, $2, COALESCE($3, now()), $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, COALESCE($18, now()))`,
             [
               sub.id, sub.submitter_id, sub.submitted_at?.toISOString() ?? null, sub.status,
               sub.reviewed_by ?? null, sub.reviewed_at?.toISOString() ?? null, sub.rejection_reason ?? null,
               sub.short_text, sub.long_text, sub.type, sub.start_at.toISOString(),
-              sourceUrls, createdAt,
+              sourceUrls, sub.submitter_email ?? null, sub.submitter_name ?? null,
+              sub.submitter_category ?? null, sub.submission_kind ?? null, sub.payload_json ?? null,
+              createdAt,
             ]
           );
         }
@@ -1342,6 +1379,43 @@ export class DuckDbStore implements PriceBarStore {
       }
     };
     return this.#enqueueWrite(run);
+  }
+
+  /** Read one moderation row, including verified visitor attribution. */
+  async getPendingSubmission(id: string): Promise<PendingSubmission | null> {
+    const read = this.#requireRead();
+    const result = await read.runAndReadAll(
+      `SELECT id, submitter_id, submitted_at, status, reviewed_by, reviewed_at, rejection_reason,
+              short_text, long_text, type, start_at, source_urls,
+              submitter_email, submitter_name, submitter_category, submission_kind, payload_json, created_at
+       FROM pending_submissions
+       WHERE id = $1`,
+      [id]
+    );
+    const row = result.getRowObjectsJS()[0];
+    if (!row) return null;
+    const status = String(row.status ?? 'pending');
+    const normalizedStatus = status === 'approved' || status === 'rejected' ? status : 'pending';
+    return {
+      id: String(row.id),
+      submitter_id: String(row.submitter_id ?? ''),
+      submitted_at: toDate(row.submitted_at) ?? undefined,
+      status: normalizedStatus,
+      reviewed_by: toOptionalString(row.reviewed_by),
+      reviewed_at: toDate(row.reviewed_at),
+      rejection_reason: toOptionalString(row.rejection_reason),
+      short_text: String(row.short_text ?? ''),
+      long_text: String(row.long_text ?? ''),
+      type: String(row.type ?? ''),
+      start_at: toDate(row.start_at) ?? new Date(0),
+      source_urls: toStringList(row.source_urls),
+      submitter_email: toOptionalString(row.submitter_email),
+      submitter_name: toOptionalString(row.submitter_name),
+      submitter_category: toOptionalString(row.submitter_category),
+      submission_kind: toOptionalString(row.submission_kind),
+      payload_json: toOptionalString(row.payload_json),
+      created_at: toDate(row.created_at) ?? undefined,
+    };
   }
 
   /**

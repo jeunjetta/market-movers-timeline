@@ -63,6 +63,7 @@ export interface EventDetailPanelProps {
     label: string;
   }) => Promise<void>;
   onDeleteEntityRelation: (id: string) => Promise<void>;
+  onSubmitComment?: (eventId: string, text: string) => Promise<void>;
 }
 
 const MiniWindowSparkline: React.FC<{
@@ -133,6 +134,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
   onDeleteEvent,
   onCreateEntityRelation,
   onDeleteEntityRelation,
+  onSubmitComment,
 }) => {
   // Event causal link creation state
   const [linkTargetId, setLinkTargetId] = useState<string>('');
@@ -142,6 +144,9 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
   );
   const [linkLabel, setLinkLabel] = useState<string>('');
   const [submittingLink, setSubmittingLink] = useState(false);
+  const [commentText, setCommentText] = useState('');
+  const [commentNotice, setCommentNotice] = useState<string | null>(null);
+  const [submittingComment, setSubmittingComment] = useState(false);
 
   // Entity-to-entity relation creation state
   const [relTargetEntity, setRelTargetEntity] = useState<string>('');
@@ -291,6 +296,8 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
         });
         setRelTargetEntity('');
         setRelLabel('');
+      } catch {
+        // The page status line reports the reason.
       } finally {
         setSubmittingRel(false);
       }
@@ -550,6 +557,8 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
       });
       setLinkTargetId('');
       setLinkLabel('');
+    } catch {
+      // The page status line reports the reason.
     } finally {
       setSubmittingLink(false);
     }
@@ -950,6 +959,52 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
               ))}
             </ul>
           </div>
+        )}
+
+        {onSubmitComment && (
+          <form
+            className="pt-2 border-t border-[#EDF1F5] space-y-1.5"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const text = commentText.trim();
+              if (!text || submittingComment) return;
+              setSubmittingComment(true);
+              setCommentNotice(null);
+              void onSubmitComment(selectedEvent.id, text)
+                .then(() => {
+                  setCommentText('');
+                  setCommentNotice('Submitted for review.');
+                })
+                .catch((err: unknown) => {
+                  setCommentNotice(err instanceof Error ? err.message : 'Could not submit the comment.');
+                })
+                .finally(() => setSubmittingComment(false));
+            }}
+          >
+            <label htmlFor="visitor-comment" className="text-[11px] font-semibold uppercase tracking-wider text-[#526478]">
+              Comment
+            </label>
+            <textarea
+              id="visitor-comment"
+              value={commentText}
+              onChange={(event) => setCommentText(event.target.value)}
+              rows={2}
+              placeholder="Add context for this event"
+              className="w-full px-2 py-1.5 text-xs bg-white border border-[#DDE4EC] rounded text-[#142130] placeholder:text-[#64748B] focus:outline-none focus:border-[#0F766E]"
+            />
+            <div className="flex items-center justify-between gap-2">
+              <p role="status" className="text-[11px] text-[#526478] min-w-0">
+                {commentNotice}
+              </p>
+              <button
+                type="submit"
+                disabled={submittingComment || !commentText.trim()}
+                className="shrink-0 inline-flex items-center px-2.5 py-1 text-xs font-semibold bg-[#2546A6] text-white rounded-lg hover:bg-[#1E3A8A] disabled:opacity-50"
+              >
+                Submit
+              </button>
+            </div>
+          </form>
         )}
 
         {selectedEvent.addedBy !== 'sheet' && (

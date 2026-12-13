@@ -9,18 +9,25 @@
  * - `GET    /api/market/tickers`              -> Curated multi-ticker registry (strict allowlist)
  * - `GET    /api/market/prices`               -> Cached columnar price series (`?tickers=&from=&to=&interval=`)
  * - `GET    /api/market/stream`               -> SSE stream: `init` (on connect) then `update` (every change), both carrying `meta`
- * - `POST   /api/market/events`               -> Add a market event (with optional links)
- * - `DELETE /api/market/events/:id`           -> Delete a market event
- * - `POST   /api/market/edges`                -> Add a causal relationship edge
- * - `DELETE /api/market/edges/:id`            -> Delete a causal relationship edge
- * - `POST   /api/market/entity-relations`     -> Add an entity relationship
- * - `DELETE /api/market/entity-relations/:id` -> Delete an entity relationship
- * - `POST   /api/market/import`               -> Import events from a CSV/XLSX/JSON upload
- * - `POST   /api/market/sync-config`          -> Save live auto-sync feed URL and interval
- * - `POST   /api/market/sync-now`             -> Trigger an immediate sync from the configured feed
- * - `POST   /api/market/sync-source`          -> Configure and immediately sync the live feed
- * - `POST   /api/market/reset`                -> Reset the dataset to the bundled seed spreadsheet
- * - `POST   /api/market/research`             -> Gemini online research for a market event
+ * - `GET    /api/auth/config`                 -> Public Clerk publishable key (if set) and `authConfigured` boolean
+ * - `POST   /api/market/events`               -> Queue an event proposal (pending_submissions; auth required)
+ * - `PATCH  /api/market/events/:id`           -> Queue an event edit
+ * - `DELETE /api/market/events/:id`           -> Queue an event removal
+ * - `POST   /api/market/comments`             -> Queue a comment
+ * - `PATCH  /api/market/comments/:id`         -> Queue a comment edit
+ * - `DELETE /api/market/comments/:id`         -> Queue a comment removal
+ * - `POST   /api/market/edges`                -> Queue a causal-link suggestion
+ * - `PATCH  /api/market/edges/:id`            -> Queue a causal-link edit
+ * - `DELETE /api/market/edges/:id`            -> Queue a causal-link removal
+ * - `POST   /api/market/entity-relations`     -> Queue an entity-relation suggestion
+ * - `PATCH  /api/market/entity-relations/:id` -> Queue an entity-relation edit
+ * - `DELETE /api/market/entity-relations/:id` -> Queue an entity-relation removal
+ * - `POST   /api/market/import`               -> Import events (operator session required)
+ * - `POST   /api/market/sync-config`          -> Save live auto-sync feed URL and interval (operator)
+ * - `POST   /api/market/sync-now`             -> Trigger an immediate sync from the configured feed (operator)
+ * - `POST   /api/market/sync-source`          -> Configure and immediately sync the live feed (operator)
+ * - `POST   /api/market/reset`                -> Reset the dataset to the bundled seed spreadsheet (operator)
+ * - `POST   /api/market/research`             -> Gemini online research for a market event (signed-in visitor)
  */
 
 import crypto from 'node:crypto';
@@ -28,6 +35,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isClerkSecretConfigured, publicClerkPublishableKey, requireAuth, type AuthUser } from './auth.js';
 import { loadServerConfig, resolveRuntimeApiKey, type ServerConfig } from './config.js';
 import { buildMeta, withMeta } from './build-meta.js';
 import { CURRENT_SCHEMA_VERSION, marketGraphStore } from './market-graph-store.js';
@@ -52,6 +60,11 @@ import {
   V2SheetInputError,
   type V2TabName,
 } from './v2-sheet-importer.js';
+import {
+  buildVisitorSubmission,
+  serializeQueuedSubmission,
+  type SubmissionKind,
+} from './visitor-submissions.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -107,7 +120,7 @@ function buildCorsHeaders(req?: http.IncomingMessage): Record<string, string> {
         return {
           'Access-Control-Allow-Origin': origin,
           'Vary': 'Origin',
-          'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
+          'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
           'Access-Control-Allow-Headers': 'Content-Type, Authorization',
         };
       }
@@ -202,6 +215,49 @@ export function v2ImportAuthorization(
     return { ok: false, status: 401, error: 'Unauthorized' };
   }
   return { ok: true };
+}
+
+export const OPERATOR_PATHS = new Set([
+  '/api/market/import',
+  '/api/market/sync-config',
+  '/api/market/sync-now',
+  '/api/market/sync-source',
+  '/api/market/reset',
+]);
+
+function isMarketMutation(method: string, pathname: string): boolean {
+  return (
+    pathname.startsWith('/api/market/') &&
+    (method === 'POST' || method === 'PATCH' || method === 'DELETE')
+  );
+}
+
+function visitorWriteTarget(
+  method: string,
+  pathname: string
+): { kind: SubmissionKind; targetId?: string } | null {
+  if (method === 'POST' && pathname === '/api/market/events') return { kind: 'event' };
+  if (method === 'POST' && pathname === '/api/market/comments') return { kind: 'comment' };
+  if (method === 'POST' && pathname === '/api/market/edges') return { kind: 'causal_link' };
+  if (method === 'POST' && pathname === '/api/market/entity-relations') return { kind: 'entity_relation' };
+
+  const routed: Array<{ prefix: string; update: SubmissionKind; remove: SubmissionKind }> = [
+    { prefix: '/api/market/events/', update: 'event_update', remove: 'event_delete' },
+    { prefix: '/api/market/comments/', update: 'comment_update', remove: 'comment_delete' },
+    { prefix: '/api/market/edges/', update: 'causal_link_update', remove: 'causal_link_delete' },
+    {
+      prefix: '/api/market/entity-relations/',
+      update: 'entity_relation_update',
+      remove: 'entity_relation_delete',
+    },
+  ];
+  for (const route of routed) {
+    if (!pathname.startsWith(route.prefix)) continue;
+    const targetId = decodeURIComponent(pathname.slice(route.prefix.length)).trim();
+    if (method === 'PATCH') return { kind: route.update, targetId };
+    if (method === 'DELETE') return { kind: route.remove, targetId };
+  }
+  return null;
 }
 
 export function parseMoversLimit(
@@ -333,6 +389,7 @@ export function createApiHandler(
           status: 'ok',
           model: config.modelName,
           hasApiKey: config.hasApiKey,
+          authConfigured: isClerkSecretConfigured(),
           marketEventsCount: marketGraphStore.getDataset().events.length,
           db,
           meta: buildMeta({
@@ -340,6 +397,19 @@ export function createApiHandler(
             pricesFetchedAt: marketGraphStore.getPricesFetchedAt(),
             schemaVersion: CURRENT_SCHEMA_VERSION,
           }),
+        },
+        req
+      );
+      return true;
+    }
+
+    if (pathname === '/api/auth/config' && method === 'GET') {
+      sendJson(
+        res,
+        200,
+        {
+          publishableKey: publicClerkPublishableKey(),
+          authConfigured: isClerkSecretConfigured(),
         },
         req
       );
@@ -486,127 +556,57 @@ export function createApiHandler(
       return true;
     }
 
-    if (pathname === '/api/market/events' && method === 'POST') {
-      try {
-        const body = await readJsonBody(req);
-        const eventInput = (typeof body.event === 'object' && body.event !== null
-          ? body.event
-          : body) as Record<string, unknown>;
-        const title = String(eventInput.title ?? '').trim();
-        const date = String(eventInput.date ?? '').trim();
-        if (!title || !date) {
-          sendJson(res, 400, { error: 'Both `title` and `date` are required.' }, req);
+    let authUser: AuthUser | null = null;
+    if (isMarketMutation(method, pathname)) {
+      authUser = await requireAuth(req, res, buildCorsHeaders(req));
+      if (!authUser) return true;
+      if (OPERATOR_PATHS.has(pathname) && authUser.role !== 'operator') {
+        sendJson(res, 403, { error: 'Forbidden' }, req);
+        return true;
+      }
+    }
+
+    const queuedWrite = visitorWriteTarget(method, pathname);
+    if (queuedWrite && authUser) {
+      let body: Record<string, unknown> = {};
+      if (method !== 'DELETE') {
+        try {
+          body = await readJsonBody(req);
+        } catch {
+          sendJson(res, 400, { error: 'Invalid JSON body' }, req);
           return true;
         }
-        const links = Array.isArray(body.links)
-          ? (body.links as Array<{
-              targetEventId: string;
-              direction: 'outgoing' | 'incoming';
-              type: 'triggered' | 'amplified' | 'preceded' | 'mitigated';
-              label: string;
-              strength?: 1 | 2 | 3;
-            }>)
-          : [];
-        const result = marketGraphStore.addEvent(
-          {
-            ...eventInput,
-            title,
-            date,
-          },
-          links
+        if (queuedWrite.kind === 'event' && typeof body.event === 'object' && body.event !== null) {
+          body = { ...body, ...(body.event as Record<string, unknown>) };
+        }
+      }
+      const knownEventIds = new Set(marketGraphStore.getDataset().events.map((event) => event.id));
+      const built = buildVisitorSubmission({
+        user: authUser,
+        kind: queuedWrite.kind,
+        body,
+        targetId: queuedWrite.targetId,
+        knownEventIds,
+      });
+      if (!built.ok) {
+        sendJson(res, 400, { error: built.error }, req);
+        return true;
+      }
+      if (!(dbStore instanceof DuckDbStore) || !(await dbStore.ready())) {
+        sendJson(res, 503, { error: 'DuckDB store unavailable' }, req);
+        return true;
+      }
+      try {
+        await dbStore.upsertPendingSubmissions([built.submission]);
+        sendJson(
+          res,
+          201,
+          { ok: true, queued: true, submission: serializeQueuedSubmission(built.submission) },
+          req
         );
-        sendJson(res, 201, result, req);
-        return true;
-      } catch (err) {
-        const message = err instanceof Error ? err.message : 'Failed to add market event.';
-        sendJson(res, 400, { error: message }, req);
-        return true;
+      } catch {
+        sendJson(res, 500, { error: 'Failed to save submission' }, req);
       }
-    }
-
-    if (pathname.startsWith('/api/market/events/') && method === 'DELETE') {
-      const id = decodeURIComponent(pathname.slice('/api/market/events/'.length)).trim();
-      if (!id) {
-        sendJson(res, 400, { error: 'Missing event ID.' }, req);
-        return true;
-      }
-      const dataset = marketGraphStore.deleteEvent(id);
-      sendJson(res, 200, { ok: true, dataset }, req);
-      return true;
-    }
-
-    if (pathname === '/api/market/edges' && method === 'POST') {
-      try {
-        const body = await readJsonBody(req);
-        const source = String(body.source ?? '').trim();
-        const target = String(body.target ?? '').trim();
-        const type = String(body.type ?? 'preceded').trim() as
-          | 'triggered'
-          | 'amplified'
-          | 'preceded'
-          | 'mitigated';
-        const label = String(body.label ?? '').trim();
-        const strength = (Number(body.strength ?? 2) || 2) as 1 | 2 | 3;
-        const notes = typeof body.notes === 'string' ? body.notes : undefined;
-        const dataset = marketGraphStore.addEdge({ source, target, type, label, strength, notes });
-        sendJson(res, 201, { ok: true, dataset }, req);
-        return true;
-      } catch (err) {
-        const message = err instanceof Error ? err.message : 'Failed to add relationship edge.';
-        sendJson(res, 400, { error: message }, req);
-        return true;
-      }
-    }
-
-    if (pathname.startsWith('/api/market/edges/') && method === 'DELETE') {
-      const id = decodeURIComponent(pathname.slice('/api/market/edges/'.length)).trim();
-      if (!id) {
-        sendJson(res, 400, { error: 'Missing edge ID.' }, req);
-        return true;
-      }
-      const dataset = marketGraphStore.deleteEdge(id);
-      sendJson(res, 200, { ok: true, dataset }, req);
-      return true;
-    }
-
-    if (pathname === '/api/market/entity-relations' && method === 'POST') {
-      try {
-        const body = await readJsonBody(req);
-        const sourceEntity = String(body.sourceEntity ?? '').trim();
-        const targetEntity = String(body.targetEntity ?? '').trim();
-        const type = String(body.type ?? 'acquaintance_of').trim() as
-          | 'affiliated_with'
-          | 'acquaintance_of'
-          | 'competes_with'
-          | 'collaborates_with';
-        const label = String(body.label ?? '').trim();
-        const sourceType = body.sourceType as 'organisation' | 'person' | 'regulator' | 'market_group' | undefined;
-        const targetType = body.targetType as 'organisation' | 'person' | 'regulator' | 'market_group' | undefined;
-        const dataset = marketGraphStore.addEntityRelation({
-          sourceEntity,
-          targetEntity,
-          sourceType,
-          targetType,
-          type,
-          label,
-        });
-        sendJson(res, 201, { ok: true, dataset }, req);
-        return true;
-      } catch (err) {
-        const message = err instanceof Error ? err.message : 'Failed to add entity relationship.';
-        sendJson(res, 400, { error: message }, req);
-        return true;
-      }
-    }
-
-    if (pathname.startsWith('/api/market/entity-relations/') && method === 'DELETE') {
-      const id = decodeURIComponent(pathname.slice('/api/market/entity-relations/'.length)).trim();
-      if (!id) {
-        sendJson(res, 400, { error: 'Missing entity relation ID.' }, req);
-        return true;
-      }
-      const dataset = marketGraphStore.deleteEntityRelation(id);
-      sendJson(res, 200, { ok: true, dataset }, req);
       return true;
     }
 

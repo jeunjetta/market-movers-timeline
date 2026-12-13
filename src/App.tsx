@@ -32,6 +32,8 @@ import { EventDetailPanel } from './components/EventDetailPanel';
 import { EventsLedgerView } from './components/EventsLedgerView';
 import { ResearchAndAddModal, type ModalTab } from './components/ResearchAndAddModal';
 import { LastUpdatedBadge } from './components/LastUpdatedBadge';
+import { VisitorAuthControls } from './components/VisitorAuthControls';
+import { authorizedJsonHeaders, visitorWriteErrorMessage } from './lib/api-auth';
 import { connectDatasetStream } from './lib/dataset-stream';
 import { isChartV2Search } from './lib/chart-v2-flag';
 
@@ -88,6 +90,7 @@ export default function App() {
   // Modal state
   const [modalOpen, setModalOpen] = useState<boolean>(false);
   const [modalTab, setModalTab] = useState<ModalTab>('research');
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
 
   const pickDefaultEventId = useCallback((data: MarketGraphDataset): string | null => {
     // Prefer a high-impact real event with rich causal & entity connections (Dec 3 NSA/CISA PQC statement or Dec 4 $41.6k crash)
@@ -254,25 +257,29 @@ export default function App() {
   }) => {
     const res = await fetch('/api/market/events', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await authorizedJsonHeaders(),
       body: JSON.stringify(payload),
     });
-    const json = await res.json();
-    if (!res.ok) throw new Error(json.error || 'Failed to add event');
-    if (json.dataset) setDataset(json.dataset as MarketGraphDataset);
-    if (json.event?.id) handleSelectEvent(json.event.id as string);
+    const json = (await res.json()) as { error?: string; queued?: boolean };
+    if (!res.ok) {
+      throw new Error(visitorWriteErrorMessage(res.status, json.error || 'Failed to submit event'));
+    }
+    if (json.queued) {
+      setActionNotice('Event submitted for review. It will not appear on the timeline until it is approved.');
+    }
   };
 
   const handleDeleteEvent = async (eventId: string) => {
     const res = await fetch(`/api/market/events/${encodeURIComponent(eventId)}`, {
       method: 'DELETE',
+      headers: await authorizedJsonHeaders(),
     });
-    const json = await res.json();
-    if (res.ok && json.dataset) {
-      const next = json.dataset as MarketGraphDataset;
-      setDataset(next);
-      setSelectedEventId(pickDefaultEventId(next));
+    const json = (await res.json()) as { error?: string };
+    if (!res.ok) {
+      setActionNotice(visitorWriteErrorMessage(res.status, json.error || 'Could not submit that request.'));
+      return;
     }
+    setActionNotice('Removal submitted for review. The published event is unchanged.');
   };
 
   const handleCreateLink = async (payload: {
@@ -283,19 +290,27 @@ export default function App() {
   }) => {
     const res = await fetch('/api/market/edges', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await authorizedJsonHeaders(),
       body: JSON.stringify(payload),
     });
-    const json = await res.json();
-    if (res.ok && json.dataset) setDataset(json.dataset as MarketGraphDataset);
+    const json = (await res.json()) as { error?: string };
+    if (!res.ok) {
+      throw new Error(visitorWriteErrorMessage(res.status, json.error || 'Failed to submit link'));
+    }
+    setActionNotice('Causal link submitted for review. The published graph is unchanged.');
   };
 
   const handleDeleteLink = async (edgeId: string) => {
     const res = await fetch(`/api/market/edges/${encodeURIComponent(edgeId)}`, {
       method: 'DELETE',
+      headers: await authorizedJsonHeaders(),
     });
-    const json = await res.json();
-    if (res.ok && json.dataset) setDataset(json.dataset as MarketGraphDataset);
+    const json = (await res.json()) as { error?: string };
+    if (!res.ok) {
+      setActionNotice(visitorWriteErrorMessage(res.status, json.error || 'Could not submit that request.'));
+      return;
+    }
+    setActionNotice('Link removal submitted for review. The published graph is unchanged.');
   };
 
   const handleCreateEntityRelation = async (payload: {
@@ -306,19 +321,40 @@ export default function App() {
   }) => {
     const res = await fetch('/api/market/entity-relations', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await authorizedJsonHeaders(),
       body: JSON.stringify(payload),
     });
-    const json = await res.json();
-    if (res.ok && json.dataset) setDataset(json.dataset as MarketGraphDataset);
+    const json = (await res.json()) as { error?: string };
+    if (!res.ok) {
+      throw new Error(visitorWriteErrorMessage(res.status, json.error || 'Failed to submit relation'));
+    }
+    setActionNotice('Relationship submitted for review. The published graph is unchanged.');
   };
 
   const handleDeleteEntityRelation = async (id: string) => {
     const res = await fetch(`/api/market/entity-relations/${encodeURIComponent(id)}`, {
       method: 'DELETE',
+      headers: await authorizedJsonHeaders(),
     });
-    const json = await res.json();
-    if (res.ok && json.dataset) setDataset(json.dataset as MarketGraphDataset);
+    const json = (await res.json()) as { error?: string };
+    if (!res.ok) {
+      setActionNotice(visitorWriteErrorMessage(res.status, json.error || 'Could not submit that request.'));
+      return;
+    }
+    setActionNotice('Relationship removal submitted for review. The published graph is unchanged.');
+  };
+
+  const handleSubmitComment = async (eventId: string, text: string) => {
+    const res = await fetch('/api/market/comments', {
+      method: 'POST',
+      headers: await authorizedJsonHeaders(),
+      body: JSON.stringify({ eventId, text }),
+    });
+    const json = (await res.json()) as { error?: string };
+    if (!res.ok) {
+      throw new Error(visitorWriteErrorMessage(res.status, json.error || 'Failed to submit comment'));
+    }
+    setActionNotice('Comment submitted for review.');
   };
 
   const handleUploadFile = async (file: File, replaceExisting: boolean) => {
@@ -332,7 +368,7 @@ export default function App() {
 
     const res = await fetch('/api/market/import', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await authorizedJsonHeaders(),
       body: JSON.stringify({
         filename: file.name,
         contentBase64: base64,
@@ -340,7 +376,9 @@ export default function App() {
       }),
     });
     const json = await res.json();
-    if (!res.ok) throw new Error(json.error || 'Import failed');
+    if (!res.ok) {
+      throw new Error(visitorWriteErrorMessage(res.status, json.error || 'Import failed'));
+    }
     if (json.dataset) setDataset(json.dataset as MarketGraphDataset);
     return {
       addedEvents: Number(json.addedEvents ?? 0),
@@ -353,21 +391,31 @@ export default function App() {
   const handleConfigureFeed = async (feedUrl: string | null, autoRefreshMinutes: number) => {
     const res = await fetch('/api/market/sync-config', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await authorizedJsonHeaders(),
       body: JSON.stringify({ feedUrl, autoRefreshMinutes }),
     });
     const json = await res.json();
     if (!res.ok) {
-      throw new Error(typeof json.error === 'string' ? json.error : 'Failed to save feed settings.');
+      throw new Error(
+        visitorWriteErrorMessage(
+          res.status,
+          typeof json.error === 'string' ? json.error : 'Failed to save feed settings.'
+        )
+      );
     }
     if (json.dataset) setDataset(json.dataset as MarketGraphDataset);
   };
 
   const handleSyncNow = async () => {
-    const res = await fetch('/api/market/sync-now', { method: 'POST' });
+    const res = await fetch('/api/market/sync-now', {
+      method: 'POST',
+      headers: await authorizedJsonHeaders(),
+    });
     const json = await res.json();
     if (!res.ok) {
-      throw new Error(typeof json.error === 'string' ? json.error : 'Feed sync failed.');
+      throw new Error(
+        visitorWriteErrorMessage(res.status, typeof json.error === 'string' ? json.error : 'Feed sync failed.')
+      );
     }
     if (json.dataset) setDataset(json.dataset as MarketGraphDataset);
   };
@@ -385,7 +433,7 @@ export default function App() {
 
           <nav
             aria-label="Primary views"
-            className="flex items-center gap-4 sm:gap-6 overflow-x-auto"
+            className="flex-1 min-w-0 flex items-center gap-4 sm:gap-6 overflow-x-auto"
           >
             {(
               [
@@ -419,6 +467,8 @@ export default function App() {
             className="hidden md:flex flex-col shrink-0 text-right"
           />
 
+          <VisitorAuthControls />
+
           <button
             type="button"
             onClick={() => {
@@ -440,6 +490,12 @@ export default function App() {
           />
         </div>
       </header>
+
+      {actionNotice && (
+        <p role="status" className="max-w-[1600px] mx-auto px-4 sm:px-6 pt-3 text-xs text-[#0F766E]">
+          {actionNotice}
+        </p>
+      )}
 
       {/* Main Workspace */}
       <main className="flex-1 max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-4 space-y-4">
@@ -675,6 +731,7 @@ export default function App() {
                     onDeleteEvent={handleDeleteEvent}
                     onCreateEntityRelation={handleCreateEntityRelation}
                     onDeleteEntityRelation={handleDeleteEntityRelation}
+                    onSubmitComment={handleSubmitComment}
                   />
                 </div>
               </div>
@@ -739,6 +796,7 @@ export default function App() {
                     onDeleteEvent={handleDeleteEvent}
                     onCreateEntityRelation={handleCreateEntityRelation}
                     onDeleteEntityRelation={handleDeleteEntityRelation}
+                    onSubmitComment={handleSubmitComment}
                   />
                 </div>
               </div>
@@ -785,6 +843,7 @@ export default function App() {
                     onDeleteEvent={handleDeleteEvent}
                     onCreateEntityRelation={handleCreateEntityRelation}
                     onDeleteEntityRelation={handleDeleteEntityRelation}
+                    onSubmitComment={handleSubmitComment}
                   />
                 </div>
               </div>
@@ -829,6 +888,7 @@ export default function App() {
                     onDeleteEvent={handleDeleteEvent}
                     onCreateEntityRelation={handleCreateEntityRelation}
                     onDeleteEntityRelation={handleDeleteEntityRelation}
+                    onSubmitComment={handleSubmitComment}
                   />
                 </div>
               </div>

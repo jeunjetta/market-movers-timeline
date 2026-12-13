@@ -4,6 +4,20 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
+import { encodeTestAuthToken } from './auth.js';
+
+function operatorHeaders(json = true): Record<string, string> {
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${encodeTestAuthToken({
+      userId: 'user_operator',
+      email: 'operator@example.com',
+      name: 'Operator',
+      role: 'operator',
+    })}`,
+  };
+  if (json) headers['Content-Type'] = 'application/json';
+  return headers;
+}
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt-sync-test-'));
 process.env.NODE_ENV = 'test';
@@ -48,12 +62,12 @@ describe('Live Data Sync API (/api/market/sync-config, sync-now, sync-source)', 
   it('rejects /api/market/sync-now when no feed URL is configured', async () => {
     const clearRes = await fetch(`${apiBase}/api/market/sync-config`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: operatorHeaders(),
       body: JSON.stringify({ feedUrl: null, autoRefreshMinutes: 60 }),
     });
     assert.equal(clearRes.status, 200);
 
-    const res = await fetch(`${apiBase}/api/market/sync-now`, { method: 'POST' });
+    const res = await fetch(`${apiBase}/api/market/sync-now`, { method: 'POST', headers: operatorHeaders(false) });
     assert.equal(res.status, 400);
     const body = (await res.json()) as { error?: string };
     assert.match(body.error ?? '', /No feed URL configured/i);
@@ -62,7 +76,7 @@ describe('Live Data Sync API (/api/market/sync-config, sync-now, sync-source)', 
   it('rejects invalid feed URLs on /api/market/sync-config', async () => {
     const res = await fetch(`${apiBase}/api/market/sync-config`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: operatorHeaders(),
       body: JSON.stringify({ feedUrl: 'not-a-url', autoRefreshMinutes: 30 }),
     });
     assert.equal(res.status, 400);
@@ -71,7 +85,7 @@ describe('Live Data Sync API (/api/market/sync-config, sync-now, sync-source)', 
   it('saves feed settings via /api/market/sync-config and ingests events via /api/market/sync-now', async () => {
     const cfgRes = await fetch(`${apiBase}/api/market/sync-config`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: operatorHeaders(),
       body: JSON.stringify({ feedUrl, autoRefreshMinutes: 15 }),
     });
     assert.equal(cfgRes.status, 200);
@@ -83,7 +97,7 @@ describe('Live Data Sync API (/api/market/sync-config, sync-now, sync-source)', 
     assert.equal(cfgBody.dataset.sync.feedUrl, feedUrl);
     assert.equal(cfgBody.dataset.sync.autoRefreshMinutes, 15);
 
-    const syncRes = await fetch(`${apiBase}/api/market/sync-now`, { method: 'POST' });
+    const syncRes = await fetch(`${apiBase}/api/market/sync-now`, { method: 'POST', headers: operatorHeaders(false) });
     assert.equal(syncRes.status, 200);
     const syncBody = (await syncRes.json()) as {
       ok: boolean;
@@ -105,7 +119,7 @@ describe('Live Data Sync API (/api/market/sync-config, sync-now, sync-source)', 
   it('keeps /api/market/sync-source working for backwards compatibility', async () => {
     const res = await fetch(`${apiBase}/api/market/sync-source`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: operatorHeaders(),
       body: JSON.stringify({ feedUrl, autoRefreshMinutes: 60 }),
     });
     assert.equal(res.status, 200);

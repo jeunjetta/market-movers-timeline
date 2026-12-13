@@ -21,6 +21,7 @@
 - [x] Dynamic `liveCutoffMs` & rolling presets derived from the latest real Coinbase candle timestamp, plus `Esc` key close on the `+ Add Event` modal.
 - [x] GitHub Actions CI workflow (`.github/workflows/ci.yml`) checking `typecheck`, `lint`, unit tests with coverage, `build`, and Playwright tablet/mobile UI regression (`npm run test:e2e`) on all PRs and pushes to `main`.
 - [x] **v2 sheet import (`npm run import:v2`)**: Loads the seven public tabs into DuckDB (`server/v2-sheet-importer.ts`, `scripts/import-v2-sheet.ts`). `POST /api/v2/import` stays disabled (HTTP 503) until `V2_IMPORT_ADMIN_TOKEN` is set; on Cloud Run that token comes from Secret Manager. `GET /api/health` includes `db.v2Counts`. The sheet must be a separate public spreadsheet with only those tabs (issue #1). Runbook: `docs/DEPLOYMENT.md` Option A4.
+- [x] **Clerk visitor auth (#48)**: Public `GET` routes stay open. `POST`/`PATCH`/`DELETE /api/market/*` require a verified Clerk session (`server/auth.ts`). Event proposals, comments, and causal-link suggestions are stored in `pending_submissions` with verified user id, email, name, and optional category, and do not change the published timeline. Import, sync, and reset require `publicMetadata.role = operator`. `CLERK_SECRET_KEY` is Secret Manager only and is not returned by `/api/health` (`authConfigured` only). The header shows Sign in / Sign up, or a user button plus one category menu, when `VITE_CLERK_PUBLISHABLE_KEY` is set. Unset keys leave local dev and CI on the anonymous chart.
 
 ---
 
@@ -41,6 +42,6 @@
 
 ### P2 — Security, Polish & Codebase Hygiene
 
-- [ ] **Protect write endpoints for public hosting**: Add optional bearer token or Firebase Auth guard on `POST`/`DELETE /api/market/*` (and `/api/market/reset`) if the custom domain is shared publicly, keeping `GET` read-only for visitors.
+- [x] **Protect write endpoints for public hosting (#48)**: Clerk session checks on `POST`/`PATCH`/`DELETE /api/market/*`. Anonymous requests return HTTP 401. Visitor submissions go to `pending_submissions`. Import, sync, and reset stay available to operator accounts. `GET` routes stay public.
 - [x] **Remove legacy starter-template files**: Clean up unused `sam-2025-year-in-money` template code (`contracts/`, `pipeline/`, `story/`, `src/ask/`, `src/chapters/`, legacy `tests/*.test.ts`, root `PLAN.md`/`DECISIONS.md`/`PROGRESS.md`, and unused `/api/ask`, `/api/ingest/*`, `/api/agent/*` routes in `server/index.ts`), and update `package.json` `name`/`description`.
 - [ ] **Export snapshot**: Add 1-click export of the current filtered timeline/graph as CSV or JSON backup directly from the Ledger/Sync UI.

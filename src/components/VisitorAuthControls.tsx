@@ -1,0 +1,110 @@
+import { SignInButton, SignUpButton, UserButton, useAuth, useUser } from '@clerk/react';
+import { useEffect, useState } from 'react';
+import { isClerkActive, setApiTokenProvider } from '../lib/api-auth';
+import { normalizeVisitorCategory, visitorCategoryOptions } from '../lib/visitor-categories';
+
+const buttonClass =
+  'inline-flex items-center justify-center px-2.5 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap';
+
+/**
+ * Header auth cluster. Signed-out visitors get Clerk's modal (Google, GitHub, email).
+ * Signed-in visitors get a user button and one category select saved on unsafeMetadata.
+ * The preferences row is the place a future email-alert toggle can be added; v1 does not render one.
+ */
+export function VisitorAuthControls() {
+  if (!isClerkActive()) return null;
+  return <ClerkBoundAuthControls />;
+}
+
+function ClerkBoundAuthControls() {
+  const { isLoaded, isSignedIn, getToken } = useAuth();
+  const { user } = useUser();
+
+  useEffect(() => {
+    if (!isLoaded) return;
+    setApiTokenProvider(async () => {
+      try {
+        return (await getToken()) ?? null;
+      } catch {
+        return null;
+      }
+    });
+    return () => setApiTokenProvider(null);
+  }, [getToken, isLoaded, isSignedIn]);
+
+  if (!isLoaded) return null;
+
+  if (!isSignedIn || !user) {
+    return (
+      <div className="flex items-center gap-1.5 shrink-0">
+        <SignInButton mode="modal">
+          <button type="button" className={`${buttonClass} border border-[#DDE4EC] text-[#142130] bg-white hover:border-[#2546A6]`}>
+            Sign in
+          </button>
+        </SignInButton>
+        <SignUpButton mode="modal">
+          <button type="button" className={`${buttonClass} bg-[#2546A6] text-white hover:bg-[#1E3A8A]`}>
+            Sign up
+          </button>
+        </SignUpButton>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex items-center gap-2 shrink-0 min-w-0" data-testid="visitor-account">
+      <VisitorCategorySelect />
+      <UserButton appearance={{ elements: { avatarBox: 'h-7 w-7' } }} />
+    </div>
+  );
+}
+
+function VisitorCategorySelect() {
+  const { user } = useUser();
+  const saved = normalizeVisitorCategory(user?.unsafeMetadata?.category) ?? '';
+  const [value, setValue] = useState(saved);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setValue(saved);
+  }, [saved]);
+
+  if (!user) return null;
+
+  return (
+    <div className="flex items-center gap-2 min-w-0">
+      <label htmlFor="visitor-category" className="sr-only">
+        Category
+      </label>
+      <select
+        id="visitor-category"
+        aria-label="Category"
+        value={value}
+        disabled={saving}
+        onChange={(event) => {
+          const next = event.target.value;
+          setValue(next);
+          setSaving(true);
+          const category = normalizeVisitorCategory(next);
+          void user
+            .update({
+              unsafeMetadata: {
+                ...(user.unsafeMetadata ?? {}),
+                category,
+              },
+            })
+            .catch(() => setValue(saved))
+            .finally(() => setSaving(false));
+        }}
+        className="max-w-[8.5rem] sm:max-w-[11rem] truncate bg-white border border-[#DDE4EC] text-[#142130] text-xs rounded-lg px-2 py-1.5 focus:outline-none focus:border-[#0F766E] disabled:opacity-60"
+      >
+        <option value="">Category</option>
+        {visitorCategoryOptions().map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}

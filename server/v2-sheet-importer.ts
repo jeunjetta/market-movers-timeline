@@ -139,7 +139,6 @@ const PRIVACY_CONTENT_PATTERNS = [
   /\bmy\s+(ibkr|broker|brokerage)\b/i,
   /\b(set|placed?|moved?)\s+my\s+stop\b/i,
   /\bstop[- ]?loss\s+(at|order|set|triggered)\b/i,
-  /\b(bought|sold|holding|own)\s+\d+(\.\d+)?\s*(btc|eth|shares?|coins?|units?)\b/i,
   /\bmy\s+(wallet|address|account)\s*(is|:|\s+0x)/i,
   /\b0x[a-fA-F0-9]{40}\b/,
   /\bbc1[a-zA-HJ-NP-Z0-9]{39,59}\b/,
@@ -178,6 +177,12 @@ const BUILTIN_PUBLIC_INSTITUTIONS = new Set([
 
 const PUBLIC_INSTITUTION_ENTITY_TYPES = new Set(['organization', 'organisation', 'regulator']);
 
+/**
+ * Single-word institution names that are also ordinary English words.
+ * A trade headline may use one only when that token is capitalized (`Strategy`, not `strategy`).
+ */
+const CAPITALIZED_COMMON_INSTITUTIONS = new Set(['strategy', 'circle', 'ark', 'riot', 'block']);
+
 export type PrivacyCheckOptions = {
   /** Lowercased institution names from the actors tab, plus any caller-supplied names. */
   publicInstitutions?: ReadonlySet<string>;
@@ -214,6 +219,11 @@ function subjectIsPublicInstitution(subject: string, extra?: ReadonlySet<string>
   return extra?.has(normalized) === true;
 }
 
+function tailNamesPublicInstitution(words: string[], extra?: ReadonlySet<string>): boolean {
+  const tail = words.slice(-6);
+  return tail.some((_, start) => subjectIsPublicInstitution(tail.slice(start).join(' '), extra));
+}
+
 /**
  * Possessive coins, stops, watchlists, holdings, portfolios, and positions are personal.
  * Holdings, portfolio, and positions are allowed only when the subject is a public
@@ -226,11 +236,105 @@ function possessiveHoldingIsPersonal(text: string, extra?: ReadonlySet<string>):
     if (isTreasuryNoun(noun)) {
       const before = text.slice(0, match.index ?? 0);
       const words = before.match(/[A-Za-z0-9]+/g) ?? [];
-      const tail = words.slice(-6);
-      const allowed = tail.some((_, start) => subjectIsPublicInstitution(tail.slice(start).join(' '), extra));
-      if (allowed) continue;
+      if (tailNamesPublicInstitution(words, extra)) continue;
     }
     return true;
+  }
+  return false;
+}
+
+const TRADE_QUANTITY = String.raw`\d+(?:,\d{3})*(?:\.\d+)?`;
+const TRADE_ASSET = String.raw`(?:btc|eth|shares?|coins?|units?)`;
+const OWN_QUANTITY_PATTERN = new RegExp(String.raw`\bown\s+${TRADE_QUANTITY}\s*${TRADE_ASSET}\b`, 'i');
+const BOUGHT_SOLD_HOLDING_SOURCE = String.raw`\b(?:bought|sold|holding)\s+${TRADE_QUANTITY}\s*${TRADE_ASSET}\b`;
+const FIRST_PERSON_SUBJECT = /\b(?:i|we|my|our|mine|ours)\b/i;
+const TRAILING_TRADE_PUNCTUATION = /[\s:;,.\u2013\u2014\u2026-]+$/u;
+const TRAILING_TRADE_PARENTHETICAL = /\s*\([^)]*\)\s*$/u;
+const TRAILING_TRADE_FORM = /\s+\d{1,2}-[A-Za-z]{1,3}\s*$/u;
+const TRAILING_TRADE_POSSESSIVE = /['’]s$/u;
+const TRAILING_TRADE_ADVERB = /\s+also\s*$/i;
+const NON_PERSON_POSSESSIVE = new Set([
+  'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
+  'today', 'yesterday', 'tomorrow',
+  'week', 'month', 'year', 'quarter', 'day',
+  'market', 'session', 'world', 'industry', 'sector',
+  'company', 'firm', 'fund', 'issuer', 'exchange', 'bank', 'treasury',
+  'crypto', 'bitcoin', 'ethereum',
+]);
+
+function clauseImmediatelyBefore(textBefore: string): string {
+  for (let i = textBefore.length - 1; i >= 0; i--) {
+    const char = textBefore[i];
+    if (char === ';' || char === '\n' || char === '.') return textBefore.slice(i + 1);
+  }
+  return textBefore;
+}
+
+function stripTradeSubjectFiller(text: string): string {
+  let rest = text;
+  let previous = '';
+  while (rest !== previous) {
+    previous = rest;
+    rest = rest
+      .replace(TRAILING_TRADE_PARENTHETICAL, '')
+      .replace(TRAILING_TRADE_FORM, '')
+      .replace(TRAILING_TRADE_ADVERB, '')
+      .replace(TRAILING_TRADE_PUNCTUATION, '')
+      .replace(TRAILING_TRADE_POSSESSIVE, '');
+  }
+  return rest;
+}
+
+function personalPossessiveBefore(textBefore: string, extra?: ReadonlySet<string>): boolean {
+  const clause = clauseImmediatelyBefore(textBefore);
+  const pattern = /['’]s\b/gi;
+  for (const match of clause.matchAll(pattern)) {
+    const before = clause.slice(0, match.index ?? 0);
+    const words = before.match(/[A-Za-z0-9]+/g) ?? [];
+    const owner = words[words.length - 1]?.toLowerCase() ?? '';
+    if (NON_PERSON_POSSESSIVE.has(owner)) continue;
+    if (!tailNamesPublicInstitution(words, extra)) return true;
+  }
+  return false;
+}
+
+function commonInstitutionIsCapitalized(words: string[]): boolean {
+  const normalized = normalizeInstitutionName(words.join(' '));
+  if (!CAPITALIZED_COMMON_INSTITUTIONS.has(normalized)) return true;
+  return /^[A-Z]/.test(words[0] ?? '');
+}
+
+function subjectBeforeVerbIsPublicInstitution(textBefore: string, extra?: ReadonlySet<string>): boolean {
+  const words = stripTradeSubjectFiller(clauseImmediatelyBefore(textBefore)).match(/[A-Za-z0-9]+/g) ?? [];
+  const tail = words.slice(-6);
+  return tail.some((_, start) => {
+    const slice = tail.slice(start);
+    return subjectIsPublicInstitution(slice.join(' '), extra) && commonInstitutionIsCapitalized(slice);
+  });
+}
+
+/**
+ * `own <N> <asset>` is always personal.
+ * Each `bought`, `sold`, or `holding <N> <asset>` match is personal unless the
+ * public institution is the subject of that verb's own clause (split on `;`, `.`,
+ * or a newline). Words after the verb, and possessives in an earlier clause, do
+ * not count. Filler such as `(MSTR)`, `8-K:`, or `also` may sit between the name
+ * and the verb. Calendar and market possessives such as `Monday's` are not personal.
+ * `Strategy`, `Circle`, `Ark`, `Riot`, and `Block` must be capitalized.
+ * A personal name, a first-person subject, or a personal possessive stays blocked.
+ * Comma-grouped quantities such as `1,200` and `10,000` count as one number.
+ */
+function tradeQuantityIsPersonal(text: string, extra?: ReadonlySet<string>): boolean {
+  if (OWN_QUANTITY_PATTERN.test(text)) return true;
+
+  const matches = [...text.matchAll(new RegExp(BOUGHT_SOLD_HOLDING_SOURCE, 'gi'))];
+  if (matches.length === 0) return false;
+  if (FIRST_PERSON_SUBJECT.test(text)) return true;
+
+  for (const match of matches) {
+    const before = text.slice(0, match.index ?? 0);
+    if (personalPossessiveBefore(before, extra)) return true;
+    if (!subjectBeforeVerbIsPublicInstitution(before, extra)) return true;
   }
   return false;
 }
@@ -247,7 +351,8 @@ function isPrivacyViolatingFieldName(key: string): string | null {
 }
 
 function isPrivacyViolatingContent(text: string, options?: PrivacyCheckOptions): string | null {
-  if (possessiveHoldingIsPersonal(text, options?.publicInstitutions)) {
+  const institutions = options?.publicInstitutions;
+  if (possessiveHoldingIsPersonal(text, institutions) || tradeQuantityIsPersonal(text, institutions)) {
     return `Content appears to contain personal portfolio/trading data`;
   }
   for (const pattern of PRIVACY_CONTENT_PATTERNS) {

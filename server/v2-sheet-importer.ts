@@ -132,7 +132,8 @@ const PRIVACY_BLOCKLIST_FIELDS = new Set([
 ]);
 
 const PRIVACY_CONTENT_PATTERNS = [
-  /\bmy\s+(stop[- ]?loss|position|trade|holdings?|portfolio|order|entry|exit)\b/i,
+  /\bmy\s+(?:stop[- ]?loss|stops?|position|trade|holdings?|portfolio|order|entry|exit|coins?|watchlists?)\b/i,
+  /\b(?:our|her|his|their)\s+(?:stops?|holdings?|portfolio|positions|coins?|watchlists?)\b/i,
   /\bpersonal\s+(holdings?|portfolio|trade|position|note|account|watchlist|coins?)\b/i,
   /\b(ibkr|interactive\s+brokers?)\s+(order|position|account|stop)\b/i,
   /\bmy\s+(ibkr|broker|brokerage)\b/i,
@@ -143,12 +144,96 @@ const PRIVACY_CONTENT_PATTERNS = [
   /\b0x[a-fA-F0-9]{40}\b/,
   /\bbc1[a-zA-HJ-NP-Z0-9]{39,59}\b/,
   /\b[13][a-km-zA-HJ-NP-Z1-9]{25,34}\b/,
-  // Generic third-person holdings / watchlist / internal-estimate phrasing (issue #1).
-  // These stay generic on purpose: do not add a specific person or assistant name.
-  /\b[a-z]+'s\s+(?:coins?|holdings?|portfolio|positions?|stops?|watchlist)\b/i,
-  /\btoken\s+unlocks?\s+for\b/i,
+  // Personal pronoun or possessive after "token unlocks for". A public schedule
+  // ("Token unlocks for SOL this week") has neither and must pass.
+  // Apostrophes include the straight quote and the curly quote.
+  /\btoken\s+unlocks?\s+for\s+(?:my|our|her|his|their|[a-z]+['’]s)\b/i,
   /\b(?:internal|bot)\s+estimate\b/i,
 ];
+
+/**
+ * Well-known public corporate, sovereign, and institutional treasuries (issue #1).
+ * Used when the actors tab does not list the institution. Matched case-insensitively.
+ * Possessive coins, stops, and watchlists stay blocked for every subject.
+ */
+const BUILTIN_PUBLIC_INSTITUTIONS = new Set([
+  'microstrategy',
+  'strategy',
+  'tesla',
+  'blackrock',
+  'fidelity',
+  'grayscale',
+  'coinbase',
+  'tether',
+  'circle',
+  'bitwise',
+  'vaneck',
+  'metaplanet',
+  'marathon',
+  'riot',
+  'gamestop',
+  'el salvador',
+  'ark',
+]);
+
+const PUBLIC_INSTITUTION_ENTITY_TYPES = new Set(['organization', 'organisation', 'regulator']);
+
+export type PrivacyCheckOptions = {
+  /** Lowercased institution names from the actors tab, plus any caller-supplied names. */
+  publicInstitutions?: ReadonlySet<string>;
+};
+
+function normalizeInstitutionName(value: string): string {
+  return value.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+/**
+ * Names of actors whose entity type is an organisation or regulator.
+ * `organization` is accepted as the same type as `organisation`.
+ * Person and verifier rows are not included.
+ */
+export function publicInstitutionNamesFromActors(rows: Record<string, unknown>[]): Set<string> {
+  const names = new Set<string>();
+  for (const row of rows) {
+    const entityType = normalizeInstitutionName(String(row.entity_type ?? ''));
+    if (!PUBLIC_INSTITUTION_ENTITY_TYPES.has(entityType)) continue;
+    const name = normalizeInstitutionName(String(row.name ?? ''));
+    if (name && name !== 'null' && name !== 'undefined') names.add(name);
+  }
+  return names;
+}
+
+function isTreasuryNoun(noun: string): boolean {
+  return noun === 'holding' || noun === 'holdings' || noun === 'portfolio' || noun === 'position' || noun === 'positions';
+}
+
+function subjectIsPublicInstitution(subject: string, extra?: ReadonlySet<string>): boolean {
+  const normalized = normalizeInstitutionName(subject);
+  if (!normalized) return false;
+  if (BUILTIN_PUBLIC_INSTITUTIONS.has(normalized)) return true;
+  return extra?.has(normalized) === true;
+}
+
+/**
+ * Possessive coins, stops, watchlists, holdings, portfolios, and positions are personal.
+ * Holdings, portfolio, and positions are allowed only when the subject is a public
+ * institution from the built-in list or the actors tab. Straight and curly apostrophes both count.
+ */
+function possessiveHoldingIsPersonal(text: string, extra?: ReadonlySet<string>): boolean {
+  const pattern = /['’]s\s+(?:[a-z0-9]+\s+){0,6}(coins?|holdings?|portfolio|positions?|stops?|watchlist)\b/gi;
+  for (const match of text.matchAll(pattern)) {
+    const noun = match[1]!.toLowerCase();
+    if (isTreasuryNoun(noun)) {
+      const before = text.slice(0, match.index ?? 0);
+      const words = before.match(/[A-Za-z0-9]+/g) ?? [];
+      const tail = words.slice(-6);
+      const allowed = tail.some((_, start) => subjectIsPublicInstitution(tail.slice(start).join(' '), extra));
+      if (allowed) continue;
+    }
+    return true;
+  }
+  return false;
+}
 
 function isPrivacyViolatingFieldName(key: string): string | null {
   const lowerKey = key.toLowerCase().replace(/[_\-\s]/g, '');
@@ -161,7 +246,10 @@ function isPrivacyViolatingFieldName(key: string): string | null {
   return null;
 }
 
-function isPrivacyViolatingContent(text: string): string | null {
+function isPrivacyViolatingContent(text: string, options?: PrivacyCheckOptions): string | null {
+  if (possessiveHoldingIsPersonal(text, options?.publicInstitutions)) {
+    return `Content appears to contain personal portfolio/trading data`;
+  }
   for (const pattern of PRIVACY_CONTENT_PATTERNS) {
     if (pattern.test(text)) {
       return `Content appears to contain personal portfolio/trading data`;
@@ -170,13 +258,13 @@ function isPrivacyViolatingContent(text: string): string | null {
   return null;
 }
 
-function isPrivacyViolatingRow(row: Record<string, unknown>): string | null {
+function isPrivacyViolatingRow(row: Record<string, unknown>, options?: PrivacyCheckOptions): string | null {
   for (const [key, value] of Object.entries(row)) {
     const fieldViolation = isPrivacyViolatingFieldName(key);
     if (fieldViolation) return fieldViolation;
 
     if (typeof value === 'string' && value.length > 0) {
-      const contentViolation = isPrivacyViolatingContent(value);
+      const contentViolation = isPrivacyViolatingContent(value, options);
       if (contentViolation) return contentViolation;
     }
   }
@@ -391,14 +479,15 @@ function validateTimeRange(
 
 export function parseMoversTab(
   rows: Record<string, unknown>[],
-  errors: V2ImportError[]
+  errors: V2ImportError[],
+  options?: PrivacyCheckOptions
 ): Mover[] {
   const movers: Mover[] = [];
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i]!;
     const rowNum = i + 2;
 
-    const privacyViolation = isPrivacyViolatingRow(row);
+    const privacyViolation = isPrivacyViolatingRow(row, options);
     if (privacyViolation) {
       errors.push({ tab: 'movers', row: rowNum, message: privacyViolation });
       continue;
@@ -454,14 +543,15 @@ export function parseMoversTab(
 
 export function parseVerifiedTab(
   rows: Record<string, unknown>[],
-  errors: V2ImportError[]
+  errors: V2ImportError[],
+  options?: PrivacyCheckOptions
 ): Verified[] {
   const verified: Verified[] = [];
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i]!;
     const rowNum = i + 2;
 
-    const privacyViolation = isPrivacyViolatingRow(row);
+    const privacyViolation = isPrivacyViolatingRow(row, options);
     if (privacyViolation) {
       errors.push({ tab: 'verified', row: rowNum, message: privacyViolation });
       continue;
@@ -509,14 +599,15 @@ export function parseVerifiedTab(
 
 export function parsePriceMoveTab(
   rows: Record<string, unknown>[],
-  errors: V2ImportError[]
+  errors: V2ImportError[],
+  options?: PrivacyCheckOptions
 ): PriceMove[] {
   const moves: PriceMove[] = [];
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i]!;
     const rowNum = i + 2;
 
-    const privacyViolation = isPrivacyViolatingRow(row);
+    const privacyViolation = isPrivacyViolatingRow(row, options);
     if (privacyViolation) {
       errors.push({ tab: 'price_move', row: rowNum, message: privacyViolation });
       continue;
@@ -577,14 +668,15 @@ export function parsePriceMoveTab(
 
 export function parseEventGroupsTab(
   rows: Record<string, unknown>[],
-  errors: V2ImportError[]
+  errors: V2ImportError[],
+  options?: PrivacyCheckOptions
 ): EventGroup[] {
   const groups: EventGroup[] = [];
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i]!;
     const rowNum = i + 2;
 
-    const privacyViolation = isPrivacyViolatingRow(row);
+    const privacyViolation = isPrivacyViolatingRow(row, options);
     if (privacyViolation) {
       errors.push({ tab: 'event_groups', row: rowNum, message: privacyViolation });
       continue;
@@ -616,14 +708,15 @@ export function parseEventGroupsTab(
 
 export function parseActorsTab(
   rows: Record<string, unknown>[],
-  errors: V2ImportError[]
+  errors: V2ImportError[],
+  options?: PrivacyCheckOptions
 ): Actor[] {
   const actors: Actor[] = [];
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i]!;
     const rowNum = i + 2;
 
-    const privacyViolation = isPrivacyViolatingRow(row);
+    const privacyViolation = isPrivacyViolatingRow(row, options);
     if (privacyViolation) {
       errors.push({ tab: 'actors', row: rowNum, message: privacyViolation });
       continue;
@@ -635,8 +728,9 @@ export function parseActorsTab(
 
     if (!id || !name || !entityTypeRaw) continue;
 
+    const entityTypeLookup = entityTypeRaw.toLowerCase() === 'organization' ? 'organisation' : entityTypeRaw;
     const entityType = validateEnum<'person' | 'organisation' | 'regulator' | 'verifier'>(
-      entityTypeRaw, ACTOR_ENTITY_TYPES, 'entity_type', errors, 'actors', rowNum
+      entityTypeLookup, ACTOR_ENTITY_TYPES, 'entity_type', errors, 'actors', rowNum
     );
     if (!entityType) continue;
 
@@ -664,14 +758,15 @@ export function parseActorsTab(
 
 export function parseLinksTab(
   rows: Record<string, unknown>[],
-  errors: V2ImportError[]
+  errors: V2ImportError[],
+  options?: PrivacyCheckOptions
 ): Link[] {
   const links: Link[] = [];
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i]!;
     const rowNum = i + 2;
 
-    const privacyViolation = isPrivacyViolatingRow(row);
+    const privacyViolation = isPrivacyViolatingRow(row, options);
     if (privacyViolation) {
       errors.push({ tab: 'links', row: rowNum, message: privacyViolation });
       continue;
@@ -731,14 +826,15 @@ export function parseLinksTab(
 
 export function parseSourcesTab(
   rows: Record<string, unknown>[],
-  errors: V2ImportError[]
+  errors: V2ImportError[],
+  options?: PrivacyCheckOptions
 ): Source[] {
   const sources: Source[] = [];
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i]!;
     const rowNum = i + 2;
 
-    const privacyViolation = isPrivacyViolatingRow(row);
+    const privacyViolation = isPrivacyViolatingRow(row, options);
     if (privacyViolation) {
       errors.push({ tab: 'sources', row: rowNum, message: privacyViolation });
       continue;
@@ -1004,6 +1100,9 @@ function isHtmlSignInBody(text: string, contentType: string): boolean {
  * Download all 7 v2 tabs as CSV from a Google Sheet.
  * `sheetId` must match `/^[A-Za-z0-9_-]{10,128}$/` so the request cannot leave docs.google.com.
  * Non-200 responses and HTML sign-in pages are rejected.
+ * The visualization CSV endpoint only works when the spreadsheet is shared publicly, and that
+ * share exposes every tab. Callers must use a separate spreadsheet that holds only the public
+ * v2 tabs and no personal rows (issue #1).
  */
 export async function fetchV2SheetTabs(
   sheetId: string,
@@ -1038,7 +1137,7 @@ export async function fetchV2SheetTabs(
     const text = await response.text();
     if (isHtmlSignInBody(text, contentType)) {
       throw new V2SheetInputError(
-        `Tab "${tab}" returned an HTML sign-in page. Share the sheet so the CSV link is public.`
+        `Tab "${tab}" returned an HTML sign-in page. Sharing this spreadsheet for the CSV export exposes every tab. Use a separate spreadsheet that holds only the public v2 tabs, with no personal rows or other tabs (see #1).`
       );
     }
     tabs[tab] = text;
@@ -1091,13 +1190,16 @@ export async function importV2Tabs(
     }
   }
 
-  const movers = parseMoversTab(data.movers ?? [], errors);
-  const verified = parseVerifiedTab(data.verified ?? [], errors);
-  const priceMoves = parsePriceMoveTab(data.price_move ?? [], errors);
-  const eventGroups = parseEventGroupsTab(data.event_groups ?? [], errors);
-  const actors = parseActorsTab(data.actors ?? [], errors);
-  const links = parseLinksTab(data.links ?? [], errors);
-  const sources = parseSourcesTab(data.sources ?? [], errors);
+  const privacy: PrivacyCheckOptions = {
+    publicInstitutions: publicInstitutionNamesFromActors(data.actors ?? []),
+  };
+  const movers = parseMoversTab(data.movers ?? [], errors, privacy);
+  const verified = parseVerifiedTab(data.verified ?? [], errors, privacy);
+  const priceMoves = parsePriceMoveTab(data.price_move ?? [], errors, privacy);
+  const eventGroups = parseEventGroupsTab(data.event_groups ?? [], errors, privacy);
+  const actors = parseActorsTab(data.actors ?? [], errors, privacy);
+  const links = parseLinksTab(data.links ?? [], errors, privacy);
+  const sources = parseSourcesTab(data.sources ?? [], errors, privacy);
 
   validateForeignKeys(movers, verified, priceMoves, eventGroups, actors, links, sources, errors, existingIds);
 

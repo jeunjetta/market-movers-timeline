@@ -1346,7 +1346,7 @@ describe('v2 column migrations', () => {
     }
   });
 
-  it('keeps pct_move when it holds non-null values and still adds the new columns', async () => {
+  it('backfills pct_move into price_delta_pct and drops the legacy column', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt-v2-keep-'));
     const file = path.join(dir, 'keep.duckdb');
     const warnings: string[] = [];
@@ -1379,20 +1379,67 @@ describe('v2 column migrations', () => {
       await store.close();
 
       const cols = await columnNames(file, 'price_move');
-      assert.ok(cols.includes('pct_move'));
+      assert.equal(cols.includes('pct_move'), false);
       assert.ok(cols.includes('price_delta'));
       assert.ok(cols.includes('price_delta_pct'));
       assert.ok(cols.includes('bounce_back'));
       assert.ok((await columnNames(file, 'movers')).includes('perceived_impact_pathway'));
-      const warning = warnings.join('\n');
-      assert.match(warning, /pct_move/);
-      assert.match(warning, /non-null/);
-      assert.match(warning, /migration aborted/);
+      assert.equal(warnings.join('\n').includes('leaving pct_move in place'), false);
 
       const reader = await DuckDBInstance.create(file, { access_mode: 'READ_ONLY' });
       const conn = await reader.connect();
-      const kept = await conn.runAndReadAll(`SELECT pct_move FROM price_move WHERE id = 'pm-keep'`);
-      assert.equal(Number(kept.getRowObjectsJS()[0]?.pct_move), -4.25);
+      const kept = await conn.runAndReadAll(
+        `SELECT price_delta_pct FROM price_move WHERE id = 'pm-keep'`
+      );
+      assert.equal(Number(kept.getRowObjectsJS()[0]?.price_delta_pct), -4.25);
+      conn.closeSync();
+      reader.closeSync();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps pct_move when price_delta_pct already disagrees with it', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt-v2-conflict-'));
+    const file = path.join(dir, 'conflict.duckdb');
+    const warnings: string[] = [];
+    try {
+      const { DuckDBInstance } = await import('@duckdb/node-api');
+      const instance = await DuckDBInstance.create(file);
+      const setup = await instance.connect();
+      await setup.run(legacyMovers);
+      await setup.run(legacyPriceMove);
+      await setup.run('ALTER TABLE price_move ADD COLUMN price_delta_pct DOUBLE');
+      await setup.run(
+        `INSERT INTO price_move (id, ticker, start_at, pct_move, price_delta_pct)
+         VALUES ('pm-conflict', 'ETH-USD', '2026-12-01T10:00:00Z', -4.25, 9.9)`
+      );
+      setup.closeSync();
+      instance.closeSync();
+
+      const store = track(new DuckDbStore(
+        { backend: 'duckdb-local', database: 'conflict.duckdb', target: file },
+        { warn: (message) => warnings.push(message) }
+      ));
+      assert.equal(await store.ready(), true);
+      await store.close();
+
+      const cols = await columnNames(file, 'price_move');
+      assert.ok(cols.includes('pct_move'));
+      assert.ok(cols.includes('price_delta_pct'));
+      const warning = warnings.join('\n');
+      assert.match(warning, /pct_move/);
+      assert.match(warning, /does not match/);
+      assert.match(warning, /leaving pct_move in place/);
+
+      const reader = await DuckDBInstance.create(file, { access_mode: 'READ_ONLY' });
+      const conn = await reader.connect();
+      const kept = await conn.runAndReadAll(
+        `SELECT pct_move, price_delta_pct FROM price_move WHERE id = 'pm-conflict'`
+      );
+      const row = kept.getRowObjectsJS()[0];
+      assert.equal(Number(row?.pct_move), -4.25);
+      assert.equal(Number(row?.price_delta_pct), 9.9);
       conn.closeSync();
       reader.closeSync();
     } finally {

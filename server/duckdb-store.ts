@@ -722,11 +722,12 @@ export class DuckDbStore implements PriceBarStore {
   }
 
   /**
-   * Idempotent migration for Karin's price_move sheet edit.
+   * Idempotent migration for the price_move sheet edit.
    * Adds `price_delta`, `price_delta_pct`, and `bounce_back` when missing.
-   * Drops legacy `pct_move` only when that column exists and every value is null,
-   * matching the non-destructive guard in `#migrateMoversLegacyColumns`.
-   * Column lookup is scoped to `current_schema()` so another schema cannot mask the table.
+   * Copies legacy `pct_move` into `price_delta_pct` where the new column is still null,
+   * then drops `pct_move` once every legacy value is preserved there.
+   * If a row already has a different `price_delta_pct`, the legacy column stays so that
+   * value is not discarded. Column lookup is scoped to `current_schema()`.
    */
   async #migratePriceMoveColumns(): Promise<void> {
     const write = this.#write as ConnectionLike;
@@ -743,14 +744,22 @@ export class DuckDbStore implements PriceBarStore {
     );
     if (hasLegacy.getRowObjectsJS().length === 0) return;
 
-    const nonNullCheck = await read.runAndReadAll(
-      `SELECT COUNT(*) AS cnt FROM price_move WHERE "pct_move" IS NOT NULL`
+    await write.run(
+      `UPDATE price_move
+       SET price_delta_pct = pct_move
+       WHERE price_delta_pct IS NULL AND pct_move IS NOT NULL`
     );
-    const nonNullCount = toNumber(nonNullCheck.getRowObjectsJS()[0]?.cnt ?? 0);
-    if (nonNullCount > 0) {
+
+    const conflictCheck = await read.runAndReadAll(
+      `SELECT COUNT(*) AS cnt FROM price_move
+       WHERE pct_move IS NOT NULL
+         AND (price_delta_pct IS NULL OR price_delta_pct <> pct_move)`
+    );
+    const conflictCount = toNumber(conflictCheck.getRowObjectsJS()[0]?.cnt ?? 0);
+    if (conflictCount > 0) {
       this.#warn(
-        `[duckdb-store] Legacy column "pct_move" contains ${nonNullCount} non-null rows; ` +
-          `migration aborted to prevent data loss. Migrate pct_move values before dropping the column.`
+        `[duckdb-store] Legacy column "pct_move" has ${conflictCount} row(s) whose price_delta_pct ` +
+          `does not match pct_move after backfill; leaving pct_move in place so those values are not dropped.`
       );
       return;
     }

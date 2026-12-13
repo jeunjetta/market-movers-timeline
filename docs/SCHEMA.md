@@ -11,13 +11,15 @@ Production-ready DDL for the Market Movers Timeline persistence layer. The schem
 | `MOTHERDUCK_TOKEN` | No | — | MotherDuck Cloud API token. When set, the store connects to `md:<MOTHERDUCK_DB>`. **Never logged, serialized, or exposed in `/api/health` or client bundles** (see `server/duckdb-store.ts` `redactSecrets`). |
 | `MOTHERDUCK_DB` | No | `market-movers-db` | MotherDuck database name (plain name, no `md:` prefix). Ignored unless `MOTHERDUCK_TOKEN` is set. |
 | `DUCKDB_PATH` | No | `:memory:` | Local DuckDB file path. Ignored when `MOTHERDUCK_TOKEN` is set. Use `:memory:` or omit for in-memory (tests, CI). |
-| `V2_SHEET_ID` | No | — | Google Sheet id used by `npm run import:v2` when `--sheet-id` is omitted. |
-| `V2_IMPORT_ADMIN_TOKEN` | No | — | Bearer token for `POST /api/v2/import`. When unset or blank, the endpoint rejects every request with HTTP 503. |
+| `V2_SHEET_ID` | No | — | Google Sheet id used by `npm run import:v2` when `--sheet-id` is omitted. Must be a separate public spreadsheet; see the sharing rule below. |
+| `V2_IMPORT_ADMIN_TOKEN` | No | — | Bearer token for `POST /api/v2/import`. When unset or blank, the endpoint rejects every request with HTTP 503. On Cloud Run, mount it from Secret Manager only if that endpoint should be enabled. Never commit the token. |
 
 **Backend selection order:**
 1. `MOTHERDUCK_TOKEN` set → MotherDuck Cloud (`md:<MOTHERDUCK_DB>`)
 2. `DUCKDB_PATH` set and not `:memory:` → local DuckDB file
 3. Otherwise → in-memory DuckDB (`:memory:`)
+
+**`V2_SHEET_ID` sharing (issue #1):** `npm run import:v2` and `POST /api/v2/import` download tabs from `https://docs.google.com/spreadsheets/d/<sheetId>/gviz/tq?tqx=out:csv&sheet=<tab>`. That URL works only when the spreadsheet is shared publicly, and a public share exposes **every** tab in the file, not only the seven tabs the importer reads (`movers`, `verified`, `price_move`, `event_groups`, `actors`, `links`, `sources`). Point `V2_SHEET_ID` at a **separate** spreadsheet that holds only those public tabs and no personal rows or other tabs. Do not publish a workbook that also contains personal trading data.
 
 ---
 

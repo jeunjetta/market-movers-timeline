@@ -47,6 +47,28 @@ Use this if you do not use a live Google Sheet URL and want your new spreadsheet
 2. Either delete `data/market_graph.json` (so it regenerates cleanly on boot) **or** bump `CURRENT_SCHEMA_VERSION` in `server/market-graph-store.ts` (e.g., `3` → `4`).
 3. Verify locally (`npm run dev`, confirm event count at `GET /api/health`), then deploy using **Path B (Step 2)** below.
 
+### Option A4 — v2 sheet import (`npm run import:v2`)
+
+Loads the seven public v2 tabs (`movers`, `verified`, `price_move`, `event_groups`, `actors`, `links`, `sources`) into DuckDB. This does not replace Path A1; the live timeline feed and the v2 tables are separate.
+
+**Privacy (#1):** the Google visualization CSV fetch works only when the spreadsheet is shared publicly, and that share exposes **every** tab. `V2_SHEET_ID` must be a **separate** spreadsheet that contains only those public tabs and no personal rows or other tabs. Do not point it at a workbook that also holds personal trading data.
+
+```bash
+# Preview parsing, privacy checks, and foreign keys without writing
+npm run import:v2 -- --dry-run --sheet-id <SHEET_ID>
+
+# Same, using V2_SHEET_ID from the environment
+npm run import:v2 -- --dry-run
+
+# Write into the configured DuckDB / MotherDuck database
+npm run import:v2 -- --sheet-id <SHEET_ID>
+
+# Import CSV files named movers.csv, verified.csv, price_move.csv, and so on
+npm run import:v2 -- --dir <folder>
+```
+
+`POST /api/v2/import` is fail-closed. Leave `V2_IMPORT_ADMIN_TOKEN` unset and every request gets HTTP 503. To enable the endpoint on Cloud Run, mount that variable from **Secret Manager** (same pattern as `GEMINI_API_KEY` and `MOTHERDUCK_TOKEN`). Do not bake the token into the image or pass it with `--set-env-vars`. `GET /api/v2/movers` stays public and read-only. After a successful import, `GET /api/health` includes `db.v2Counts` for the seven tables when the count query succeeds.
+
 ---
 
 ## Path B: Code Updates (UI, Logic, Dependencies, Config)
@@ -83,6 +105,12 @@ gcloud run deploy <YOUR_SERVICE_NAME> \
 ```
 *(If using a plain env var instead of Secret Manager, pass `--set-env-vars "NODE_ENV=production,GEMINI_API_KEY=..."`. Never commit `.env` or API keys to Git.)*
 
+To enable `POST /api/v2/import` on that service, add the admin token from Secret Manager. Omit it to keep the endpoint disabled (HTTP 503):
+
+```bash
+  --update-secrets "GEMINI_API_KEY=<YOUR_SECRET_NAME>:latest,V2_IMPORT_ADMIN_TOKEN=<YOUR_V2_IMPORT_SECRET>:latest"
+```
+
 ### 3. Post-Deploy Smoke Check
 1. Open `https://<your-custom-domain>/api/health` — verify `ok: true`, `hasApiKey: true`, and `marketEventsCount > 0`.
 2. Open the app in a browser (and on tablet/mobile) and verify:
@@ -93,3 +121,5 @@ gcloud run deploy <YOUR_SERVICE_NAME> \
    - `db.backend` is `motherduck` when `MOTHERDUCK_TOKEN` is mounted from Secret Manager (`duckdb-memory` / `duckdb-local` otherwise) and `db.connected` is `true`.
    - `db.barCount` grows after `/api/market/prices` requests; `db.error` appears only when `connected` is `false` and never contains the token. A failed connection never takes the site down: prices keep working from the in-memory cache and the connection is retried after about a minute.
    - The first MotherDuck connection after a cold start downloads the `motherduck` DuckDB extension (needs outbound internet from Cloud Run). The `Dockerfile` uses `node:22-bookworm-slim` (glibc), which `@duckdb/node-api` supports natively.
+   - When the v2 tables are present, `db.v2Counts` lists row counts for `movers`, `verified`, `price_move`, `event_groups`, `actors`, `links`, and `sources`. A failed count query leaves the rest of `/api/health` intact.
+   - `POST /api/v2/import` returns HTTP 503 until `V2_IMPORT_ADMIN_TOKEN` is mounted from Secret Manager (Option A4).

@@ -389,6 +389,54 @@ describe('parseVerifiedTab', () => {
     assert.equal(errors.length, 1);
     assert.match(errors[0]!.message, /must be one of/);
   });
+
+  it('rejects blank confidence with an error', () => {
+    const rows = [{
+      id_mover: 'm1',
+      id_verifier: 'v1',
+      verified_by: 'Analyst',
+      confidence: '',
+      conclusion: 'confirmed',
+      short_text: 'Test verification',
+      long_text: 'Test verification details',
+    }];
+    const errors: V2ImportError[] = [];
+    const verified = parseVerifiedTab(rows, errors);
+    assert.equal(verified.length, 0);
+    assert.ok(errors.some((e) => e.field === 'confidence' && e.message.includes('required')));
+  });
+
+  it('rejects short_text exceeding 120 characters', () => {
+    const rows = [{
+      id_mover: 'm1',
+      id_verifier: 'v1',
+      verified_by: 'Analyst',
+      confidence: '75',
+      conclusion: 'confirmed',
+      short_text: 'A'.repeat(121),
+      long_text: 'Valid long text',
+    }];
+    const errors: V2ImportError[] = [];
+    const verified = parseVerifiedTab(rows, errors);
+    assert.equal(verified.length, 0);
+    assert.ok(errors.some((e) => e.field === 'short_text' && e.message.includes('exceeds 120 characters')));
+  });
+
+  it('accepts short_text at 120 characters', () => {
+    const rows = [{
+      id_mover: 'm1',
+      id_verifier: 'v1',
+      verified_by: 'Analyst',
+      confidence: '75',
+      conclusion: 'confirmed',
+      short_text: 'A'.repeat(120),
+      long_text: 'Valid long text',
+    }];
+    const errors: V2ImportError[] = [];
+    const verified = parseVerifiedTab(rows, errors);
+    assert.equal(errors.length, 0);
+    assert.equal(verified.length, 1);
+  });
 });
 
 describe('parseActorsTab', () => {
@@ -539,6 +587,17 @@ describe('parseSourcesTab', () => {
     assert.equal(errors.length, 0);
     assert.equal(sources.length, 4);
   });
+
+  it('accepts data_feed source_type', () => {
+    const rows = [
+      { id: 's1', target_id: 'm1', target_type: 'mover', url: 'https://api.example.com/feed', source_type: 'data_feed' },
+    ];
+    const errors: V2ImportError[] = [];
+    const sources = parseSourcesTab(rows, errors);
+    assert.equal(errors.length, 0);
+    assert.equal(sources.length, 1);
+    assert.equal(sources[0]!.source_type, 'data_feed');
+  });
 });
 
 describe('validateForeignKeys', () => {
@@ -550,8 +609,34 @@ describe('validateForeignKeys', () => {
       [], [], [], [], [],
       errors
     );
+    assert.ok(errors.some((e) => e.message.includes('non-existent mover')));
+  });
+
+  it('detects dangling verified.id_verifier against actors', () => {
+    const errors: V2ImportError[] = [];
+    validateForeignKeys(
+      [{ id: 'm1', start_at: new Date(), short_text: 'T', long_text: 'L', type: 'announcement' }],
+      [{ id_mover: 'm1', id_verifier: 'nonexistent-actor', verified_by: 'A', confidence: 50, conclusion: 'confirmed', short_text: 'T', long_text: 'L' }],
+      [], [], [], [], [],
+      errors
+    );
     assert.equal(errors.length, 1);
-    assert.match(errors[0]!.message, /non-existent mover/);
+    assert.match(errors[0]!.message, /non-existent actor/);
+    assert.equal(errors[0]!.field, 'id_verifier');
+  });
+
+  it('allows verified.id_verifier when actor exists', () => {
+    const errors: V2ImportError[] = [];
+    validateForeignKeys(
+      [{ id: 'm1', start_at: new Date(), short_text: 'T', long_text: 'L', type: 'announcement' }],
+      [{ id_mover: 'm1', id_verifier: 'a1', verified_by: 'A', confidence: 50, conclusion: 'confirmed', short_text: 'T', long_text: 'L' }],
+      [],
+      [],
+      [{ id: 'a1', name: 'Test Actor', entity_type: 'person' }],
+      [], [],
+      errors
+    );
+    assert.equal(errors.length, 0);
   });
 
   it('detects dangling link from_id/to_id', () => {
@@ -601,7 +686,7 @@ describe('validateForeignKeys', () => {
       [{ id_mover: 'm1', id_verifier: 'v1', verified_by: 'A', confidence: 50, conclusion: 'confirmed', short_text: 'T', long_text: 'L' }],
       [], [], [], [], [],
       errors,
-      { movers: new Set(['m1']) }
+      { movers: new Set(['m1']), actors: new Set(['v1']) }
     );
     assert.equal(errors.length, 0);
   });
@@ -627,7 +712,7 @@ describe('end-to-end importV2Tabs', () => {
       }],
       verified: [{
         id_mover: 'm1',
-        id_verifier: 'v1',
+        id_verifier: 'a1',
         verified_by: 'Analyst',
         confidence: '90',
         conclusion: 'confirmed',
@@ -756,6 +841,10 @@ describe('QUALIFY ROW_NUMBER and WITH RECURSIVE integration', () => {
       movers: [
         { id: 'm1', start_at: '2026-12-01T10:00:00Z', short_text: 'Mover 1', long_text: 'D1', type: 'announcement' },
         { id: 'm2', start_at: '2026-12-02T10:00:00Z', short_text: 'Mover 2', long_text: 'D2', type: 'rumor' },
+      ],
+      actors: [
+        { id: 'v1', name: 'Verifier 1', entity_type: 'person' },
+        { id: 'v2', name: 'Verifier 2', entity_type: 'person' },
       ],
       verified: [
         { id_mover: 'm1', id_verifier: 'v1', created_at: '2026-12-01T12:00:00Z', verified_by: 'A', confidence: '60', conclusion: 'inconclusive', short_text: 'T1', long_text: 'L1' },
@@ -906,5 +995,106 @@ describe('event_groups tab', () => {
     assert.equal(errors.length, 0);
     assert.equal(groups.length, 1);
     assert.equal(groups[0]!.group_type, 'narrative');
+  });
+});
+
+describe('importV2Tabs integration with real DuckDbStore', () => {
+  it('writes all 7 tables without deadlocking using runInTransaction', async () => {
+    const store = await memoryStore();
+
+    const result = await store.runInTransaction(async () => {
+      return await importV2Tabs(store, {
+        movers: [
+          { id: 'm1', start_at: '2026-12-01T10:00:00Z', short_text: 'Test mover', long_text: 'Test description', type: 'announcement' },
+          { id: 'm2', start_at: '2026-12-02T10:00:00Z', short_text: 'Second mover', long_text: 'Another description', type: 'announcement' },
+        ],
+        verified: [
+          { id_mover: 'm1', id_verifier: 'a1', verified_by: 'Analyst', confidence: '90', conclusion: 'confirmed', short_text: 'Verified via source', long_text: 'Details' },
+        ],
+        price_move: [
+          { id: 'pm1', ticker: 'BTC-USD', start_at: '2026-12-01T10:00:00Z' },
+        ],
+        event_groups: [
+          { id: 'g1', short_text: 'December events' },
+        ],
+        actors: [
+          { id: 'a1', name: 'Test Analyst', entity_type: 'person' },
+        ],
+        links: [
+          { id: 'l1', from_id: 'm1', from_type: 'mover', to_id: 'a1', to_type: 'actor', type: 'involves' },
+        ],
+        sources: [
+          { id: 's1', target_id: 'm1', target_type: 'mover', url: 'https://example.com/article' },
+        ],
+      });
+    });
+
+    assert.equal(result.success, true, 'Import should succeed');
+    assert.equal(result.counts.movers, 2);
+    assert.equal(result.counts.verified, 1);
+    assert.equal(result.counts.price_move, 1);
+    assert.equal(result.counts.event_groups, 1);
+    assert.equal(result.counts.actors, 1);
+    assert.equal(result.counts.links, 1);
+    assert.equal(result.counts.sources, 1);
+
+    assert.equal(await store.getTableCount('movers'), 2);
+    assert.equal(await store.getTableCount('verified'), 1);
+    assert.equal(await store.getTableCount('price_move'), 1);
+    assert.equal(await store.getTableCount('event_groups'), 1);
+    assert.equal(await store.getTableCount('actors'), 1);
+    assert.equal(await store.getTableCount('links'), 1);
+    assert.equal(await store.getTableCount('sources'), 1);
+  });
+
+  it('rolls back all writes on validation error', async () => {
+    const store = await memoryStore();
+
+    await store.upsertMovers([{
+      id: 'existing-m1',
+      start_at: new Date('2026-12-01T10:00:00Z'),
+      short_text: 'Existing mover',
+      long_text: 'Already in DB',
+      type: 'announcement',
+    }]);
+    assert.equal(await store.getTableCount('movers'), 1);
+
+    const result = await importV2Tabs(store, {
+      movers: [
+        { id: 'm1', start_at: '2026-12-01T10:00:00Z', short_text: 'Test mover', long_text: 'Test description', type: 'announcement' },
+      ],
+      verified: [
+        { id_mover: 'nonexistent', id_verifier: 'v1', verified_by: 'A', confidence: '50', conclusion: 'confirmed', short_text: 'T', long_text: 'L' },
+      ],
+      price_move: [],
+      event_groups: [],
+      actors: [],
+      links: [],
+      sources: [],
+    });
+
+    assert.equal(result.success, false, 'Import should fail due to FK violation');
+    assert.ok(result.errors.some((e) => e.message.includes('non-existent mover')));
+
+    assert.equal(await store.getTableCount('movers'), 1, 'Only existing mover should remain');
+  });
+
+  it('imports without transaction wrapper and succeeds', async () => {
+    const store = await memoryStore();
+
+    const result = await importV2Tabs(store, {
+      movers: [
+        { id: 'm1', start_at: '2026-12-01T10:00:00Z', short_text: 'Test mover', long_text: 'Test description', type: 'announcement' },
+      ],
+      verified: [],
+      price_move: [],
+      event_groups: [],
+      actors: [],
+      links: [],
+      sources: [],
+    });
+
+    assert.equal(result.success, true);
+    assert.equal(await store.getTableCount('movers'), 1);
   });
 });

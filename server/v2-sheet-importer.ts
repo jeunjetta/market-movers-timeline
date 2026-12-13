@@ -69,7 +69,7 @@ const LINK_TYPES = new Set([
 const LINK_SKEW = new Set(['positive', 'negative', 'neutral', 'mixed']);
 
 const SOURCE_TARGET_TYPES = new Set(['mover', 'verified']);
-const SOURCE_TYPES = new Set(['article', 'tweet', 'filing', 'video', 'press_release', 'report', 'blog', 'forum']);
+const SOURCE_TYPES = new Set(['article', 'tweet', 'filing', 'video', 'press_release', 'report', 'blog', 'forum', 'data_feed']);
 const POTENTIAL_IMPACT_VALUES = new Set(['high', 'medium', 'low', 'unknown']);
 
 const PRIVACY_BLOCKLIST_FIELDS = new Set([
@@ -415,9 +415,16 @@ export function parseVerifiedTab(
     const shortText = getRequiredString(row, 'short_text', errors, 'verified', rowNum);
     const longText = getRequiredString(row, 'long_text', errors, 'verified', rowNum);
     const conclusionRaw = getRequiredString(row, 'conclusion', errors, 'verified', rowNum);
+
+    const rawConfidence = row['confidence'];
+    if (rawConfidence === null || rawConfidence === undefined || rawConfidence === '') {
+      errors.push({ tab: 'verified', row: rowNum, field: 'confidence', message: '"confidence" is required' });
+    }
     const confidenceVal = getInteger(row, 'confidence', 0, 100, errors, 'verified', rowNum);
 
     if (!idMover || !idVerifier || !verifiedBy || !shortText || !longText || !conclusionRaw || confidenceVal === null) continue;
+
+    if (!validateShortText(shortText, 'short_text', 120, errors, 'verified', rowNum)) continue;
 
     const conclusion = validateEnum<'confirmed' | 'refuted' | 'inconclusive' | 'pending'>(
       conclusionRaw, VERIFIED_CONCLUSIONS, 'conclusion', errors, 'verified', rowNum
@@ -726,6 +733,14 @@ export function validateForeignKeys(
         row: i + 2,
         field: 'id_mover',
         message: `References non-existent mover "${v.id_mover}"`,
+      });
+    }
+    if (v.id_verifier && !actorIds.has(v.id_verifier)) {
+      errors.push({
+        tab: 'verified',
+        row: i + 2,
+        field: 'id_verifier',
+        message: `References non-existent actor "${v.id_verifier}"`,
       });
     }
   }

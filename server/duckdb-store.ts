@@ -704,6 +704,20 @@ export class DuckDbStore implements PriceBarStore {
     }
   }
 
+  /**
+   * Enqueue a write operation on the write chain.
+   * When already inside a transaction (runInTransaction), executes immediately
+   * to avoid deadlock. Otherwise, queues on #writeChain for serialization.
+   */
+  #enqueueWrite<T>(fn: () => Promise<T>): Promise<T> {
+    if (this.#inTransaction) {
+      return fn();
+    }
+    const result = this.#writeChain.then(fn, fn);
+    this.#writeChain = result.catch(() => undefined) as Promise<unknown>;
+    return result;
+  }
+
   /** Health snapshot (cached for `healthTtlMs`). Never throws and never includes secrets. */
   getHealth(): Promise<DbHealth> {
     const cached = this.#healthCache;
@@ -827,10 +841,7 @@ export class DuckDbStore implements PriceBarStore {
         throw new Error(this.#clean(err));
       }
     };
-    // One writer at a time: transactions on a single connection must not interleave.
-    const result = this.#writeChain.then(run, run);
-    this.#writeChain = result.catch(() => undefined);
-    return result;
+    return this.#enqueueWrite(run);
   }
 
   /**
@@ -925,9 +936,7 @@ export class DuckDbStore implements PriceBarStore {
         throw new Error(this.#clean(err));
       }
     };
-    const result = this.#writeChain.then(run, run);
-    this.#writeChain = result.catch(() => undefined);
-    return result;
+    return this.#enqueueWrite(run);
   }
 
   /**
@@ -959,9 +968,7 @@ export class DuckDbStore implements PriceBarStore {
         throw new Error(this.#clean(err));
       }
     };
-    const result = this.#writeChain.then(run, run);
-    this.#writeChain = result.catch(() => undefined);
-    return result;
+    return this.#enqueueWrite(run);
   }
 
   /**
@@ -1044,9 +1051,7 @@ export class DuckDbStore implements PriceBarStore {
         throw new Error(this.#clean(err));
       }
     };
-    const result = this.#writeChain.then(run, run);
-    this.#writeChain = result.catch(() => undefined);
-    return result;
+    return this.#enqueueWrite(run);
   }
 
   /** Batch upsert event_groups rows using transactional DELETE + INSERT. Preserves `created_at`. */
@@ -1083,9 +1088,7 @@ export class DuckDbStore implements PriceBarStore {
         throw new Error(this.#clean(err));
       }
     };
-    const result = this.#writeChain.then(run, run);
-    this.#writeChain = result.catch(() => undefined);
-    return result;
+    return this.#enqueueWrite(run);
   }
 
   /** Batch upsert actors rows using transactional DELETE + INSERT. Preserves `created_at`. */
@@ -1118,9 +1121,7 @@ export class DuckDbStore implements PriceBarStore {
         throw new Error(this.#clean(err));
       }
     };
-    const result = this.#writeChain.then(run, run);
-    this.#writeChain = result.catch(() => undefined);
-    return result;
+    return this.#enqueueWrite(run);
   }
 
   /** Batch upsert links rows using transactional DELETE + INSERT. Preserves `created_at`. */
@@ -1156,9 +1157,7 @@ export class DuckDbStore implements PriceBarStore {
         throw new Error(this.#clean(err));
       }
     };
-    const result = this.#writeChain.then(run, run);
-    this.#writeChain = result.catch(() => undefined);
-    return result;
+    return this.#enqueueWrite(run);
   }
 
   /** Batch upsert sources rows using transactional DELETE + INSERT. Preserves `created_at`. */
@@ -1194,9 +1193,7 @@ export class DuckDbStore implements PriceBarStore {
         throw new Error(this.#clean(err));
       }
     };
-    const result = this.#writeChain.then(run, run);
-    this.#writeChain = result.catch(() => undefined);
-    return result;
+    return this.#enqueueWrite(run);
   }
 
   /** Batch upsert pending_submissions rows using transactional DELETE + INSERT. Preserves `created_at`. */
@@ -1238,9 +1235,7 @@ export class DuckDbStore implements PriceBarStore {
         throw new Error(this.#clean(err));
       }
     };
-    const result = this.#writeChain.then(run, run);
-    this.#writeChain = result.catch(() => undefined);
-    return result;
+    return this.#enqueueWrite(run);
   }
 
   /**

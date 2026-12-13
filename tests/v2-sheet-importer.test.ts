@@ -1133,13 +1133,15 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
     assert.equal(movers[1]!.perceived_impact_pathway, null);
   });
 
-  it('rejects third-person holdings, watchlists, and internal estimates', () => {
+  it('rejects third-person coins, watchlists, and internal estimates', () => {
     const notes = [
       "Token unlocks for Alex's coins",
+      "Alex's coins moved overnight",
+      "Alex's watchlist update",
+      "review of Alex's stop",
       'Added to the personal watchlist',
       'bot estimate of the gap',
       'internal estimate only',
-      "case file lists person's holdings",
     ];
     for (const note of notes) {
       const errors: V2ImportError[] = [];
@@ -1159,19 +1161,28 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
   });
 
   it('still accepts public market wording that is not a personal holding', () => {
+    const publicNotes = [
+      'Exchange published the quarterly token unlock schedule',
+      "MicroStrategy's bitcoin holdings",
+      "MicroStrategy's holdings",
+      "Tesla's holdings",
+      "BlackRock's positions",
+      'Token unlocks for SOL this week',
+      'Token unlocks for SOL, TAO, SUI this week',
+    ];
     const errors: V2ImportError[] = [];
     const movers = parseMoversTab(
-      [{
-        id: 'm1',
+      publicNotes.map((note, index) => ({
+        id: `m${index + 1}`,
         start_at: '2026-12-01T10:00:00Z',
-        short_text: 'Unlock schedule published',
-        long_text: 'Exchange published the quarterly token unlock schedule',
+        short_text: 'Public headline',
+        long_text: note,
         type: 'announcement',
-      }],
+      })),
       errors
     );
-    assert.equal(errors.length, 0);
-    assert.equal(movers.length, 1);
+    assert.equal(errors.length, 0, errors.map((error) => error.message).join('; '));
+    assert.equal(movers.length, publicNotes.length);
   });
 });
 
@@ -1307,7 +1318,7 @@ describe('fetchV2SheetTabs and importV2Sheet dryRun', () => {
           text: async () => '<html>sign in</html>',
         }))
       ),
-      /HTML sign-in/
+      /HTML sign-in page.*separate spreadsheet that holds only the public v2 tabs/s
     );
     await assert.rejects(
       fetchV2SheetTabs(

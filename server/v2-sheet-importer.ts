@@ -143,10 +143,13 @@ const PRIVACY_CONTENT_PATTERNS = [
   /\b0x[a-fA-F0-9]{40}\b/,
   /\bbc1[a-zA-HJ-NP-Z0-9]{39,59}\b/,
   /\b[13][a-km-zA-HJ-NP-Z1-9]{25,34}\b/,
-  // Generic third-person holdings / watchlist / internal-estimate phrasing (issue #1).
-  // These stay generic on purpose: do not add a specific person or assistant name.
-  /\b[a-z]+'s\s+(?:coins?|holdings?|portfolio|positions?|stops?|watchlist)\b/i,
-  /\btoken\s+unlocks?\s+for\b/i,
+  // Personal coins, stops, and watchlists (issue #1). Corporate treasury copy such as
+  // "MicroStrategy's holdings" or "BlackRock's positions" is public market news and must pass.
+  // Patterns stay generic: do not add a specific person or assistant name.
+  /\b[a-z]+'s\s+(?:coins?|stops?|watchlist)\b/i,
+  // "Token unlocks for Alex's coins" is a personal note. A public schedule
+  // ("Token unlocks for SOL this week") has no possessive and must pass.
+  /\btoken\s+unlocks?\s+for\s+[a-z]+'s\b/i,
   /\b(?:internal|bot)\s+estimate\b/i,
 ];
 
@@ -1004,6 +1007,9 @@ function isHtmlSignInBody(text: string, contentType: string): boolean {
  * Download all 7 v2 tabs as CSV from a Google Sheet.
  * `sheetId` must match `/^[A-Za-z0-9_-]{10,128}$/` so the request cannot leave docs.google.com.
  * Non-200 responses and HTML sign-in pages are rejected.
+ * The visualization CSV endpoint only works when the spreadsheet is shared publicly, and that
+ * share exposes every tab. Callers must use a separate spreadsheet that holds only the public
+ * v2 tabs and no personal rows (issue #1).
  */
 export async function fetchV2SheetTabs(
   sheetId: string,
@@ -1038,7 +1044,7 @@ export async function fetchV2SheetTabs(
     const text = await response.text();
     if (isHtmlSignInBody(text, contentType)) {
       throw new V2SheetInputError(
-        `Tab "${tab}" returned an HTML sign-in page. Share the sheet so the CSV link is public.`
+        `Tab "${tab}" returned an HTML sign-in page. Sharing this spreadsheet for the CSV export exposes every tab. Use a separate spreadsheet that holds only the public v2 tabs, with no personal rows or other tabs (see #1).`
       );
     }
     tabs[tab] = text;

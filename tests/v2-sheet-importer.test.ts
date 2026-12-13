@@ -1137,11 +1137,19 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
     const notes = [
       "Token unlocks for Alex's coins",
       "Alex's coins moved overnight",
+      "Alex's holdings",
+      "Alex's portfolio",
+      "Alex's positions",
+      "case file lists person's holdings",
       "Alex's watchlist update",
       "review of Alex's stop",
       'Added to the personal watchlist',
       'bot estimate of the gap',
       'internal estimate only',
+      'Token unlocks for my coins',
+      'Token unlocks for our coins',
+      'Token unlocks for her coins',
+      'our watchlist',
     ];
     for (const note of notes) {
       const errors: V2ImportError[] = [];
@@ -1169,6 +1177,8 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
       "BlackRock's positions",
       'Token unlocks for SOL this week',
       'Token unlocks for SOL, TAO, SUI this week',
+      "Strategy's bitcoin holdings",
+      'The chair clarified her position on rates',
     ];
     const errors: V2ImportError[] = [];
     const movers = parseMoversTab(

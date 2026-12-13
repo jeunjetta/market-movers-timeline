@@ -132,7 +132,8 @@ const PRIVACY_BLOCKLIST_FIELDS = new Set([
 ]);
 
 const PRIVACY_CONTENT_PATTERNS = [
-  /\bmy\s+(stop[- ]?loss|position|trade|holdings?|portfolio|order|entry|exit)\b/i,
+  /\bmy\s+(?:stop[- ]?loss|stops?|position|trade|holdings?|portfolio|order|entry|exit|coins?|watchlists?)\b/i,
+  /\b(?:our|her|his|their)\s+(?:stops?|holdings?|portfolio|positions|coins?|watchlists?)\b/i,
   /\bpersonal\s+(holdings?|portfolio|trade|position|note|account|watchlist|coins?)\b/i,
   /\b(ibkr|interactive\s+brokers?)\s+(order|position|account|stop)\b/i,
   /\bmy\s+(ibkr|broker|brokerage)\b/i,
@@ -143,15 +144,38 @@ const PRIVACY_CONTENT_PATTERNS = [
   /\b0x[a-fA-F0-9]{40}\b/,
   /\bbc1[a-zA-HJ-NP-Z0-9]{39,59}\b/,
   /\b[13][a-km-zA-HJ-NP-Z1-9]{25,34}\b/,
-  // Personal coins, stops, and watchlists (issue #1). Corporate treasury copy such as
-  // "MicroStrategy's holdings" or "BlackRock's positions" is public market news and must pass.
-  // Patterns stay generic: do not add a specific person or assistant name.
-  /\b[a-z]+'s\s+(?:coins?|stops?|watchlist)\b/i,
-  // "Token unlocks for Alex's coins" is a personal note. A public schedule
+  // "Token unlocks for Alex's …" is a personal note. A public schedule
   // ("Token unlocks for SOL this week") has no possessive and must pass.
   /\btoken\s+unlocks?\s+for\s+[a-z]+'s\b/i,
   /\b(?:internal|bot)\s+estimate\b/i,
 ];
+
+/** Public companies whose treasury headlines are market news, not personal holdings (issue #1). */
+const PUBLIC_TREASURY_SUBJECTS = new Set(['microstrategy', 'strategy', 'tesla', 'blackrock']);
+
+const POSSESSIVE_HOLDING =
+  /\b([a-z]+)'s\s+(?:[a-z]+\s+){0,6}(coins?|holdings?|portfolio|positions?|stops?|watchlist)\b/gi;
+
+function isTreasuryNoun(noun: string): boolean {
+  return noun === 'holding' || noun === 'holdings' || noun === 'portfolio' || noun === 'position' || noun === 'positions';
+}
+
+/**
+ * Possessive coins, stops, watchlists, holdings, portfolios, and positions are personal.
+ * A short list of public treasuries may use holdings, portfolio, or positions
+ * ("MicroStrategy's bitcoin holdings", "Tesla's holdings", "BlackRock's positions").
+ * No person or assistant name belongs in this list.
+ */
+function possessiveHoldingIsPersonal(text: string): boolean {
+  const pattern = new RegExp(POSSESSIVE_HOLDING.source, POSSESSIVE_HOLDING.flags);
+  for (const match of text.matchAll(pattern)) {
+    const subject = match[1]!.toLowerCase();
+    const noun = match[2]!.toLowerCase();
+    if (PUBLIC_TREASURY_SUBJECTS.has(subject) && isTreasuryNoun(noun)) continue;
+    return true;
+  }
+  return false;
+}
 
 function isPrivacyViolatingFieldName(key: string): string | null {
   const lowerKey = key.toLowerCase().replace(/[_\-\s]/g, '');
@@ -165,6 +189,9 @@ function isPrivacyViolatingFieldName(key: string): string | null {
 }
 
 function isPrivacyViolatingContent(text: string): string | null {
+  if (possessiveHoldingIsPersonal(text)) {
+    return `Content appears to contain personal portfolio/trading data`;
+  }
   for (const pattern of PRIVACY_CONTENT_PATTERNS) {
     if (pattern.test(text)) {
       return `Content appears to contain personal portfolio/trading data`;

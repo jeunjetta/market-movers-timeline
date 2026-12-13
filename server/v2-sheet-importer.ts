@@ -69,6 +69,8 @@ const LINK_TYPES = new Set([
 const LINK_SKEW = new Set(['positive', 'negative', 'neutral', 'mixed']);
 
 const SOURCE_TARGET_TYPES = new Set(['mover', 'verified']);
+const SOURCE_TYPES = new Set(['article', 'tweet', 'filing', 'video', 'press_release', 'report', 'blog', 'forum']);
+const POTENTIAL_IMPACT_VALUES = new Set(['high', 'medium', 'low', 'unknown']);
 
 const PRIVACY_BLOCKLIST_FIELDS = new Set([
   'stop_loss', 'stoploss', 'stop-loss',
@@ -86,14 +88,48 @@ const PRIVACY_BLOCKLIST_FIELDS = new Set([
   'trade_size', 'tradesize', 'trade-size',
 ]);
 
+const PRIVACY_CONTENT_PATTERNS = [
+  /\bmy\s+(stop[- ]?loss|position|trade|holdings?|portfolio|order|entry|exit)\b/i,
+  /\bpersonal\s+(holdings?|portfolio|trade|position|note|account)\b/i,
+  /\b(ibkr|interactive\s+brokers?)\s+(order|position|account|stop)\b/i,
+  /\bmy\s+(ibkr|broker|brokerage)\b/i,
+  /\b(set|placed?|moved?)\s+my\s+stop\b/i,
+  /\bstop[- ]?loss\s+(at|order|set|triggered)\b/i,
+  /\b(bought|sold|holding|own)\s+\d+(\.\d+)?\s*(btc|eth|shares?|coins?|units?)\b/i,
+  /\bmy\s+(wallet|address|account)\s*(is|:|\s+0x)/i,
+  /\b0x[a-fA-F0-9]{40}\b/,
+  /\bbc1[a-zA-HJ-NP-Z0-9]{39,59}\b/,
+  /\b[13][a-km-zA-HJ-NP-Z1-9]{25,34}\b/,
+];
+
+function isPrivacyViolatingFieldName(key: string): string | null {
+  const lowerKey = key.toLowerCase().replace(/[_\-\s]/g, '');
+  for (const blocked of PRIVACY_BLOCKLIST_FIELDS) {
+    const normalizedBlocked = blocked.replace(/[_\-\s]/g, '');
+    if (lowerKey.includes(normalizedBlocked)) {
+      return `Field "${key}" appears to contain personal trading data`;
+    }
+  }
+  return null;
+}
+
+function isPrivacyViolatingContent(text: string): string | null {
+  for (const pattern of PRIVACY_CONTENT_PATTERNS) {
+    if (pattern.test(text)) {
+      return `Content appears to contain personal portfolio/trading data`;
+    }
+  }
+  return null;
+}
+
 function isPrivacyViolatingRow(row: Record<string, unknown>): string | null {
-  for (const key of Object.keys(row)) {
-    const lowerKey = key.toLowerCase().replace(/[_\-\s]/g, '');
-    for (const blocked of PRIVACY_BLOCKLIST_FIELDS) {
-      const normalizedBlocked = blocked.replace(/[_\-\s]/g, '');
-      if (lowerKey.includes(normalizedBlocked)) {
-        return `Field "${key}" appears to contain personal trading data`;
-      }
+  for (const [key, value] of Object.entries(row)) {
+    const fieldViolation = isPrivacyViolatingFieldName(key);
+    if (fieldViolation) return fieldViolation;
+
+    if (typeof value === 'string' && value.length > 0) {
+      const contentViolation = isPrivacyViolatingContent(value);
+      if (contentViolation) return contentViolation;
     }
   }
   return null;
@@ -101,13 +137,8 @@ function isPrivacyViolatingRow(row: Record<string, unknown>): string | null {
 
 function isPrivacyViolatingHeaders(headers: string[]): string | null {
   for (const header of headers) {
-    const lowerHeader = header.toLowerCase().replace(/[_\-\s]/g, '');
-    for (const blocked of PRIVACY_BLOCKLIST_FIELDS) {
-      const normalizedBlocked = blocked.replace(/[_\-\s]/g, '');
-      if (lowerHeader.includes(normalizedBlocked)) {
-        return `Header "${header}" appears to contain personal trading data`;
-      }
-    }
+    const violation = isPrivacyViolatingFieldName(header);
+    if (violation) return violation;
   }
   return null;
 }
@@ -172,12 +203,24 @@ function parseTimestamp(
 ): Date | null {
   if (value === null || value === undefined || value === '') return null;
   const str = String(value).trim();
+
+  if (!isStrictUtcIsoTimestamp(str)) {
+    errors.push({ tab, row: rowNum, field, message: `Timestamp "${str}" must be strict UTC ISO format (Z or explicit offset like +00:00)` });
+    return null;
+  }
+
   const d = new Date(str);
   if (Number.isNaN(d.getTime())) {
     errors.push({ tab, row: rowNum, field, message: `Invalid timestamp "${str}"` });
     return null;
   }
   return d;
+}
+
+function isStrictUtcIsoTimestamp(str: string): boolean {
+  if (/Z$/.test(str)) return true;
+  if (/[+-]\d{2}:?\d{2}$/.test(str)) return true;
+  return false;
 }
 
 function parseRequiredTimestamp(
@@ -325,7 +368,14 @@ export function parseMoversTab(
 
     const contentHash = getString(row, 'content_hash');
     const numViews = getNumber(row, 'num_views');
-    const potentialImpact = getString(row, 'potential_impact') as 'high' | 'medium' | 'low' | 'unknown' | null;
+    const potentialImpactRaw = getString(row, 'potential_impact');
+    let potentialImpact: 'high' | 'medium' | 'low' | 'unknown' | null = null;
+    if (potentialImpactRaw) {
+      potentialImpact = validateEnum<'high' | 'medium' | 'low' | 'unknown'>(
+        potentialImpactRaw, POTENTIAL_IMPACT_VALUES, 'potential_impact', errors, 'movers', rowNum
+      );
+      if (potentialImpactRaw && !potentialImpact) continue;
+    }
 
     movers.push({
       id,
@@ -337,7 +387,7 @@ export function parseMoversTab(
       short_text: shortText,
       long_text: longText,
       type,
-      num_views: numViews ? Math.trunc(numViews) : null,
+      num_views: numViews !== null ? Math.trunc(numViews) : null,
       potential_impact: potentialImpact,
     });
   }
@@ -623,7 +673,14 @@ export function parseSourcesTab(
 
     if (!validateUrl(url, 'url', errors, 'sources', rowNum)) continue;
 
-    const sourceType = getString(row, 'source_type') as 'article' | 'tweet' | 'filing' | 'video' | null;
+    const sourceTypeRaw = getString(row, 'source_type');
+    let sourceType: Source['source_type'] = null;
+    if (sourceTypeRaw) {
+      sourceType = validateEnum<NonNullable<Source['source_type']>>(
+        sourceTypeRaw, SOURCE_TYPES, 'source_type', errors, 'sources', rowNum
+      );
+      if (sourceTypeRaw && !sourceType) continue;
+    }
     const title = getString(row, 'title');
     const publishedAt = parseTimestamp(row['published_at'], 'published_at', errors, 'sources', rowNum);
 
@@ -726,23 +783,74 @@ function validateNodeExists(
 }
 
 export function parseCSV(csv: string): Record<string, unknown>[] {
-  const lines = csv.split(/\r?\n/);
   const rows: Record<string, unknown>[] = [];
-  if (lines.length === 0) return rows;
+  if (!csv.trim()) return rows;
 
-  const headerLine = lines[0]!;
-  const headers = parseCSVLine(headerLine);
+  const logicalRows = splitCSVIntoLogicalRows(csv);
+  if (logicalRows.length === 0) return rows;
 
-  for (let i = 1; i < lines.length; i++) {
-    const line = lines[i]!;
-    if (line.trim() === '') continue;
-    const values = parseCSVLine(line);
+  const headers = parseCSVLine(logicalRows[0]!);
+
+  for (let i = 1; i < logicalRows.length; i++) {
+    const logicalRow = logicalRows[i]!;
+    if (logicalRow.trim() === '') continue;
+    const values = parseCSVLine(logicalRow);
     const row: Record<string, unknown> = {};
     for (let j = 0; j < headers.length; j++) {
       row[headers[j]!] = values[j] ?? '';
     }
     rows.push(row);
   }
+  return rows;
+}
+
+function splitCSVIntoLogicalRows(csv: string): string[] {
+  const rows: string[] = [];
+  let current = '';
+  let inQuotes = false;
+  let i = 0;
+
+  while (i < csv.length) {
+    const char = csv[i]!;
+
+    if (inQuotes) {
+      if (char === '"') {
+        if (i + 1 < csv.length && csv[i + 1] === '"') {
+          current += '""';
+          i += 2;
+        } else {
+          current += char;
+          inQuotes = false;
+          i++;
+        }
+      } else {
+        current += char;
+        i++;
+      }
+    } else {
+      if (char === '"') {
+        current += char;
+        inQuotes = true;
+        i++;
+      } else if (char === '\r' && i + 1 < csv.length && csv[i + 1] === '\n') {
+        rows.push(current);
+        current = '';
+        i += 2;
+      } else if (char === '\n') {
+        rows.push(current);
+        current = '';
+        i++;
+      } else {
+        current += char;
+        i++;
+      }
+    }
+  }
+
+  if (current.length > 0) {
+    rows.push(current);
+  }
+
   return rows;
 }
 

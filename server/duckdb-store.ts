@@ -106,6 +106,9 @@ const VARIANCE_UNITS: Record<string, number> = {
   w: 604800,
 };
 
+const INT32_MIN = -2147483648;
+const INT32_MAX = 2147483647;
+
 /**
  * Parse a variance value into integer seconds.
  * Accepts:
@@ -114,13 +117,17 @@ const VARIANCE_UNITS: Record<string, number> = {
  * - Optional leading sign: "±1h", "+5m", "-30s"
  * - Plain integers as strings: "0", "60", "-120"
  * Returns null for null, undefined, or empty string.
- * Throws on invalid non-empty strings.
+ * Throws on invalid non-empty strings or values outside 32-bit signed INTEGER range.
  */
 export function parseVarianceSeconds(input: number | string | null | undefined): number | null {
   if (input === null || input === undefined) return null;
   if (typeof input === 'number') {
     if (!Number.isFinite(input)) throw new Error(`Invalid variance: ${input}`);
-    return Math.trunc(input);
+    const truncated = Math.trunc(input);
+    if (truncated < INT32_MIN || truncated > INT32_MAX) {
+      throw new Error(`Variance ${truncated} exceeds 32-bit signed INTEGER range (${INT32_MIN} to ${INT32_MAX})`);
+    }
+    return truncated;
   }
   const trimmed = input.trim();
   if (trimmed === '') return null;
@@ -134,7 +141,13 @@ export function parseVarianceSeconds(input: number | string | null | undefined):
   const multiplier = unit ? VARIANCE_UNITS[unit.toLowerCase()]! : 1;
   const seconds = value * multiplier;
   if (seconds === 0) return 0;
-  return sign === '-' ? -seconds : seconds;
+  const result = sign === '-' ? -seconds : seconds;
+
+  if (result < INT32_MIN || result > INT32_MAX) {
+    throw new Error(`Variance ${result} exceeds 32-bit signed INTEGER range (${INT32_MIN} to ${INT32_MAX})`);
+  }
+
+  return result;
 }
 
 /** Resolve the connection target from environment variables. Never throws. */
@@ -507,6 +520,7 @@ export class DuckDbStore implements PriceBarStore {
   #writeChain: Promise<unknown> = Promise.resolve();
   #healthCache: { at: number; value: DbHealth } | null = null;
   #healthInflight: Promise<DbHealth> | null = null;
+  #inTransaction = false;
 
   constructor(config: DuckDbStoreConfig = resolveDuckDbConfig(), deps: DuckDbStoreDeps = {}) {
     this.backend = config.backend;
@@ -615,17 +629,34 @@ export class DuckDbStore implements PriceBarStore {
    * These columns were removed in PR #53; existing MotherDuck tables may still have them.
    * DuckDB's `DROP COLUMN IF EXISTS` is not supported, so we check `information_schema.columns` first.
    * Must run BEFORE indexes are created to avoid dependency errors.
+   * Aborts if any legacy column contains non-null data to prevent silent data loss.
    */
   async #migrateMoversLegacyColumns(): Promise<void> {
     const write = this.#write as ConnectionLike;
     const read = this.#read as ConnectionLike;
-    const legacyColumns = ['person', 'person_cred', 'org'];
 
     const hasLegacyCols = await read.runAndReadAll(
       `SELECT column_name FROM information_schema.columns 
-       WHERE table_name = 'movers' AND column_name IN ('person', 'person_cred', 'org')`
+       WHERE table_schema = current_schema() 
+         AND table_name = 'movers' 
+         AND column_name IN ('person', 'person_cred', 'org')`
     );
-    if (hasLegacyCols.getRowObjectsJS().length === 0) return;
+    const presentCols = hasLegacyCols.getRowObjectsJS().map((r) => String(r.column_name));
+    if (presentCols.length === 0) return;
+
+    for (const col of presentCols) {
+      const nonNullCheck = await read.runAndReadAll(
+        `SELECT COUNT(*) AS cnt FROM movers WHERE "${col}" IS NOT NULL`
+      );
+      const nonNullCount = Number(nonNullCheck.getRowObjectsJS()[0]?.cnt ?? 0);
+      if (nonNullCount > 0) {
+        this.#warn(
+          `[duckdb-store] Legacy column "${col}" contains ${nonNullCount} non-null rows; ` +
+          `migration aborted to prevent data loss. Migrate data to actors/links tables first.`
+        );
+        return;
+      }
+    }
 
     for (const idx of MOVERS_INDEX_DDL) {
       const indexName = idx.match(/CREATE INDEX IF NOT EXISTS (\w+)/)?.[1];
@@ -634,14 +665,8 @@ export class DuckDbStore implements PriceBarStore {
       }
     }
 
-    for (const col of legacyColumns) {
-      const result = await read.runAndReadAll(
-        `SELECT 1 FROM information_schema.columns WHERE table_name = 'movers' AND column_name = $1`,
-        [col]
-      );
-      if (result.getRowObjectsJS().length > 0) {
-        await write.run(`ALTER TABLE movers DROP COLUMN "${col}"`);
-      }
+    for (const col of presentCols) {
+      await write.run(`ALTER TABLE movers DROP COLUMN "${col}"`);
     }
   }
 
@@ -654,6 +679,29 @@ export class DuckDbStore implements PriceBarStore {
       }
     }
     this.#read = this.#write = this.#instance = null;
+  }
+
+  async #beginTxnIfNeeded(write: ConnectionLike): Promise<void> {
+    if (!this.#inTransaction) {
+      await write.run('BEGIN TRANSACTION');
+    }
+  }
+
+  async #commitIfNeeded(write: ConnectionLike): Promise<void> {
+    if (!this.#inTransaction) {
+      await write.run('COMMIT');
+      this.#healthCache = null;
+    }
+  }
+
+  async #rollbackIfNeeded(write: ConnectionLike): Promise<void> {
+    if (!this.#inTransaction) {
+      try {
+        await write.run('ROLLBACK');
+      } catch {
+        /* transaction already aborted */
+      }
+    }
   }
 
   /** Health snapshot (cached for `healthTtlMs`). Never throws and never includes secrets. */
@@ -754,7 +802,7 @@ export class DuckDbStore implements PriceBarStore {
     const entries = [...byTs.entries()].sort((a, b) => a[0] - b[0]);
 
     const run = async (): Promise<number> => {
-      await write.run('BEGIN TRANSACTION');
+      await this.#beginTxnIfNeeded(write);
       try {
         for (let i = 0; i < entries.length; i += UPSERT_CHUNK_SIZE) {
           const chunk = entries.slice(i, i + UPSERT_CHUNK_SIZE);
@@ -772,15 +820,10 @@ export class DuckDbStore implements PriceBarStore {
             [VARCHAR, VARCHAR, LIST(BIGINT), LIST(DOUBLE), VARCHAR, BIGINT]
           );
         }
-        await write.run('COMMIT');
-        this.#healthCache = null;
+        await this.#commitIfNeeded(write);
         return entries.length;
       } catch (err) {
-        try {
-          await write.run('ROLLBACK');
-        } catch {
-          /* transaction already aborted */
-        }
+        await this.#rollbackIfNeeded(write);
         throw new Error(this.#clean(err));
       }
     };
@@ -851,7 +894,7 @@ export class DuckDbStore implements PriceBarStore {
     const read = this.#read as ConnectionLike;
     const write = this.#write as ConnectionLike;
     const run = async (): Promise<number> => {
-      await write.run('BEGIN TRANSACTION');
+      await this.#beginTxnIfNeeded(write);
       try {
         for (let i = 0; i < movers.length; i += UPSERT_CHUNK_SIZE) {
           const chunk = movers.slice(i, i + UPSERT_CHUNK_SIZE);
@@ -875,11 +918,10 @@ export class DuckDbStore implements PriceBarStore {
             );
           }
         }
-        await write.run('COMMIT');
-        this.#healthCache = null;
+        await this.#commitIfNeeded(write);
         return movers.length;
       } catch (err) {
-        try { await write.run('ROLLBACK'); } catch { /* already aborted */ }
+        await this.#rollbackIfNeeded(write);
         throw new Error(this.#clean(err));
       }
     };
@@ -897,7 +939,7 @@ export class DuckDbStore implements PriceBarStore {
     this.#requireRead();
     const write = this.#write as ConnectionLike;
     const run = async (): Promise<number> => {
-      await write.run('BEGIN TRANSACTION');
+      await this.#beginTxnIfNeeded(write);
       try {
         for (const v of rows) {
           await write.run(
@@ -910,11 +952,10 @@ export class DuckDbStore implements PriceBarStore {
             ]
           );
         }
-        await write.run('COMMIT');
-        this.#healthCache = null;
+        await this.#commitIfNeeded(write);
         return rows.length;
       } catch (err) {
-        try { await write.run('ROLLBACK'); } catch { /* already aborted */ }
+        await this.#rollbackIfNeeded(write);
         throw new Error(this.#clean(err));
       }
     };
@@ -974,7 +1015,7 @@ export class DuckDbStore implements PriceBarStore {
     const read = this.#read as ConnectionLike;
     const write = this.#write as ConnectionLike;
     const run = async (): Promise<number> => {
-      await write.run('BEGIN TRANSACTION');
+      await this.#beginTxnIfNeeded(write);
       try {
         for (const pm of moves) {
           const existing = await read.runAndReadAll(
@@ -996,11 +1037,10 @@ export class DuckDbStore implements PriceBarStore {
             ]
           );
         }
-        await write.run('COMMIT');
-        this.#healthCache = null;
+        await this.#commitIfNeeded(write);
         return moves.length;
       } catch (err) {
-        try { await write.run('ROLLBACK'); } catch { /* already aborted */ }
+        await this.#rollbackIfNeeded(write);
         throw new Error(this.#clean(err));
       }
     };
@@ -1016,7 +1056,7 @@ export class DuckDbStore implements PriceBarStore {
     const read = this.#read as ConnectionLike;
     const write = this.#write as ConnectionLike;
     const run = async (): Promise<number> => {
-      await write.run('BEGIN TRANSACTION');
+      await this.#beginTxnIfNeeded(write);
       try {
         for (const g of groups) {
           const existing = await read.runAndReadAll(
@@ -1036,11 +1076,10 @@ export class DuckDbStore implements PriceBarStore {
             ]
           );
         }
-        await write.run('COMMIT');
-        this.#healthCache = null;
+        await this.#commitIfNeeded(write);
         return groups.length;
       } catch (err) {
-        try { await write.run('ROLLBACK'); } catch { /* already aborted */ }
+        await this.#rollbackIfNeeded(write);
         throw new Error(this.#clean(err));
       }
     };
@@ -1056,7 +1095,7 @@ export class DuckDbStore implements PriceBarStore {
     const read = this.#read as ConnectionLike;
     const write = this.#write as ConnectionLike;
     const run = async (): Promise<number> => {
-      await write.run('BEGIN TRANSACTION');
+      await this.#beginTxnIfNeeded(write);
       try {
         for (const a of actors) {
           const existing = await read.runAndReadAll(
@@ -1072,11 +1111,10 @@ export class DuckDbStore implements PriceBarStore {
             [a.id, a.name, a.entity_type, a.credibility ?? null, a.bio ?? null, createdAt]
           );
         }
-        await write.run('COMMIT');
-        this.#healthCache = null;
+        await this.#commitIfNeeded(write);
         return actors.length;
       } catch (err) {
-        try { await write.run('ROLLBACK'); } catch { /* already aborted */ }
+        await this.#rollbackIfNeeded(write);
         throw new Error(this.#clean(err));
       }
     };
@@ -1092,7 +1130,7 @@ export class DuckDbStore implements PriceBarStore {
     const read = this.#read as ConnectionLike;
     const write = this.#write as ConnectionLike;
     const run = async (): Promise<number> => {
-      await write.run('BEGIN TRANSACTION');
+      await this.#beginTxnIfNeeded(write);
       try {
         for (const l of links) {
           const existing = await read.runAndReadAll(
@@ -1111,11 +1149,10 @@ export class DuckDbStore implements PriceBarStore {
             ]
           );
         }
-        await write.run('COMMIT');
-        this.#healthCache = null;
+        await this.#commitIfNeeded(write);
         return links.length;
       } catch (err) {
-        try { await write.run('ROLLBACK'); } catch { /* already aborted */ }
+        await this.#rollbackIfNeeded(write);
         throw new Error(this.#clean(err));
       }
     };
@@ -1131,7 +1168,7 @@ export class DuckDbStore implements PriceBarStore {
     const read = this.#read as ConnectionLike;
     const write = this.#write as ConnectionLike;
     const run = async (): Promise<number> => {
-      await write.run('BEGIN TRANSACTION');
+      await this.#beginTxnIfNeeded(write);
       try {
         for (const s of sources) {
           const existing = await read.runAndReadAll(
@@ -1150,11 +1187,10 @@ export class DuckDbStore implements PriceBarStore {
             ]
           );
         }
-        await write.run('COMMIT');
-        this.#healthCache = null;
+        await this.#commitIfNeeded(write);
         return sources.length;
       } catch (err) {
-        try { await write.run('ROLLBACK'); } catch { /* already aborted */ }
+        await this.#rollbackIfNeeded(write);
         throw new Error(this.#clean(err));
       }
     };
@@ -1170,7 +1206,7 @@ export class DuckDbStore implements PriceBarStore {
     const read = this.#read as ConnectionLike;
     const write = this.#write as ConnectionLike;
     const run = async (): Promise<number> => {
-      await write.run('BEGIN TRANSACTION');
+      await this.#beginTxnIfNeeded(write);
       try {
         for (const sub of submissions) {
           const existing = await read.runAndReadAll(
@@ -1195,11 +1231,10 @@ export class DuckDbStore implements PriceBarStore {
             ]
           );
         }
-        await write.run('COMMIT');
-        this.#healthCache = null;
+        await this.#commitIfNeeded(write);
         return submissions.length;
       } catch (err) {
-        try { await write.run('ROLLBACK'); } catch { /* already aborted */ }
+        await this.#rollbackIfNeeded(write);
         throw new Error(this.#clean(err));
       }
     };
@@ -1281,6 +1316,41 @@ export class DuckDbStore implements PriceBarStore {
     const read = this.#requireRead();
     const result = await read.runAndReadAll(`SELECT count(*) AS n FROM ${table}`);
     return toNumber(result.getRowObjectsJS()[0]?.n);
+  }
+
+  /**
+   * Execute a callback function within a single database transaction.
+   * If the callback throws, the transaction is rolled back.
+   * Serializes with other write operations via the write chain.
+   * While inside the transaction, upsert methods skip their own BEGIN/COMMIT.
+   */
+  async runInTransaction<T>(fn: () => Promise<T>): Promise<T> {
+    this.#requireRead();
+    const write = this.#write as ConnectionLike;
+
+    const run = async (): Promise<T> => {
+      await write.run('BEGIN TRANSACTION');
+      this.#inTransaction = true;
+      try {
+        const result = await fn();
+        await write.run('COMMIT');
+        this.#healthCache = null;
+        return result;
+      } catch (err) {
+        try {
+          await write.run('ROLLBACK');
+        } catch {
+          /* transaction already aborted */
+        }
+        throw err;
+      } finally {
+        this.#inTransaction = false;
+      }
+    };
+
+    const result = this.#writeChain.then(run, run);
+    this.#writeChain = result.catch(() => undefined) as Promise<unknown>;
+    return result;
   }
 
   async close(): Promise<void> {

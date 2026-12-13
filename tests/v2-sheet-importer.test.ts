@@ -69,6 +69,30 @@ describe('parseCSV helper', () => {
     const rows = parseCSV(csv);
     assert.deepEqual(rows[0], { id: '1', name: 'Alice', extra: '' });
   });
+
+  it('handles quoted multi-line cells', () => {
+    const csv = 'id,description\n1,"Line one\nLine two\nLine three"\n2,"Simple"';
+    const rows = parseCSV(csv);
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0]!.description, 'Line one\nLine two\nLine three');
+    assert.equal(rows[1]!.description, 'Simple');
+  });
+
+  it('handles quoted multi-line cells with carriage returns', () => {
+    const csv = 'id,text\r\n1,"Multi\r\nline"\r\n2,"Single"';
+    const rows = parseCSV(csv);
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0]!.text, 'Multi\r\nline');
+    assert.equal(rows[1]!.text, 'Single');
+  });
+
+  it('handles quoted multi-line cells with escaped quotes', () => {
+    const csv = 'id,note\n1,"He said ""Hello\nWorld"""\n2,"Done"';
+    const rows = parseCSV(csv);
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0]!.note, 'He said "Hello\nWorld"');
+    assert.equal(rows[1]!.note, 'Done');
+  });
 });
 
 describe('parseMoversTab', () => {
@@ -209,6 +233,112 @@ describe('parseMoversTab', () => {
     assert.equal(movers.length, 0);
     assert.equal(errors.length, 1);
     assert.match(errors[0]!.message, /personal trading data/);
+  });
+
+  it('rejects content-level privacy violations in text fields', () => {
+    const privacyViolatingRows = [
+      { id: 'm1', start_at: '2026-12-01T10:00:00Z', short_text: 'my IBKR stop-loss order triggered', long_text: 'Details', type: 'announcement' },
+      { id: 'm2', start_at: '2026-12-01T10:00:00Z', short_text: 'personal holdings update', long_text: 'Details', type: 'announcement' },
+      { id: 'm3', start_at: '2026-12-01T10:00:00Z', short_text: 'Test', long_text: 'Set my stop at 45000', type: 'announcement' },
+      { id: 'm4', start_at: '2026-12-01T10:00:00Z', short_text: 'Test', long_text: 'I bought 0.5 BTC yesterday', type: 'announcement' },
+      { id: 'm5', start_at: '2026-12-01T10:00:00Z', short_text: 'my broker position closed', long_text: 'Details', type: 'announcement' },
+    ];
+
+    for (const row of privacyViolatingRows) {
+      const errors: V2ImportError[] = [];
+      const movers = parseMoversTab([row], errors);
+      assert.equal(movers.length, 0, `Should reject row ${row.id}: ${row.short_text || row.long_text}`);
+      assert.equal(errors.length, 1, `Should have exactly one error for row ${row.id}`);
+      assert.match(errors[0]!.message, /personal.*trading.*data|personal.*portfolio/i);
+    }
+  });
+
+  it('allows legitimate public market news through privacy checks', () => {
+    const legitimateRows = [
+      { id: 'm1', start_at: '2026-12-01T10:00:00Z', short_text: 'ETF inflows surge', long_text: 'Institutional Bitcoin ETF sees record inflows', type: 'announcement' },
+      { id: 'm2', start_at: '2026-12-01T10:00:00Z', short_text: 'Fed announces rate decision', long_text: 'Federal Reserve maintains rates unchanged', type: 'announcement' },
+      { id: 'm3', start_at: '2026-12-01T10:00:00Z', short_text: 'Exchange reports volume', long_text: 'Coinbase trading volume reaches new highs', type: 'announcement' },
+      { id: 'm4', start_at: '2026-12-01T10:00:00Z', short_text: 'Mining difficulty adjustment', long_text: 'Network difficulty increased by 3%', type: 'announcement' },
+    ];
+
+    const errors: V2ImportError[] = [];
+    const movers = parseMoversTab(legitimateRows, errors);
+    assert.equal(errors.length, 0, 'Legitimate public market news should pass privacy checks');
+    assert.equal(movers.length, 4);
+  });
+
+  it('preserves num_views value of 0', () => {
+    const rows = [{
+      id: 'm1',
+      start_at: '2026-12-01T10:00:00Z',
+      short_text: 'Test event',
+      long_text: 'Description',
+      type: 'announcement',
+      num_views: '0',
+    }];
+    const errors: V2ImportError[] = [];
+    const movers = parseMoversTab(rows, errors);
+    assert.equal(errors.length, 0);
+    assert.equal(movers.length, 1);
+    assert.equal(movers[0]!.num_views, 0);
+  });
+
+  it('rejects timestamp without UTC offset', () => {
+    const rows = [{
+      id: 'm1',
+      start_at: '2026-12-01T10:00:00',
+      short_text: 'Missing timezone',
+      long_text: 'Description',
+      type: 'announcement',
+    }];
+    const errors: V2ImportError[] = [];
+    const movers = parseMoversTab(rows, errors);
+    assert.equal(movers.length, 0);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0]!.message, /strict UTC ISO format/);
+  });
+
+  it('accepts timestamp with explicit offset', () => {
+    const rows = [{
+      id: 'm1',
+      start_at: '2026-12-01T10:00:00+00:00',
+      short_text: 'With offset',
+      long_text: 'Description',
+      type: 'announcement',
+    }];
+    const errors: V2ImportError[] = [];
+    const movers = parseMoversTab(rows, errors);
+    assert.equal(errors.length, 0);
+    assert.equal(movers.length, 1);
+  });
+
+  it('rejects invalid potential_impact value', () => {
+    const rows = [{
+      id: 'm1',
+      start_at: '2026-12-01T10:00:00Z',
+      short_text: 'Test event',
+      long_text: 'Description',
+      type: 'announcement',
+      potential_impact: 'massive',
+    }];
+    const errors: V2ImportError[] = [];
+    const movers = parseMoversTab(rows, errors);
+    assert.equal(movers.length, 0);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0]!.message, /must be one of.*high.*medium.*low.*unknown/);
+  });
+
+  it('accepts valid potential_impact values', () => {
+    const rows = [
+      { id: 'm1', start_at: '2026-12-01T10:00:00Z', short_text: 'High impact', long_text: 'D', type: 'announcement', potential_impact: 'high' },
+      { id: 'm2', start_at: '2026-12-01T11:00:00Z', short_text: 'Medium impact', long_text: 'D', type: 'announcement', potential_impact: 'medium' },
+      { id: 'm3', start_at: '2026-12-01T12:00:00Z', short_text: 'Low impact', long_text: 'D', type: 'announcement', potential_impact: 'low' },
+      { id: 'm4', start_at: '2026-12-01T13:00:00Z', short_text: 'Unknown impact', long_text: 'D', type: 'announcement', potential_impact: 'unknown' },
+    ];
+    const errors: V2ImportError[] = [];
+    const movers = parseMoversTab(rows, errors);
+    assert.equal(errors.length, 0);
+    assert.equal(movers.length, 4);
   });
 });
 
@@ -387,6 +517,27 @@ describe('parseSourcesTab', () => {
     const sources = parseSourcesTab(rows, errors);
     assert.equal(sources.length, 0);
     assert.match(errors[0]!.message, /must be one of/);
+  });
+
+  it('rejects invalid source_type', () => {
+    const rows = [{ id: 's1', target_id: 'm1', target_type: 'mover', url: 'https://example.com', source_type: 'podcast' }];
+    const errors: V2ImportError[] = [];
+    const sources = parseSourcesTab(rows, errors);
+    assert.equal(sources.length, 0);
+    assert.match(errors[0]!.message, /must be one of.*article.*tweet.*filing.*video/);
+  });
+
+  it('accepts valid source_type values', () => {
+    const rows = [
+      { id: 's1', target_id: 'm1', target_type: 'mover', url: 'https://example.com/a', source_type: 'article' },
+      { id: 's2', target_id: 'm1', target_type: 'mover', url: 'https://example.com/b', source_type: 'tweet' },
+      { id: 's3', target_id: 'm1', target_type: 'mover', url: 'https://example.com/c', source_type: 'filing' },
+      { id: 's4', target_id: 'm1', target_type: 'mover', url: 'https://example.com/d', source_type: 'video' },
+    ];
+    const errors: V2ImportError[] = [];
+    const sources = parseSourcesTab(rows, errors);
+    assert.equal(errors.length, 0);
+    assert.equal(sources.length, 4);
   });
 });
 

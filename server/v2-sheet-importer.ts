@@ -213,6 +213,11 @@ function subjectIsPublicInstitution(subject: string, extra?: ReadonlySet<string>
   return extra?.has(normalized) === true;
 }
 
+function tailNamesPublicInstitution(words: string[], extra?: ReadonlySet<string>): boolean {
+  const tail = words.slice(-6);
+  return tail.some((_, start) => subjectIsPublicInstitution(tail.slice(start).join(' '), extra));
+}
+
 /**
  * Possessive coins, stops, watchlists, holdings, portfolios, and positions are personal.
  * Holdings, portfolio, and positions are allowed only when the subject is a public
@@ -225,9 +230,7 @@ function possessiveHoldingIsPersonal(text: string, extra?: ReadonlySet<string>):
     if (isTreasuryNoun(noun)) {
       const before = text.slice(0, match.index ?? 0);
       const words = before.match(/[A-Za-z0-9]+/g) ?? [];
-      const tail = words.slice(-6);
-      const allowed = tail.some((_, start) => subjectIsPublicInstitution(tail.slice(start).join(' '), extra));
-      if (allowed) continue;
+      if (tailNamesPublicInstitution(words, extra)) continue;
     }
     return true;
   }
@@ -239,27 +242,23 @@ const TRADE_ASSET = String.raw`(?:btc|eth|shares?|coins?|units?)`;
 const OWN_QUANTITY_PATTERN = new RegExp(String.raw`\bown\s+${TRADE_QUANTITY}\s*${TRADE_ASSET}\b`, 'i');
 const BOUGHT_SOLD_HOLDING_SOURCE = String.raw`\b(?:bought|sold|holding)\s+${TRADE_QUANTITY}\s*${TRADE_ASSET}\b`;
 const FIRST_PERSON_SUBJECT = /\b(?:i|we|my|our|mine|ours)\b/i;
+const TRAILING_TRADE_PUNCTUATION = /[\s:;,.\u2013\u2014\u2026-]+$/u;
+const TRAILING_TRADE_PARENTHETICAL = /\s*\([^)]*\)\s*$/u;
+const TRAILING_TRADE_FORM = /\s+\d{1,2}-[A-Za-z]{1,3}\s*$/u;
+const TRAILING_TRADE_POSSESSIVE = /['’]s$/u;
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function institutionNames(extra?: ReadonlySet<string>): string[] {
-  const names = new Set<string>(BUILTIN_PUBLIC_INSTITUTIONS);
-  if (extra) {
-    for (const name of extra) {
-      const normalized = normalizeInstitutionName(name);
-      if (normalized) names.add(normalized);
-    }
+function stripTradeSubjectFiller(text: string): string {
+  let rest = text;
+  let previous = '';
+  while (rest !== previous) {
+    previous = rest;
+    rest = rest
+      .replace(TRAILING_TRADE_PARENTHETICAL, '')
+      .replace(TRAILING_TRADE_FORM, '')
+      .replace(TRAILING_TRADE_PUNCTUATION, '')
+      .replace(TRAILING_TRADE_POSSESSIVE, '');
   }
-  return [...names];
-}
-
-function textMentionsPublicInstitution(text: string, extra?: ReadonlySet<string>): boolean {
-  for (const name of institutionNames(extra)) {
-    if (new RegExp(`\\b${escapeRegExp(name)}\\b`, 'i').test(text)) return true;
-  }
-  return false;
+  return rest;
 }
 
 function personalPossessiveBefore(textBefore: string, extra?: ReadonlySet<string>): boolean {
@@ -267,18 +266,22 @@ function personalPossessiveBefore(textBefore: string, extra?: ReadonlySet<string
   for (const match of textBefore.matchAll(pattern)) {
     const before = textBefore.slice(0, match.index ?? 0);
     const words = before.match(/[A-Za-z0-9]+/g) ?? [];
-    const tail = words.slice(-6);
-    const publicSubject = tail.some((_, start) => subjectIsPublicInstitution(tail.slice(start).join(' '), extra));
-    if (!publicSubject) return true;
+    if (!tailNamesPublicInstitution(words, extra)) return true;
   }
   return false;
 }
 
+function subjectBeforeVerbIsPublicInstitution(textBefore: string, extra?: ReadonlySet<string>): boolean {
+  const words = stripTradeSubjectFiller(textBefore).match(/[A-Za-z0-9]+/g) ?? [];
+  return tailNamesPublicInstitution(words, extra);
+}
+
 /**
  * `own <N> <asset>` is always personal.
- * `bought`, `sold`, and `holding <N> <asset>` are personal unless the text names a
- * public institution (built-in list or actors-tab organisation/regulator) and has no
- * first-person subject and no personal possessive before the verb.
+ * `bought`, `sold`, and `holding <N> <asset>` are personal unless the public
+ * institution is the subject right before the verb. Filler such as `(MSTR)` or
+ * `8-K:` may sit between the name and the verb. A mention later in the line does
+ * not count. First-person subjects and personal possessives stay blocked.
  * Comma-grouped quantities such as `1,200` and `10,000` count as one number.
  */
 function tradeQuantityIsPersonal(text: string, extra?: ReadonlySet<string>): boolean {
@@ -287,10 +290,11 @@ function tradeQuantityIsPersonal(text: string, extra?: ReadonlySet<string>): boo
   const matches = [...text.matchAll(new RegExp(BOUGHT_SOLD_HOLDING_SOURCE, 'gi'))];
   if (matches.length === 0) return false;
   if (FIRST_PERSON_SUBJECT.test(text)) return true;
-  if (!textMentionsPublicInstitution(text, extra)) return true;
 
   for (const match of matches) {
-    if (personalPossessiveBefore(text.slice(0, match.index ?? 0), extra)) return true;
+    const before = text.slice(0, match.index ?? 0);
+    if (personalPossessiveBefore(before, extra)) return true;
+    if (!subjectBeforeVerbIsPublicInstitution(before, extra)) return true;
   }
   return false;
 }

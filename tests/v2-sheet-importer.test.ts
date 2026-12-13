@@ -1251,6 +1251,7 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
   it('allows corporate and institutional trade-quantity headlines', () => {
     const notes = [
       'Strategy (MSTR) 8-K: bought 500 BTC for about $24.1M',
+      'Strategy (MSTR) 8-K \u2026: bought 500 BTC for about $24.1M',
       'BlackRock holding 500000 BTC in IBIT',
       'BlackRock holding 1,200 BTC in IBIT',
       'Tesla sold 1000 BTC in Q2',
@@ -1283,6 +1284,9 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
       'I bought 500 BTC after Strategy 8-K',
       'my note: Strategy bought 500 BTC',
       'Alex sold 50 shares',
+      'Karin sold 50 shares after Tesla earnings',
+      'Karin bought 0.5 BTC on the BlackRock ETF dip',
+      'bought 0.2 BTC, strategy: DCA',
       "Alex's note: Strategy bought 500 BTC",
       "Alex\u2019s note: Strategy bought 500 BTC",
       'own 10 BTC',

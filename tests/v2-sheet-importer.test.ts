@@ -1259,6 +1259,8 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
       "Strategy's 8-K: bought 500 BTC",
       'El Salvador bought 500 BTC',
       'Circle bought 1000 BTC',
+      "Strategy's MSCI exit took effect at Monday's close; Strategy also bought 1,195 BTC for $71.5M",
+      "At Monday's close Strategy bought 1,195 BTC",
     ];
     const errors: V2ImportError[] = [];
     const movers = parseMoversTab(

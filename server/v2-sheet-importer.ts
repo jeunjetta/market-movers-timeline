@@ -252,6 +252,23 @@ const TRAILING_TRADE_PUNCTUATION = /[\s:;,.\u2013\u2014\u2026-]+$/u;
 const TRAILING_TRADE_PARENTHETICAL = /\s*\([^)]*\)\s*$/u;
 const TRAILING_TRADE_FORM = /\s+\d{1,2}-[A-Za-z]{1,3}\s*$/u;
 const TRAILING_TRADE_POSSESSIVE = /['’]s$/u;
+const TRAILING_TRADE_ADVERB = /\s+also\s*$/i;
+const NON_PERSON_POSSESSIVE = new Set([
+  'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
+  'today', 'yesterday', 'tomorrow',
+  'week', 'month', 'year', 'quarter', 'day',
+  'market', 'session', 'world', 'industry', 'sector',
+  'company', 'firm', 'fund', 'issuer', 'exchange', 'bank', 'treasury',
+  'crypto', 'bitcoin', 'ethereum',
+]);
+
+function clauseImmediatelyBefore(textBefore: string): string {
+  for (let i = textBefore.length - 1; i >= 0; i--) {
+    const char = textBefore[i];
+    if (char === ';' || char === '\n' || char === '.') return textBefore.slice(i + 1);
+  }
+  return textBefore;
+}
 
 function stripTradeSubjectFiller(text: string): string {
   let rest = text;
@@ -261,6 +278,7 @@ function stripTradeSubjectFiller(text: string): string {
     rest = rest
       .replace(TRAILING_TRADE_PARENTHETICAL, '')
       .replace(TRAILING_TRADE_FORM, '')
+      .replace(TRAILING_TRADE_ADVERB, '')
       .replace(TRAILING_TRADE_PUNCTUATION, '')
       .replace(TRAILING_TRADE_POSSESSIVE, '');
   }
@@ -268,10 +286,13 @@ function stripTradeSubjectFiller(text: string): string {
 }
 
 function personalPossessiveBefore(textBefore: string, extra?: ReadonlySet<string>): boolean {
+  const clause = clauseImmediatelyBefore(textBefore);
   const pattern = /['’]s\b/gi;
-  for (const match of textBefore.matchAll(pattern)) {
-    const before = textBefore.slice(0, match.index ?? 0);
+  for (const match of clause.matchAll(pattern)) {
+    const before = clause.slice(0, match.index ?? 0);
     const words = before.match(/[A-Za-z0-9]+/g) ?? [];
+    const owner = words[words.length - 1]?.toLowerCase() ?? '';
+    if (NON_PERSON_POSSESSIVE.has(owner)) continue;
     if (!tailNamesPublicInstitution(words, extra)) return true;
   }
   return false;
@@ -284,7 +305,7 @@ function commonInstitutionIsCapitalized(words: string[]): boolean {
 }
 
 function subjectBeforeVerbIsPublicInstitution(textBefore: string, extra?: ReadonlySet<string>): boolean {
-  const words = stripTradeSubjectFiller(textBefore).match(/[A-Za-z0-9]+/g) ?? [];
+  const words = stripTradeSubjectFiller(clauseImmediatelyBefore(textBefore)).match(/[A-Za-z0-9]+/g) ?? [];
   const tail = words.slice(-6);
   return tail.some((_, start) => {
     const slice = tail.slice(start);
@@ -295,9 +316,11 @@ function subjectBeforeVerbIsPublicInstitution(textBefore: string, extra?: Readon
 /**
  * `own <N> <asset>` is always personal.
  * Each `bought`, `sold`, or `holding <N> <asset>` match is personal unless the
- * public institution is the subject in the text before that verb. Words after the
- * verb never count. Filler such as `(MSTR)` or `8-K:` may sit between the name and
- * the verb. `Strategy`, `Circle`, `Ark`, `Riot`, and `Block` must be capitalized.
+ * public institution is the subject of that verb's own clause (split on `;`, `.`,
+ * or a newline). Words after the verb, and possessives in an earlier clause, do
+ * not count. Filler such as `(MSTR)`, `8-K:`, or `also` may sit between the name
+ * and the verb. Calendar and market possessives such as `Monday's` are not personal.
+ * `Strategy`, `Circle`, `Ark`, `Riot`, and `Block` must be capitalized.
  * A personal name, a first-person subject, or a personal possessive stays blocked.
  * Comma-grouped quantities such as `1,200` and `10,000` count as one number.
  */

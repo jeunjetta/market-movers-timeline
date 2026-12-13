@@ -98,6 +98,45 @@ export function sanitizeError(err: unknown, secrets: readonly string[] = []): st
   return clean.length > MAX_ERROR_LENGTH ? clean.slice(0, MAX_ERROR_LENGTH) + '…' : clean;
 }
 
+const VARIANCE_UNITS: Record<string, number> = {
+  s: 1,
+  m: 60,
+  h: 3600,
+  d: 86400,
+  w: 604800,
+};
+
+/**
+ * Parse a variance value into integer seconds.
+ * Accepts:
+ * - Numbers (returned as-is, truncated to integer)
+ * - Duration shorthand strings: "30s", "5m", "1h", "1d", "2w"
+ * - Optional leading sign: "±1h", "+5m", "-30s"
+ * - Plain integers as strings: "0", "60", "-120"
+ * Returns null for null, undefined, or empty string.
+ * Throws on invalid non-empty strings.
+ */
+export function parseVarianceSeconds(input: number | string | null | undefined): number | null {
+  if (input === null || input === undefined) return null;
+  if (typeof input === 'number') {
+    if (!Number.isFinite(input)) throw new Error(`Invalid variance: ${input}`);
+    return Math.trunc(input);
+  }
+  const trimmed = input.trim();
+  if (trimmed === '') return null;
+
+  const match = trimmed.match(/^([±+-]?)(\d+)([smhdw]?)$/i);
+  if (!match) {
+    throw new Error(`Invalid variance format: "${input}"`);
+  }
+  const [, sign, digits, unit] = match;
+  const value = parseInt(digits!, 10);
+  const multiplier = unit ? VARIANCE_UNITS[unit.toLowerCase()]! : 1;
+  const seconds = value * multiplier;
+  if (seconds === 0) return 0;
+  return sign === '-' ? -seconds : seconds;
+}
+
 /** Resolve the connection target from environment variables. Never throws. */
 export function resolveDuckDbConfig(env: NodeJS.ProcessEnv = process.env): DuckDbStoreConfig {
   const token = env.MOTHERDUCK_TOKEN?.trim();
@@ -140,9 +179,6 @@ export const MOVERS_DDL = `CREATE TABLE IF NOT EXISTS movers (
   short_text VARCHAR NOT NULL,
   long_text VARCHAR NOT NULL,
   type VARCHAR NOT NULL,
-  person VARCHAR,
-  person_cred VARCHAR,
-  org VARCHAR,
   num_views INTEGER,
   potential_impact VARCHAR,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -297,9 +333,6 @@ export interface Mover {
   short_text: string;
   long_text: string;
   type: string;
-  person?: string | null;
-  person_cred?: string | null;
-  org?: string | null;
   num_views?: number | null;
   potential_impact?: 'high' | 'medium' | 'low' | 'unknown' | null;
   created_at?: Date;
@@ -359,7 +392,7 @@ export interface Link {
   from_type: 'mover' | 'price_move' | 'event_group' | 'actor';
   to_id: string;
   to_type: 'mover' | 'price_move' | 'event_group' | 'actor';
-  type: 'triggered_by' | 'in_response_to' | 'in_anticipation_of' | 'member_of' | 'friend_of' | 'motivated_by';
+  type: 'triggered_by' | 'in_response_to' | 'in_anticipation_of' | 'member_of' | 'friend_of' | 'motivated_by' | 'involves';
   skew?: 'positive' | 'negative' | 'neutral' | 'mixed' | null;
   confidence?: number | null;
   created_by?: string | null;
@@ -796,13 +829,12 @@ export class DuckDbStore implements PriceBarStore {
             const createdAt = toIsoTimestamp(existingCreatedAt) ?? (m.created_at?.toISOString() ?? null);
             await write.run(
               `INSERT INTO movers (id, content_hash, start_at, start_variance, end_at, end_variance,
-               short_text, long_text, type, person, person_cred, org, num_views, potential_impact, created_at, updated_at)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, COALESCE($15, now()), now())`,
+               short_text, long_text, type, num_views, potential_impact, created_at, updated_at)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12, now()), now())`,
               [
                 m.id, m.content_hash ?? null, m.start_at.toISOString(), m.start_variance ?? null,
                 m.end_at?.toISOString() ?? null, m.end_variance ?? null, m.short_text, m.long_text,
-                m.type, m.person ?? null, m.person_cred ?? null, m.org ?? null, m.num_views ?? null,
-                m.potential_impact ?? null, createdAt,
+                m.type, m.num_views ?? null, m.potential_impact ?? null, createdAt,
               ]
             );
           }

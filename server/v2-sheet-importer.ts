@@ -1,0 +1,856 @@
+/**
+ * V2 Multi-Tab Sheet Importer (`server/v2-sheet-importer.ts`)
+ *
+ * Ingests 7 v2 tabs matching `docs/SCHEMA.md`:
+ * - movers, verified, price_move, event_groups, actors, links, sources
+ *
+ * Features:
+ * - Strict validation before any writes (rejects invalid rows with detailed errors)
+ * - Variance shorthand parsing via `parseVarianceSeconds()`
+ * - Logical FK integrity checks across the batch
+ * - Privacy guardrail (P0): rejects rows containing personal trading data
+ * - Batch upserts into DuckDbStore
+ *
+ * Keeps existing legacy 13-column flat-sheet sync and `/api/market/graph` behavior 100% intact.
+ */
+
+import {
+  parseVarianceSeconds,
+  type DuckDbStore,
+  type Mover,
+  type Verified,
+  type PriceMove,
+  type EventGroup,
+  type Actor,
+  type Link,
+  type Source,
+} from './duckdb-store.js';
+
+export interface V2ImportError {
+  tab: string;
+  row: number;
+  field?: string;
+  message: string;
+}
+
+export interface V2ImportSummary {
+  success: boolean;
+  errors: V2ImportError[];
+  counts: {
+    movers: number;
+    verified: number;
+    price_move: number;
+    event_groups: number;
+    actors: number;
+    links: number;
+    sources: number;
+  };
+}
+
+export interface V2TabData {
+  movers?: Record<string, unknown>[];
+  verified?: Record<string, unknown>[];
+  price_move?: Record<string, unknown>[];
+  event_groups?: Record<string, unknown>[];
+  actors?: Record<string, unknown>[];
+  links?: Record<string, unknown>[];
+  sources?: Record<string, unknown>[];
+}
+
+const VERIFIED_CONCLUSIONS = new Set(['confirmed', 'refuted', 'inconclusive', 'pending']);
+
+const ACTOR_ENTITY_TYPES = new Set(['person', 'organisation', 'regulator', 'verifier']);
+const ACTOR_CREDIBILITY = new Set(['high', 'medium', 'low', 'unknown']);
+
+const LINK_NODE_TYPES = new Set(['mover', 'price_move', 'event_group', 'actor']);
+const LINK_TYPES = new Set([
+  'triggered_by', 'in_response_to', 'in_anticipation_of', 'member_of', 'involves', 'friend_of', 'motivated_by',
+]);
+const LINK_SKEW = new Set(['positive', 'negative', 'neutral', 'mixed']);
+
+const SOURCE_TARGET_TYPES = new Set(['mover', 'verified']);
+
+const PRIVACY_BLOCKLIST_FIELDS = new Set([
+  'stop_loss', 'stoploss', 'stop-loss',
+  'position_size', 'positionsize', 'position-size',
+  'my_trade', 'mytrade', 'my-trade',
+  'personal_note', 'personalnote', 'personal-note',
+  'my_position', 'myposition', 'my-position',
+  'wallet_address', 'walletaddress', 'wallet-address',
+  'account_id', 'accountid', 'account-id',
+  'private_key', 'privatekey', 'private-key',
+  'holdings', 'my_holdings', 'myholdings',
+  'entry_price', 'entryprice', 'entry-price',
+  'exit_price', 'exitprice', 'exit-price',
+  'pnl', 'profit_loss', 'profitloss',
+  'trade_size', 'tradesize', 'trade-size',
+]);
+
+function isPrivacyViolatingRow(row: Record<string, unknown>): string | null {
+  for (const key of Object.keys(row)) {
+    const lowerKey = key.toLowerCase().replace(/[_\-\s]/g, '');
+    for (const blocked of PRIVACY_BLOCKLIST_FIELDS) {
+      const normalizedBlocked = blocked.replace(/[_\-\s]/g, '');
+      if (lowerKey.includes(normalizedBlocked)) {
+        return `Field "${key}" appears to contain personal trading data`;
+      }
+    }
+  }
+  return null;
+}
+
+function isPrivacyViolatingHeaders(headers: string[]): string | null {
+  for (const header of headers) {
+    const lowerHeader = header.toLowerCase().replace(/[_\-\s]/g, '');
+    for (const blocked of PRIVACY_BLOCKLIST_FIELDS) {
+      const normalizedBlocked = blocked.replace(/[_\-\s]/g, '');
+      if (lowerHeader.includes(normalizedBlocked)) {
+        return `Header "${header}" appears to contain personal trading data`;
+      }
+    }
+  }
+  return null;
+}
+
+function getString(row: Record<string, unknown>, field: string): string | null {
+  const value = row[field];
+  if (value === null || value === undefined || value === '') return null;
+  return String(value).trim();
+}
+
+function getRequiredString(
+  row: Record<string, unknown>,
+  field: string,
+  errors: V2ImportError[],
+  tab: string,
+  rowNum: number
+): string | null {
+  const value = getString(row, field);
+  if (!value) {
+    errors.push({ tab, row: rowNum, field, message: `Required field "${field}" is missing or empty` });
+    return null;
+  }
+  return value;
+}
+
+function getNumber(row: Record<string, unknown>, field: string): number | null {
+  const value = row[field];
+  if (value === null || value === undefined || value === '') return null;
+  const num = Number(value);
+  return Number.isFinite(num) ? num : null;
+}
+
+function getInteger(
+  row: Record<string, unknown>,
+  field: string,
+  min: number,
+  max: number,
+  errors: V2ImportError[],
+  tab: string,
+  rowNum: number
+): number | null {
+  const value = row[field];
+  if (value === null || value === undefined || value === '') return null;
+  const num = Number(value);
+  if (!Number.isFinite(num) || !Number.isInteger(num)) {
+    errors.push({ tab, row: rowNum, field, message: `"${field}" must be an integer, got "${value}"` });
+    return null;
+  }
+  if (num < min || num > max) {
+    errors.push({ tab, row: rowNum, field, message: `"${field}" must be between ${min} and ${max}, got ${num}` });
+    return null;
+  }
+  return num;
+}
+
+function parseTimestamp(
+  value: unknown,
+  field: string,
+  errors: V2ImportError[],
+  tab: string,
+  rowNum: number
+): Date | null {
+  if (value === null || value === undefined || value === '') return null;
+  const str = String(value).trim();
+  const d = new Date(str);
+  if (Number.isNaN(d.getTime())) {
+    errors.push({ tab, row: rowNum, field, message: `Invalid timestamp "${str}"` });
+    return null;
+  }
+  return d;
+}
+
+function parseRequiredTimestamp(
+  row: Record<string, unknown>,
+  field: string,
+  errors: V2ImportError[],
+  tab: string,
+  rowNum: number
+): Date | null {
+  const value = row[field];
+  if (value === null || value === undefined || value === '') {
+    errors.push({ tab, row: rowNum, field, message: `Required timestamp "${field}" is missing` });
+    return null;
+  }
+  return parseTimestamp(value, field, errors, tab, rowNum);
+}
+
+function parseVariance(
+  row: Record<string, unknown>,
+  field: string,
+  errors: V2ImportError[],
+  tab: string,
+  rowNum: number
+): number | null {
+  const value = row[field];
+  if (value === null || value === undefined || value === '') return null;
+  try {
+    return parseVarianceSeconds(value as string | number);
+  } catch (err) {
+    errors.push({ tab, row: rowNum, field, message: (err as Error).message });
+    return null;
+  }
+}
+
+function validateEnum<T extends string>(
+  value: string | null,
+  allowedSet: Set<string>,
+  field: string,
+  errors: V2ImportError[],
+  tab: string,
+  rowNum: number
+): T | null {
+  if (value === null) return null;
+  if (!allowedSet.has(value)) {
+    errors.push({
+      tab,
+      row: rowNum,
+      field,
+      message: `"${field}" must be one of [${[...allowedSet].join(', ')}], got "${value}"`,
+    });
+    return null;
+  }
+  return value as T;
+}
+
+function validateUrl(
+  value: string,
+  field: string,
+  errors: V2ImportError[],
+  tab: string,
+  rowNum: number
+): boolean {
+  if (!value.startsWith('http://') && !value.startsWith('https://')) {
+    errors.push({ tab, row: rowNum, field, message: `URL must start with http:// or https://, got "${value}"` });
+    return false;
+  }
+  try {
+    new URL(value);
+    return true;
+  } catch {
+    errors.push({ tab, row: rowNum, field, message: `Invalid URL "${value}"` });
+    return false;
+  }
+}
+
+function validateShortText(
+  value: string,
+  field: string,
+  maxLen: number,
+  errors: V2ImportError[],
+  tab: string,
+  rowNum: number
+): boolean {
+  if (value.length === 0) {
+    errors.push({ tab, row: rowNum, field, message: `"${field}" cannot be empty` });
+    return false;
+  }
+  if (value.length > maxLen) {
+    errors.push({ tab, row: rowNum, field, message: `"${field}" exceeds ${maxLen} characters (got ${value.length})` });
+    return false;
+  }
+  if (value.endsWith('…') || value.endsWith('...')) {
+    errors.push({ tab, row: rowNum, field, message: `"${field}" appears truncated (ends with ellipsis)` });
+    return false;
+  }
+  return true;
+}
+
+function validateTimeRange(
+  startAt: Date | null,
+  endAt: Date | null,
+  errors: V2ImportError[],
+  tab: string,
+  rowNum: number
+): boolean {
+  if (startAt && endAt && endAt.getTime() < startAt.getTime()) {
+    errors.push({ tab, row: rowNum, field: 'end_at', message: 'end_at cannot be before start_at' });
+    return false;
+  }
+  return true;
+}
+
+export function parseMoversTab(
+  rows: Record<string, unknown>[],
+  errors: V2ImportError[]
+): Mover[] {
+  const movers: Mover[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]!;
+    const rowNum = i + 2;
+
+    const privacyViolation = isPrivacyViolatingRow(row);
+    if (privacyViolation) {
+      errors.push({ tab: 'movers', row: rowNum, message: privacyViolation });
+      continue;
+    }
+
+    const id = getRequiredString(row, 'id', errors, 'movers', rowNum);
+    const startAt = parseRequiredTimestamp(row, 'start_at', errors, 'movers', rowNum);
+    const shortText = getRequiredString(row, 'short_text', errors, 'movers', rowNum);
+    const longText = getRequiredString(row, 'long_text', errors, 'movers', rowNum);
+    const type = getRequiredString(row, 'type', errors, 'movers', rowNum);
+
+    if (!id || !startAt || !shortText || !longText || !type) continue;
+
+    if (!validateShortText(shortText, 'short_text', 80, errors, 'movers', rowNum)) continue;
+
+    const endAt = parseTimestamp(row['end_at'], 'end_at', errors, 'movers', rowNum);
+    if (!validateTimeRange(startAt, endAt, errors, 'movers', rowNum)) continue;
+
+    const errorCountBefore = errors.length;
+    const startVariance = parseVariance(row, 'start_variance', errors, 'movers', rowNum);
+    const endVariance = parseVariance(row, 'end_variance', errors, 'movers', rowNum);
+    if (errors.length > errorCountBefore) continue;
+
+    const contentHash = getString(row, 'content_hash');
+    const numViews = getNumber(row, 'num_views');
+    const potentialImpact = getString(row, 'potential_impact') as 'high' | 'medium' | 'low' | 'unknown' | null;
+
+    movers.push({
+      id,
+      content_hash: contentHash,
+      start_at: startAt,
+      start_variance: startVariance,
+      end_at: endAt,
+      end_variance: endVariance,
+      short_text: shortText,
+      long_text: longText,
+      type,
+      num_views: numViews ? Math.trunc(numViews) : null,
+      potential_impact: potentialImpact,
+    });
+  }
+  return movers;
+}
+
+export function parseVerifiedTab(
+  rows: Record<string, unknown>[],
+  errors: V2ImportError[]
+): Verified[] {
+  const verified: Verified[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]!;
+    const rowNum = i + 2;
+
+    const privacyViolation = isPrivacyViolatingRow(row);
+    if (privacyViolation) {
+      errors.push({ tab: 'verified', row: rowNum, message: privacyViolation });
+      continue;
+    }
+
+    const idMover = getRequiredString(row, 'id_mover', errors, 'verified', rowNum);
+    const idVerifier = getRequiredString(row, 'id_verifier', errors, 'verified', rowNum);
+    const verifiedBy = getRequiredString(row, 'verified_by', errors, 'verified', rowNum);
+    const shortText = getRequiredString(row, 'short_text', errors, 'verified', rowNum);
+    const longText = getRequiredString(row, 'long_text', errors, 'verified', rowNum);
+    const conclusionRaw = getRequiredString(row, 'conclusion', errors, 'verified', rowNum);
+    const confidenceVal = getInteger(row, 'confidence', 0, 100, errors, 'verified', rowNum);
+
+    if (!idMover || !idVerifier || !verifiedBy || !shortText || !longText || !conclusionRaw || confidenceVal === null) continue;
+
+    const conclusion = validateEnum<'confirmed' | 'refuted' | 'inconclusive' | 'pending'>(
+      conclusionRaw, VERIFIED_CONCLUSIONS, 'conclusion', errors, 'verified', rowNum
+    );
+    if (!conclusion) continue;
+
+    const createdAt = parseTimestamp(row['created_at'], 'created_at', errors, 'verified', rowNum);
+    const otherMotive = getString(row, 'other_motive');
+
+    verified.push({
+      id_mover: idMover,
+      id_verifier: idVerifier,
+      created_at: createdAt ?? undefined,
+      verified_by: verifiedBy,
+      confidence: confidenceVal,
+      conclusion,
+      short_text: shortText,
+      long_text: longText,
+      other_motive: otherMotive,
+    });
+  }
+  return verified;
+}
+
+export function parsePriceMoveTab(
+  rows: Record<string, unknown>[],
+  errors: V2ImportError[]
+): PriceMove[] {
+  const moves: PriceMove[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]!;
+    const rowNum = i + 2;
+
+    const privacyViolation = isPrivacyViolatingRow(row);
+    if (privacyViolation) {
+      errors.push({ tab: 'price_move', row: rowNum, message: privacyViolation });
+      continue;
+    }
+
+    const id = getRequiredString(row, 'id', errors, 'price_move', rowNum);
+    const ticker = getRequiredString(row, 'ticker', errors, 'price_move', rowNum);
+    const startAt = parseRequiredTimestamp(row, 'start_at', errors, 'price_move', rowNum);
+
+    if (!id || !ticker || !startAt) continue;
+
+    const endAt = parseTimestamp(row['end_at'], 'end_at', errors, 'price_move', rowNum);
+    if (!validateTimeRange(startAt, endAt, errors, 'price_move', rowNum)) continue;
+
+    const errorCountBefore = errors.length;
+    const startVariance = parseVariance(row, 'start_variance', errors, 'price_move', rowNum);
+    const endVariance = parseVariance(row, 'end_variance', errors, 'price_move', rowNum);
+    if (errors.length > errorCountBefore) continue;
+
+    const priceBefore = getNumber(row, 'price_before');
+    const priceAfter = getNumber(row, 'price_after');
+    const pctMove = getNumber(row, 'pct_move');
+
+    moves.push({
+      id,
+      ticker,
+      start_at: startAt,
+      start_variance: startVariance,
+      end_at: endAt,
+      end_variance: endVariance,
+      price_before: priceBefore,
+      price_after: priceAfter,
+      pct_move: pctMove,
+    });
+  }
+  return moves;
+}
+
+export function parseEventGroupsTab(
+  rows: Record<string, unknown>[],
+  errors: V2ImportError[]
+): EventGroup[] {
+  const groups: EventGroup[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]!;
+    const rowNum = i + 2;
+
+    const privacyViolation = isPrivacyViolatingRow(row);
+    if (privacyViolation) {
+      errors.push({ tab: 'event_groups', row: rowNum, message: privacyViolation });
+      continue;
+    }
+
+    const id = getRequiredString(row, 'id', errors, 'event_groups', rowNum);
+    const shortText = getRequiredString(row, 'short_text', errors, 'event_groups', rowNum);
+
+    if (!id || !shortText) continue;
+
+    const longText = getString(row, 'long_text');
+    const groupType = getString(row, 'group_type');
+    const startAt = parseTimestamp(row['start_at'], 'start_at', errors, 'event_groups', rowNum);
+    const endAt = parseTimestamp(row['end_at'], 'end_at', errors, 'event_groups', rowNum);
+
+    if (startAt && endAt && !validateTimeRange(startAt, endAt, errors, 'event_groups', rowNum)) continue;
+
+    groups.push({
+      id,
+      short_text: shortText,
+      long_text: longText,
+      group_type: groupType,
+      start_at: startAt,
+      end_at: endAt,
+    });
+  }
+  return groups;
+}
+
+export function parseActorsTab(
+  rows: Record<string, unknown>[],
+  errors: V2ImportError[]
+): Actor[] {
+  const actors: Actor[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]!;
+    const rowNum = i + 2;
+
+    const privacyViolation = isPrivacyViolatingRow(row);
+    if (privacyViolation) {
+      errors.push({ tab: 'actors', row: rowNum, message: privacyViolation });
+      continue;
+    }
+
+    const id = getRequiredString(row, 'id', errors, 'actors', rowNum);
+    const name = getRequiredString(row, 'name', errors, 'actors', rowNum);
+    const entityTypeRaw = getRequiredString(row, 'entity_type', errors, 'actors', rowNum);
+
+    if (!id || !name || !entityTypeRaw) continue;
+
+    const entityType = validateEnum<'person' | 'organisation' | 'regulator' | 'verifier'>(
+      entityTypeRaw, ACTOR_ENTITY_TYPES, 'entity_type', errors, 'actors', rowNum
+    );
+    if (!entityType) continue;
+
+    const credibilityRaw = getString(row, 'credibility');
+    let credibility: 'high' | 'medium' | 'low' | 'unknown' | null = null;
+    if (credibilityRaw) {
+      credibility = validateEnum<'high' | 'medium' | 'low' | 'unknown'>(
+        credibilityRaw, ACTOR_CREDIBILITY, 'credibility', errors, 'actors', rowNum
+      );
+      if (credibilityRaw && !credibility) continue;
+    }
+
+    const bio = getString(row, 'bio');
+
+    actors.push({
+      id,
+      name,
+      entity_type: entityType,
+      credibility,
+      bio,
+    });
+  }
+  return actors;
+}
+
+export function parseLinksTab(
+  rows: Record<string, unknown>[],
+  errors: V2ImportError[]
+): Link[] {
+  const links: Link[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]!;
+    const rowNum = i + 2;
+
+    const privacyViolation = isPrivacyViolatingRow(row);
+    if (privacyViolation) {
+      errors.push({ tab: 'links', row: rowNum, message: privacyViolation });
+      continue;
+    }
+
+    const id = getRequiredString(row, 'id', errors, 'links', rowNum);
+    const fromId = getRequiredString(row, 'from_id', errors, 'links', rowNum);
+    const fromTypeRaw = getRequiredString(row, 'from_type', errors, 'links', rowNum);
+    const toId = getRequiredString(row, 'to_id', errors, 'links', rowNum);
+    const toTypeRaw = getRequiredString(row, 'to_type', errors, 'links', rowNum);
+    const typeRaw = getRequiredString(row, 'type', errors, 'links', rowNum);
+
+    if (!id || !fromId || !fromTypeRaw || !toId || !toTypeRaw || !typeRaw) continue;
+
+    const fromType = validateEnum<'mover' | 'price_move' | 'event_group' | 'actor'>(
+      fromTypeRaw, LINK_NODE_TYPES, 'from_type', errors, 'links', rowNum
+    );
+    const toType = validateEnum<'mover' | 'price_move' | 'event_group' | 'actor'>(
+      toTypeRaw, LINK_NODE_TYPES, 'to_type', errors, 'links', rowNum
+    );
+    const linkType = validateEnum<Link['type']>(
+      typeRaw, LINK_TYPES, 'type', errors, 'links', rowNum
+    );
+
+    if (!fromType || !toType || !linkType) continue;
+
+    const skewRaw = getString(row, 'skew');
+    let skew: 'positive' | 'negative' | 'neutral' | 'mixed' | null = null;
+    if (skewRaw) {
+      skew = validateEnum<'positive' | 'negative' | 'neutral' | 'mixed'>(
+        skewRaw, LINK_SKEW, 'skew', errors, 'links', rowNum
+      );
+      if (skewRaw && !skew) continue;
+    }
+
+    const confidenceVal = row['confidence'] !== null && row['confidence'] !== undefined && row['confidence'] !== ''
+      ? getInteger(row, 'confidence', 0, 100, errors, 'links', rowNum)
+      : null;
+    if (row['confidence'] !== null && row['confidence'] !== undefined && row['confidence'] !== '' && confidenceVal === null) continue;
+
+    const createdBy = getString(row, 'created_by');
+
+    links.push({
+      id,
+      from_id: fromId,
+      from_type: fromType,
+      to_id: toId,
+      to_type: toType,
+      type: linkType,
+      skew,
+      confidence: confidenceVal,
+      created_by: createdBy,
+    });
+  }
+  return links;
+}
+
+export function parseSourcesTab(
+  rows: Record<string, unknown>[],
+  errors: V2ImportError[]
+): Source[] {
+  const sources: Source[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]!;
+    const rowNum = i + 2;
+
+    const privacyViolation = isPrivacyViolatingRow(row);
+    if (privacyViolation) {
+      errors.push({ tab: 'sources', row: rowNum, message: privacyViolation });
+      continue;
+    }
+
+    const id = getRequiredString(row, 'id', errors, 'sources', rowNum);
+    const targetId = getRequiredString(row, 'target_id', errors, 'sources', rowNum);
+    const targetTypeRaw = getRequiredString(row, 'target_type', errors, 'sources', rowNum);
+    const url = getRequiredString(row, 'url', errors, 'sources', rowNum);
+
+    if (!id || !targetId || !targetTypeRaw || !url) continue;
+
+    const targetType = validateEnum<'mover' | 'verified'>(
+      targetTypeRaw, SOURCE_TARGET_TYPES, 'target_type', errors, 'sources', rowNum
+    );
+    if (!targetType) continue;
+
+    if (!validateUrl(url, 'url', errors, 'sources', rowNum)) continue;
+
+    const sourceType = getString(row, 'source_type') as 'article' | 'tweet' | 'filing' | 'video' | null;
+    const title = getString(row, 'title');
+    const publishedAt = parseTimestamp(row['published_at'], 'published_at', errors, 'sources', rowNum);
+
+    sources.push({
+      id,
+      target_id: targetId,
+      target_type: targetType,
+      url,
+      source_type: sourceType,
+      title,
+      published_at: publishedAt,
+    });
+  }
+  return sources;
+}
+
+export function validateForeignKeys(
+  movers: Mover[],
+  verified: Verified[],
+  priceMoves: PriceMove[],
+  eventGroups: EventGroup[],
+  actors: Actor[],
+  links: Link[],
+  sources: Source[],
+  errors: V2ImportError[],
+  existingIds?: {
+    movers?: Set<string>;
+    priceMoves?: Set<string>;
+    eventGroups?: Set<string>;
+    actors?: Set<string>;
+  }
+): void {
+  const moverIds = new Set([...movers.map((m) => m.id), ...(existingIds?.movers ?? [])]);
+  const priceMoveIds = new Set([...priceMoves.map((p) => p.id), ...(existingIds?.priceMoves ?? [])]);
+  const eventGroupIds = new Set([...eventGroups.map((g) => g.id), ...(existingIds?.eventGroups ?? [])]);
+  const actorIds = new Set([...actors.map((a) => a.id), ...(existingIds?.actors ?? [])]);
+
+  for (let i = 0; i < verified.length; i++) {
+    const v = verified[i]!;
+    if (!moverIds.has(v.id_mover)) {
+      errors.push({
+        tab: 'verified',
+        row: i + 2,
+        field: 'id_mover',
+        message: `References non-existent mover "${v.id_mover}"`,
+      });
+    }
+  }
+
+  for (let i = 0; i < links.length; i++) {
+    const l = links[i]!;
+    const fromValid = validateNodeExists(l.from_id, l.from_type, moverIds, priceMoveIds, eventGroupIds, actorIds);
+    if (!fromValid) {
+      errors.push({
+        tab: 'links',
+        row: i + 2,
+        field: 'from_id',
+        message: `References non-existent ${l.from_type} "${l.from_id}"`,
+      });
+    }
+    const toValid = validateNodeExists(l.to_id, l.to_type, moverIds, priceMoveIds, eventGroupIds, actorIds);
+    if (!toValid) {
+      errors.push({
+        tab: 'links',
+        row: i + 2,
+        field: 'to_id',
+        message: `References non-existent ${l.to_type} "${l.to_id}"`,
+      });
+    }
+  }
+
+  for (let i = 0; i < sources.length; i++) {
+    const s = sources[i]!;
+    if (s.target_type === 'mover' && !moverIds.has(s.target_id)) {
+      errors.push({
+        tab: 'sources',
+        row: i + 2,
+        field: 'target_id',
+        message: `References non-existent mover "${s.target_id}"`,
+      });
+    }
+  }
+}
+
+function validateNodeExists(
+  id: string,
+  nodeType: 'mover' | 'price_move' | 'event_group' | 'actor',
+  moverIds: Set<string>,
+  priceMoveIds: Set<string>,
+  eventGroupIds: Set<string>,
+  actorIds: Set<string>
+): boolean {
+  switch (nodeType) {
+    case 'mover': return moverIds.has(id);
+    case 'price_move': return priceMoveIds.has(id);
+    case 'event_group': return eventGroupIds.has(id);
+    case 'actor': return actorIds.has(id);
+    default: return false;
+  }
+}
+
+export function parseCSV(csv: string): Record<string, unknown>[] {
+  const lines = csv.split(/\r?\n/);
+  const rows: Record<string, unknown>[] = [];
+  if (lines.length === 0) return rows;
+
+  const headerLine = lines[0]!;
+  const headers = parseCSVLine(headerLine);
+
+  for (let i = 1; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (line.trim() === '') continue;
+    const values = parseCSVLine(line);
+    const row: Record<string, unknown> = {};
+    for (let j = 0; j < headers.length; j++) {
+      row[headers[j]!] = values[j] ?? '';
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+
+function parseCSVLine(line: string): string[] {
+  const result: string[] = [];
+  let current = '';
+  let inQuotes = false;
+  let i = 0;
+
+  while (i < line.length) {
+    const char = line[i]!;
+    if (inQuotes) {
+      if (char === '"') {
+        if (i + 1 < line.length && line[i + 1] === '"') {
+          current += '"';
+          i += 2;
+        } else {
+          inQuotes = false;
+          i++;
+        }
+      } else {
+        current += char;
+        i++;
+      }
+    } else {
+      if (char === '"') {
+        inQuotes = true;
+        i++;
+      } else if (char === ',') {
+        result.push(current.trim());
+        current = '';
+        i++;
+      } else {
+        current += char;
+        i++;
+      }
+    }
+  }
+  result.push(current.trim());
+  return result;
+}
+
+export async function importV2Tabs(
+  store: DuckDbStore,
+  data: V2TabData,
+  existingIds?: {
+    movers?: Set<string>;
+    priceMoves?: Set<string>;
+    eventGroups?: Set<string>;
+    actors?: Set<string>;
+  }
+): Promise<V2ImportSummary> {
+  const errors: V2ImportError[] = [];
+
+  for (const [tab, rows] of Object.entries(data)) {
+    if (!rows || rows.length === 0) continue;
+    const headers = Object.keys(rows[0]!);
+    const headerViolation = isPrivacyViolatingHeaders(headers);
+    if (headerViolation) {
+      errors.push({ tab, row: 0, message: headerViolation });
+    }
+  }
+
+  const movers = parseMoversTab(data.movers ?? [], errors);
+  const verified = parseVerifiedTab(data.verified ?? [], errors);
+  const priceMoves = parsePriceMoveTab(data.price_move ?? [], errors);
+  const eventGroups = parseEventGroupsTab(data.event_groups ?? [], errors);
+  const actors = parseActorsTab(data.actors ?? [], errors);
+  const links = parseLinksTab(data.links ?? [], errors);
+  const sources = parseSourcesTab(data.sources ?? [], errors);
+
+  validateForeignKeys(movers, verified, priceMoves, eventGroups, actors, links, sources, errors, existingIds);
+
+  if (errors.length > 0) {
+    return {
+      success: false,
+      errors,
+      counts: {
+        movers: 0,
+        verified: 0,
+        price_move: 0,
+        event_groups: 0,
+        actors: 0,
+        links: 0,
+        sources: 0,
+      },
+    };
+  }
+
+  const moversCount = await store.upsertMovers(movers);
+  const verifiedCount = await store.insertVerified(verified);
+  const priceMoveCount = await store.upsertPriceMoves(priceMoves);
+  const eventGroupsCount = await store.upsertEventGroups(eventGroups);
+  const actorsCount = await store.upsertActors(actors);
+  const linksCount = await store.upsertLinks(links);
+  const sourcesCount = await store.upsertSources(sources);
+
+  return {
+    success: true,
+    errors: [],
+    counts: {
+      movers: moversCount,
+      verified: verifiedCount,
+      price_move: priceMoveCount,
+      event_groups: eventGroupsCount,
+      actors: actorsCount,
+      links: linksCount,
+      sources: sourcesCount,
+    },
+  };
+}

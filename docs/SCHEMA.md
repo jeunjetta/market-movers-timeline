@@ -34,6 +34,25 @@ If a spreadsheet or import file contains rows with personal trading data, those 
 
 ---
 
+## Variance Fields (`start_variance` / `end_variance`)
+
+Several tables (`movers`, `price_move`) include `start_variance` and `end_variance` columns to express timestamp uncertainty. These are **signed integers representing seconds**:
+
+| Value | Meaning |
+|-------|---------|
+| `0` | Exact timestamp — the event occurred precisely at `start_at` / `end_at`. |
+| Positive `N` | Symmetric uncertainty window of `±N` seconds around the timestamp. Example: `300` (5 minutes) means the event occurred somewhere within 5 minutes before or after the recorded timestamp. |
+| Negative `-N` | Earlier-skewed offset window. The event occurred between `N` seconds *before* the timestamp and the timestamp itself. Example: `-300` means the event happened sometime in the 5 minutes leading up to `start_at`, not after. |
+
+**Import shorthand:** The v2 importer (`server/v2-sheet-importer.ts`) accepts human-readable duration strings during ingestion:
+- `30s`, `5m`, `1h`, `1d`, `2w` — seconds, minutes, hours, days, weeks
+- Optional sign prefix: `±1h`, `+5m`, `-30s`
+- Plain integers are treated as seconds
+
+The `parseVarianceSeconds()` helper in `server/duckdb-store.ts` performs this conversion, strictly rejecting malformed input.
+
+---
+
 ## Table Definitions
 
 ### `price_bars` (Implemented)

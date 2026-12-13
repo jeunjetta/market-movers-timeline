@@ -603,10 +603,46 @@ export class DuckDbStore implements PriceBarStore {
     for (const ddl of ALL_DDL) {
       await this.#write.run(ddl);
     }
+    await this.#migrateMoversLegacyColumns();
     for (const indexDdl of ALL_INDEX_DDL) {
       await this.#write.run(indexDdl);
     }
     await this.#read.runAndReadAll('SELECT 1 AS ok');
+  }
+
+  /**
+   * Idempotent migration: drop legacy `person`, `person_cred`, `org` columns from `movers` table.
+   * These columns were removed in PR #53; existing MotherDuck tables may still have them.
+   * DuckDB's `DROP COLUMN IF EXISTS` is not supported, so we check `information_schema.columns` first.
+   * Must run BEFORE indexes are created to avoid dependency errors.
+   */
+  async #migrateMoversLegacyColumns(): Promise<void> {
+    const write = this.#write as ConnectionLike;
+    const read = this.#read as ConnectionLike;
+    const legacyColumns = ['person', 'person_cred', 'org'];
+
+    const hasLegacyCols = await read.runAndReadAll(
+      `SELECT column_name FROM information_schema.columns 
+       WHERE table_name = 'movers' AND column_name IN ('person', 'person_cred', 'org')`
+    );
+    if (hasLegacyCols.getRowObjectsJS().length === 0) return;
+
+    for (const idx of MOVERS_INDEX_DDL) {
+      const indexName = idx.match(/CREATE INDEX IF NOT EXISTS (\w+)/)?.[1];
+      if (indexName) {
+        await write.run(`DROP INDEX IF EXISTS ${indexName}`);
+      }
+    }
+
+    for (const col of legacyColumns) {
+      const result = await read.runAndReadAll(
+        `SELECT 1 FROM information_schema.columns WHERE table_name = 'movers' AND column_name = $1`,
+        [col]
+      );
+      if (result.getRowObjectsJS().length > 0) {
+        await write.run(`ALTER TABLE movers DROP COLUMN "${col}"`);
+      }
+    }
   }
 
   #teardown(): void {

@@ -58,20 +58,19 @@ CREATE TABLE IF NOT EXISTS price_bars (
 
 Catalysts, claims, and market-moving events. Each row is a discrete piece of information that may have caused or correlated with a price reaction.
 
+**Actor normalization (Refs #47):** Person and organization details are stored in the `actors` table and linked to movers via `links` (using `from_type`/`to_type = 'actor'`). This avoids redundant denormalized columns and allows multiple actors per mover with typed relationships.
+
 ```sql
 CREATE TABLE IF NOT EXISTS movers (
   id              VARCHAR PRIMARY KEY,
   content_hash    VARCHAR,                            -- Optional deduplication hash
   start_at        TIMESTAMPTZ NOT NULL,               -- When the event started / was announced
-  start_variance  INTEGER,                            -- Signed uncertainty (± seconds)
+  start_variance  INTEGER,                            -- ± seconds uncertainty (importers accept shorthand: "30s", "5m", "1h", "1d", "2w")
   end_at          TIMESTAMPTZ,                        -- Optional end time for duration events
-  end_variance    INTEGER,                            -- Signed uncertainty (± seconds)
+  end_variance    INTEGER,                            -- ± seconds uncertainty (importers accept shorthand: "30s", "5m", "1h", "1d", "2w")
   short_text      VARCHAR NOT NULL,                   -- Headline / short label (≤80 chars)
   long_text       VARCHAR NOT NULL,                   -- Full description / summary
   type            VARCHAR NOT NULL,                   -- 'announcement', 'rumor', 'data_release', 'speech', etc.
-  person          VARCHAR,                            -- Primary person involved (if any)
-  person_cred     VARCHAR,                            -- Credibility note for the person
-  org             VARCHAR,                            -- Primary organization involved (if any)
   num_views       INTEGER,                            -- Engagement metric (optional)
   potential_impact VARCHAR,                           -- 'high', 'medium', 'low', 'unknown'
   created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -202,6 +201,7 @@ CREATE INDEX IF NOT EXISTS idx_links_type ON links (type);
 - `member_of` — A belongs to group B
 - `friend_of` — A and B are allies / collaborators
 - `motivated_by` — A's actions were driven by B
+- `involves` — A (mover or event) involves actor B
 
 ---
 

@@ -10,6 +10,7 @@ import {
   UPSERT_CHUNK_SIZE,
   closeDefaultDuckDbStore,
   getDefaultDuckDbStore,
+  parseVarianceSeconds,
   redactSecrets,
   resolveDuckDbConfig,
   sanitizeError,
@@ -991,5 +992,85 @@ describe('delta-fetch helpers', () => {
     const store = track(new DuckDbStore(memoryConfig, { warn: () => undefined }));
     const latest = await store.getLatestBarTimestamp('BTC-USD', '1h');
     assert.equal(latest, null);
+  });
+});
+
+describe('parseVarianceSeconds', () => {
+  it('returns null for null, undefined, and empty string', () => {
+    assert.equal(parseVarianceSeconds(null), null);
+    assert.equal(parseVarianceSeconds(undefined), null);
+    assert.equal(parseVarianceSeconds(''), null);
+    assert.equal(parseVarianceSeconds('   '), null);
+  });
+
+  it('passes through numbers as truncated integers', () => {
+    assert.equal(parseVarianceSeconds(60), 60);
+    assert.equal(parseVarianceSeconds(0), 0);
+    assert.equal(parseVarianceSeconds(-120), -120);
+    assert.equal(parseVarianceSeconds(45.9), 45);
+    assert.equal(parseVarianceSeconds(-30.1), -30);
+  });
+
+  it('parses seconds shorthand', () => {
+    assert.equal(parseVarianceSeconds('30s'), 30);
+    assert.equal(parseVarianceSeconds('0s'), 0);
+    assert.equal(parseVarianceSeconds('1s'), 1);
+    assert.equal(parseVarianceSeconds('90S'), 90);
+  });
+
+  it('parses minutes shorthand', () => {
+    assert.equal(parseVarianceSeconds('5m'), 300);
+    assert.equal(parseVarianceSeconds('0m'), 0);
+    assert.equal(parseVarianceSeconds('1m'), 60);
+    assert.equal(parseVarianceSeconds('10M'), 600);
+  });
+
+  it('parses hours shorthand', () => {
+    assert.equal(parseVarianceSeconds('1h'), 3600);
+    assert.equal(parseVarianceSeconds('2H'), 7200);
+    assert.equal(parseVarianceSeconds('0h'), 0);
+  });
+
+  it('parses days shorthand', () => {
+    assert.equal(parseVarianceSeconds('1d'), 86400);
+    assert.equal(parseVarianceSeconds('2D'), 172800);
+    assert.equal(parseVarianceSeconds('0d'), 0);
+  });
+
+  it('parses weeks shorthand', () => {
+    assert.equal(parseVarianceSeconds('1w'), 604800);
+    assert.equal(parseVarianceSeconds('2W'), 1209600);
+    assert.equal(parseVarianceSeconds('0w'), 0);
+  });
+
+  it('handles leading ± sign', () => {
+    assert.equal(parseVarianceSeconds('±1h'), 3600);
+    assert.equal(parseVarianceSeconds('+5m'), 300);
+    assert.equal(parseVarianceSeconds('-30s'), -30);
+    assert.equal(parseVarianceSeconds('-1d'), -86400);
+    assert.equal(parseVarianceSeconds('+0m'), 0);
+    assert.equal(parseVarianceSeconds('-0s'), 0);
+  });
+
+  it('parses plain integer strings', () => {
+    assert.equal(parseVarianceSeconds('0'), 0);
+    assert.equal(parseVarianceSeconds('60'), 60);
+    assert.equal(parseVarianceSeconds('-120'), -120);
+    assert.equal(parseVarianceSeconds('+300'), 300);
+  });
+
+  it('throws on invalid non-empty strings', () => {
+    assert.throws(() => parseVarianceSeconds('abc'), /Invalid variance format/);
+    assert.throws(() => parseVarianceSeconds('5x'), /Invalid variance format/);
+    assert.throws(() => parseVarianceSeconds('1.5h'), /Invalid variance format/);
+    assert.throws(() => parseVarianceSeconds('m5'), /Invalid variance format/);
+    assert.throws(() => parseVarianceSeconds('--5m'), /Invalid variance format/);
+    assert.throws(() => parseVarianceSeconds('5 m'), /Invalid variance format/);
+  });
+
+  it('throws on non-finite numbers', () => {
+    assert.throws(() => parseVarianceSeconds(Number.NaN), /Invalid variance/);
+    assert.throws(() => parseVarianceSeconds(Number.POSITIVE_INFINITY), /Invalid variance/);
+    assert.throws(() => parseVarianceSeconds(Number.NEGATIVE_INFINITY), /Invalid variance/);
   });
 });

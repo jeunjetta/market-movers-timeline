@@ -539,6 +539,140 @@ describe('9-table schema initialization', () => {
   });
 });
 
+describe('legacy column migration', () => {
+  it('drops person, person_cred, org columns from existing movers table', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt-legacy-'));
+    const file = path.join(dir, 'test.duckdb');
+    try {
+      const { DuckDBInstance } = await import('@duckdb/node-api');
+      const instance = await DuckDBInstance.create(file);
+      const setupConn = await instance.connect();
+
+      await setupConn.run(`CREATE TABLE movers (
+        id VARCHAR PRIMARY KEY,
+        content_hash VARCHAR,
+        start_at TIMESTAMPTZ NOT NULL,
+        start_variance INTEGER,
+        end_at TIMESTAMPTZ,
+        end_variance INTEGER,
+        short_text VARCHAR NOT NULL,
+        long_text VARCHAR NOT NULL,
+        type VARCHAR NOT NULL,
+        person VARCHAR,
+        person_cred VARCHAR,
+        org VARCHAR,
+        num_views INTEGER,
+        potential_impact VARCHAR,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )`);
+
+      await setupConn.run(`INSERT INTO movers (id, start_at, short_text, long_text, type)
+        VALUES ('m1', '2026-12-01T10:00:00Z', 'Test', 'Test mover', 'announcement')`);
+
+      const beforeCols = await setupConn.runAndReadAll(
+        `SELECT column_name FROM information_schema.columns WHERE table_name = 'movers' ORDER BY column_name`
+      );
+      const beforeColNames = beforeCols.getRowObjectsJS().map((r: Record<string, unknown>) => String(r.column_name));
+      assert.ok(beforeColNames.includes('person'), 'person column should exist before migration');
+      assert.ok(beforeColNames.includes('person_cred'), 'person_cred column should exist before migration');
+      assert.ok(beforeColNames.includes('org'), 'org column should exist before migration');
+
+      setupConn.closeSync();
+      instance.closeSync();
+
+      const cfg = resolveDuckDbConfig({ DUCKDB_PATH: file });
+      const store = track(new DuckDbStore(cfg, { warn: () => undefined }));
+      assert.equal(await store.ready(), true, 'store should connect successfully');
+
+      const instance2 = await DuckDBInstance.create(file);
+      const verifyConn = await instance2.connect();
+      const afterCols = await verifyConn.runAndReadAll(
+        `SELECT column_name FROM information_schema.columns WHERE table_name = 'movers' ORDER BY column_name`
+      );
+      const afterColNames = afterCols.getRowObjectsJS().map((r: Record<string, unknown>) => String(r.column_name));
+      assert.ok(!afterColNames.includes('person'), 'person column should be dropped after migration');
+      assert.ok(!afterColNames.includes('person_cred'), 'person_cred column should be dropped after migration');
+      assert.ok(!afterColNames.includes('org'), 'org column should be dropped after migration');
+
+      const rowCount = await verifyConn.runAndReadAll('SELECT count(*) AS n FROM movers');
+      assert.equal(Number(rowCount.getRowObjectsJS()[0]?.n), 1, 'data should be preserved after migration');
+
+      verifyConn.closeSync();
+      instance2.closeSync();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('idempotently skips migration if legacy columns already removed', async () => {
+    const store = await memoryStore();
+    assert.equal(await store.getTableCount('movers'), 0);
+  });
+
+  it('preserves legacy columns when they contain non-null data', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt-legacy-nonnull-'));
+    const file = path.join(dir, 'test-nonnull.duckdb');
+    let warningMessage = '';
+    try {
+      const { DuckDBInstance } = await import('@duckdb/node-api');
+      const instance = await DuckDBInstance.create(file);
+      const setupConn = await instance.connect();
+
+      await setupConn.run(`CREATE TABLE movers (
+        id VARCHAR PRIMARY KEY,
+        content_hash VARCHAR,
+        start_at TIMESTAMPTZ NOT NULL,
+        start_variance INTEGER,
+        end_at TIMESTAMPTZ,
+        end_variance INTEGER,
+        short_text VARCHAR NOT NULL,
+        long_text TEXT NOT NULL,
+        type VARCHAR NOT NULL,
+        num_views INTEGER,
+        potential_impact VARCHAR,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at TIMESTAMPTZ,
+        person VARCHAR,
+        person_cred VARCHAR,
+        org VARCHAR
+      )`);
+
+      await setupConn.run(`INSERT INTO movers 
+        (id, start_at, short_text, long_text, type, person) 
+        VALUES ('m1', '2026-01-01T12:00:00Z', 'Test', 'Test', 'announcement', 'John Doe')`);
+
+      setupConn.closeSync();
+      instance.closeSync();
+
+      const store = track(new DuckDbStore(
+        { backend: 'duckdb-local', database: 'test-nonnull.duckdb', target: file },
+        { warn: (msg) => { warningMessage = msg; } }
+      ));
+      assert.equal(await store.ready(), true);
+
+      const { DuckDBInstance: DuckDBInstance2 } = await import('@duckdb/node-api');
+      const instance2 = await DuckDBInstance2.create(file, { access_mode: 'READ_ONLY' });
+      const verifyConn = await instance2.connect();
+
+      const result = await verifyConn.runAndReadAll(
+        `SELECT column_name FROM information_schema.columns 
+         WHERE table_name = 'movers' AND column_name IN ('person', 'person_cred', 'org')`
+      );
+      const columnsRemaining = result.getRowObjectsJS().map((r) => r.column_name);
+
+      assert.ok(columnsRemaining.includes('person'), 'person column should be preserved when it has data');
+      assert.ok(warningMessage.includes('non-null'), 'Should have logged a warning about non-null data');
+      assert.ok(warningMessage.includes('migration aborted'), 'Should indicate migration was aborted');
+
+      verifyConn.closeSync();
+      instance2.closeSync();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('batch upsert helpers', () => {
   it('upserts movers and reads them back', async () => {
     const store = await memoryStore();
@@ -1072,5 +1206,23 @@ describe('parseVarianceSeconds', () => {
     assert.throws(() => parseVarianceSeconds(Number.NaN), /Invalid variance/);
     assert.throws(() => parseVarianceSeconds(Number.POSITIVE_INFINITY), /Invalid variance/);
     assert.throws(() => parseVarianceSeconds(Number.NEGATIVE_INFINITY), /Invalid variance/);
+  });
+
+  it('accepts values at 32-bit signed INTEGER boundaries', () => {
+    assert.equal(parseVarianceSeconds(2147483647), 2147483647);
+    assert.equal(parseVarianceSeconds(-2147483648), -2147483648);
+    assert.equal(parseVarianceSeconds('2147483647'), 2147483647);
+    assert.equal(parseVarianceSeconds('-2147483648'), -2147483648);
+  });
+
+  it('throws on values exceeding 32-bit signed INTEGER range', () => {
+    assert.throws(() => parseVarianceSeconds(2147483648), /exceeds 32-bit signed INTEGER range/);
+    assert.throws(() => parseVarianceSeconds(-2147483649), /exceeds 32-bit signed INTEGER range/);
+    assert.throws(() => parseVarianceSeconds('2147483648'), /exceeds 32-bit signed INTEGER range/);
+    assert.throws(() => parseVarianceSeconds('-2147483649'), /exceeds 32-bit signed INTEGER range/);
+  });
+
+  it('throws when large durations exceed 32-bit range', () => {
+    assert.throws(() => parseVarianceSeconds('4000w'), /exceeds 32-bit signed INTEGER range/);
   });
 });

@@ -1,0 +1,1100 @@
+import assert from 'node:assert/strict';
+import { afterEach, describe, it } from 'node:test';
+import { DuckDbStore, type DuckDbStoreConfig } from '../server/duckdb-store.js';
+import {
+  parseCSV,
+  parseMoversTab,
+  parseVerifiedTab,
+  parsePriceMoveTab,
+  parseEventGroupsTab,
+  parseActorsTab,
+  parseLinksTab,
+  parseSourcesTab,
+  validateForeignKeys,
+  importV2Tabs,
+  type V2ImportError,
+} from '../server/v2-sheet-importer.js';
+
+const memoryConfig: DuckDbStoreConfig = {
+  backend: 'duckdb-memory',
+  database: ':memory:',
+  target: ':memory:',
+};
+
+const stores: DuckDbStore[] = [];
+function track(store: DuckDbStore): DuckDbStore {
+  stores.push(store);
+  return store;
+}
+async function memoryStore(): Promise<DuckDbStore> {
+  const store = track(new DuckDbStore(memoryConfig, { warn: () => undefined }));
+  assert.equal(await store.ready(), true);
+  return store;
+}
+afterEach(async () => {
+  await Promise.all(stores.splice(0).map((s) => s.close()));
+});
+
+describe('parseCSV helper', () => {
+  it('parses simple CSV with headers', () => {
+    const csv = 'id,name,value\n1,Alice,100\n2,Bob,200';
+    const rows = parseCSV(csv);
+    assert.equal(rows.length, 2);
+    assert.deepEqual(rows[0], { id: '1', name: 'Alice', value: '100' });
+    assert.deepEqual(rows[1], { id: '2', name: 'Bob', value: '200' });
+  });
+
+  it('handles quoted fields with commas', () => {
+    const csv = 'id,description\n1,"Hello, World"\n2,"A ""quoted"" value"';
+    const rows = parseCSV(csv);
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0]!.description, 'Hello, World');
+    assert.equal(rows[1]!.description, 'A "quoted" value');
+  });
+
+  it('handles empty lines', () => {
+    const csv = 'id,name\n1,Alice\n\n2,Bob\n';
+    const rows = parseCSV(csv);
+    assert.equal(rows.length, 2);
+  });
+
+  it('handles Windows line endings', () => {
+    const csv = 'id,name\r\n1,Alice\r\n2,Bob';
+    const rows = parseCSV(csv);
+    assert.equal(rows.length, 2);
+  });
+
+  it('handles trailing commas', () => {
+    const csv = 'id,name,extra\n1,Alice,';
+    const rows = parseCSV(csv);
+    assert.deepEqual(rows[0], { id: '1', name: 'Alice', extra: '' });
+  });
+
+  it('handles quoted multi-line cells', () => {
+    const csv = 'id,description\n1,"Line one\nLine two\nLine three"\n2,"Simple"';
+    const rows = parseCSV(csv);
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0]!.description, 'Line one\nLine two\nLine three');
+    assert.equal(rows[1]!.description, 'Simple');
+  });
+
+  it('handles quoted multi-line cells with carriage returns', () => {
+    const csv = 'id,text\r\n1,"Multi\r\nline"\r\n2,"Single"';
+    const rows = parseCSV(csv);
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0]!.text, 'Multi\r\nline');
+    assert.equal(rows[1]!.text, 'Single');
+  });
+
+  it('handles quoted multi-line cells with escaped quotes', () => {
+    const csv = 'id,note\n1,"He said ""Hello\nWorld"""\n2,"Done"';
+    const rows = parseCSV(csv);
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0]!.note, 'He said "Hello\nWorld"');
+    assert.equal(rows[1]!.note, 'Done');
+  });
+});
+
+describe('parseMoversTab', () => {
+  it('parses valid movers with variance shorthand', () => {
+    const rows = [{
+      id: 'm1',
+      start_at: '2026-12-01T10:00:00Z',
+      short_text: 'Fed rate hike',
+      long_text: 'Federal Reserve raises rates by 25bp',
+      type: 'announcement',
+      start_variance: '5m',
+      end_at: '2026-12-01T11:00:00Z',
+      end_variance: '1h',
+    }];
+    const errors: V2ImportError[] = [];
+    const movers = parseMoversTab(rows, errors);
+    assert.equal(errors.length, 0);
+    assert.equal(movers.length, 1);
+    assert.equal(movers[0]!.id, 'm1');
+    assert.equal(movers[0]!.start_variance, 300);
+    assert.equal(movers[0]!.end_variance, 3600);
+  });
+
+  it('parses variance with sign prefixes', () => {
+    const rows = [{
+      id: 'm2',
+      start_at: '2026-12-01T10:00:00Z',
+      short_text: 'Test event',
+      long_text: 'Test description',
+      type: 'announcement',
+      start_variance: '-30s',
+      end_variance: '±1d',
+    }];
+    const errors: V2ImportError[] = [];
+    const movers = parseMoversTab(rows, errors);
+    assert.equal(errors.length, 0);
+    assert.equal(movers[0]!.start_variance, -30);
+    assert.equal(movers[0]!.end_variance, 86400);
+  });
+
+  it('parses 0m/0s/0h variance as zero', () => {
+    const rows = [{
+      id: 'm3',
+      start_at: '2026-12-01T10:00:00Z',
+      short_text: 'Exact timestamp event',
+      long_text: 'This event has exact timestamps',
+      type: 'announcement',
+      start_variance: '0m',
+    }];
+    const errors: V2ImportError[] = [];
+    const movers = parseMoversTab(rows, errors);
+    assert.equal(errors.length, 0);
+    assert.equal(movers[0]!.start_variance, 0);
+  });
+
+  it('rejects short_text exceeding 80 characters', () => {
+    const rows = [{
+      id: 'm1',
+      start_at: '2026-12-01T10:00:00Z',
+      short_text: 'A'.repeat(81),
+      long_text: 'Description',
+      type: 'announcement',
+    }];
+    const errors: V2ImportError[] = [];
+    const movers = parseMoversTab(rows, errors);
+    assert.equal(movers.length, 0);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0]!.message, /exceeds 80 characters/);
+  });
+
+  it('rejects truncated short_text ending with ellipsis', () => {
+    const rows = [
+      {
+        id: 'm1',
+        start_at: '2026-12-01T10:00:00Z',
+        short_text: 'This is truncated…',
+        long_text: 'Full description',
+        type: 'announcement',
+      },
+      {
+        id: 'm2',
+        start_at: '2026-12-01T10:00:00Z',
+        short_text: 'Also truncated...',
+        long_text: 'Full description',
+        type: 'announcement',
+      },
+    ];
+    const errors: V2ImportError[] = [];
+    const movers = parseMoversTab(rows, errors);
+    assert.equal(movers.length, 0);
+    assert.equal(errors.length, 2);
+    assert.ok(errors.every((e) => e.message.includes('truncated')));
+  });
+
+  it('rejects end_at before start_at', () => {
+    const rows = [{
+      id: 'm1',
+      start_at: '2026-12-01T12:00:00Z',
+      end_at: '2026-12-01T10:00:00Z',
+      short_text: 'Invalid range',
+      long_text: 'Description',
+      type: 'announcement',
+    }];
+    const errors: V2ImportError[] = [];
+    const movers = parseMoversTab(rows, errors);
+    assert.equal(movers.length, 0);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0]!.message, /end_at cannot be before start_at/);
+  });
+
+  it('rejects invalid variance format typos', () => {
+    const rows = [{
+      id: 'm1',
+      start_at: '2026-12-01T10:00:00Z',
+      short_text: 'Test event',
+      long_text: 'Description',
+      type: 'announcement',
+      start_variance: '5x',
+    }];
+    const errors: V2ImportError[] = [];
+    const movers = parseMoversTab(rows, errors);
+    assert.equal(movers.length, 0);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0]!.message, /Invalid variance format/);
+  });
+
+  it('rejects privacy-violating fields', () => {
+    const rows = [{
+      id: 'm1',
+      start_at: '2026-12-01T10:00:00Z',
+      short_text: 'Test',
+      long_text: 'Description',
+      type: 'announcement',
+      stop_loss: '50000',
+    }];
+    const errors: V2ImportError[] = [];
+    const movers = parseMoversTab(rows, errors);
+    assert.equal(movers.length, 0);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0]!.message, /personal trading data/);
+  });
+
+  it('rejects content-level privacy violations in text fields', () => {
+    const privacyViolatingRows = [
+      { id: 'm1', start_at: '2026-12-01T10:00:00Z', short_text: 'my IBKR stop-loss order triggered', long_text: 'Details', type: 'announcement' },
+      { id: 'm2', start_at: '2026-12-01T10:00:00Z', short_text: 'personal holdings update', long_text: 'Details', type: 'announcement' },
+      { id: 'm3', start_at: '2026-12-01T10:00:00Z', short_text: 'Test', long_text: 'Set my stop at 45000', type: 'announcement' },
+      { id: 'm4', start_at: '2026-12-01T10:00:00Z', short_text: 'Test', long_text: 'I bought 0.5 BTC yesterday', type: 'announcement' },
+      { id: 'm5', start_at: '2026-12-01T10:00:00Z', short_text: 'my broker position closed', long_text: 'Details', type: 'announcement' },
+    ];
+
+    for (const row of privacyViolatingRows) {
+      const errors: V2ImportError[] = [];
+      const movers = parseMoversTab([row], errors);
+      assert.equal(movers.length, 0, `Should reject row ${row.id}: ${row.short_text || row.long_text}`);
+      assert.equal(errors.length, 1, `Should have exactly one error for row ${row.id}`);
+      assert.match(errors[0]!.message, /personal.*trading.*data|personal.*portfolio/i);
+    }
+  });
+
+  it('allows legitimate public market news through privacy checks', () => {
+    const legitimateRows = [
+      { id: 'm1', start_at: '2026-12-01T10:00:00Z', short_text: 'ETF inflows surge', long_text: 'Institutional Bitcoin ETF sees record inflows', type: 'announcement' },
+      { id: 'm2', start_at: '2026-12-01T10:00:00Z', short_text: 'Fed announces rate decision', long_text: 'Federal Reserve maintains rates unchanged', type: 'announcement' },
+      { id: 'm3', start_at: '2026-12-01T10:00:00Z', short_text: 'Exchange reports volume', long_text: 'Coinbase trading volume reaches new highs', type: 'announcement' },
+      { id: 'm4', start_at: '2026-12-01T10:00:00Z', short_text: 'Mining difficulty adjustment', long_text: 'Network difficulty increased by 3%', type: 'announcement' },
+    ];
+
+    const errors: V2ImportError[] = [];
+    const movers = parseMoversTab(legitimateRows, errors);
+    assert.equal(errors.length, 0, 'Legitimate public market news should pass privacy checks');
+    assert.equal(movers.length, 4);
+  });
+
+  it('preserves num_views value of 0', () => {
+    const rows = [{
+      id: 'm1',
+      start_at: '2026-12-01T10:00:00Z',
+      short_text: 'Test event',
+      long_text: 'Description',
+      type: 'announcement',
+      num_views: '0',
+    }];
+    const errors: V2ImportError[] = [];
+    const movers = parseMoversTab(rows, errors);
+    assert.equal(errors.length, 0);
+    assert.equal(movers.length, 1);
+    assert.equal(movers[0]!.num_views, 0);
+  });
+
+  it('rejects timestamp without UTC offset', () => {
+    const rows = [{
+      id: 'm1',
+      start_at: '2026-12-01T10:00:00',
+      short_text: 'Missing timezone',
+      long_text: 'Description',
+      type: 'announcement',
+    }];
+    const errors: V2ImportError[] = [];
+    const movers = parseMoversTab(rows, errors);
+    assert.equal(movers.length, 0);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0]!.message, /strict UTC ISO format/);
+  });
+
+  it('accepts timestamp with explicit offset', () => {
+    const rows = [{
+      id: 'm1',
+      start_at: '2026-12-01T10:00:00+00:00',
+      short_text: 'With offset',
+      long_text: 'Description',
+      type: 'announcement',
+    }];
+    const errors: V2ImportError[] = [];
+    const movers = parseMoversTab(rows, errors);
+    assert.equal(errors.length, 0);
+    assert.equal(movers.length, 1);
+  });
+
+  it('rejects invalid potential_impact value', () => {
+    const rows = [{
+      id: 'm1',
+      start_at: '2026-12-01T10:00:00Z',
+      short_text: 'Test event',
+      long_text: 'Description',
+      type: 'announcement',
+      potential_impact: 'massive',
+    }];
+    const errors: V2ImportError[] = [];
+    const movers = parseMoversTab(rows, errors);
+    assert.equal(movers.length, 0);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0]!.message, /must be one of.*high.*medium.*low.*unknown/);
+  });
+
+  it('accepts valid potential_impact values', () => {
+    const rows = [
+      { id: 'm1', start_at: '2026-12-01T10:00:00Z', short_text: 'High impact', long_text: 'D', type: 'announcement', potential_impact: 'high' },
+      { id: 'm2', start_at: '2026-12-01T11:00:00Z', short_text: 'Medium impact', long_text: 'D', type: 'announcement', potential_impact: 'medium' },
+      { id: 'm3', start_at: '2026-12-01T12:00:00Z', short_text: 'Low impact', long_text: 'D', type: 'announcement', potential_impact: 'low' },
+      { id: 'm4', start_at: '2026-12-01T13:00:00Z', short_text: 'Unknown impact', long_text: 'D', type: 'announcement', potential_impact: 'unknown' },
+    ];
+    const errors: V2ImportError[] = [];
+    const movers = parseMoversTab(rows, errors);
+    assert.equal(errors.length, 0);
+    assert.equal(movers.length, 4);
+  });
+});
+
+describe('parseVerifiedTab', () => {
+  it('parses valid verified rows', () => {
+    const rows = [{
+      id_mover: 'm1',
+      id_verifier: 'v1',
+      verified_by: 'Analyst',
+      confidence: '85',
+      conclusion: 'confirmed',
+      short_text: 'Verified via official source',
+      long_text: 'Detailed verification notes',
+    }];
+    const errors: V2ImportError[] = [];
+    const verified = parseVerifiedTab(rows, errors);
+    assert.equal(errors.length, 0);
+    assert.equal(verified.length, 1);
+    assert.equal(verified[0]!.confidence, 85);
+    assert.equal(verified[0]!.conclusion, 'confirmed');
+  });
+
+  it('rejects confidence out of 0-100 range', () => {
+    const rows = [
+      { id_mover: 'm1', id_verifier: 'v1', verified_by: 'A', confidence: '101', conclusion: 'confirmed', short_text: 'T', long_text: 'L' },
+      { id_mover: 'm2', id_verifier: 'v2', verified_by: 'B', confidence: '-5', conclusion: 'confirmed', short_text: 'T', long_text: 'L' },
+    ];
+    const errors: V2ImportError[] = [];
+    const verified = parseVerifiedTab(rows, errors);
+    assert.equal(verified.length, 0);
+    assert.equal(errors.length, 2);
+    assert.ok(errors.every((e) => e.message.includes('between 0 and 100')));
+  });
+
+  it('rejects invalid conclusion enum', () => {
+    const rows = [{
+      id_mover: 'm1',
+      id_verifier: 'v1',
+      verified_by: 'Analyst',
+      confidence: '50',
+      conclusion: 'invalid',
+      short_text: 'Test',
+      long_text: 'Test',
+    }];
+    const errors: V2ImportError[] = [];
+    const verified = parseVerifiedTab(rows, errors);
+    assert.equal(verified.length, 0);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0]!.message, /must be one of/);
+  });
+
+  it('rejects blank confidence with an error', () => {
+    const rows = [{
+      id_mover: 'm1',
+      id_verifier: 'v1',
+      verified_by: 'Analyst',
+      confidence: '',
+      conclusion: 'confirmed',
+      short_text: 'Test verification',
+      long_text: 'Test verification details',
+    }];
+    const errors: V2ImportError[] = [];
+    const verified = parseVerifiedTab(rows, errors);
+    assert.equal(verified.length, 0);
+    assert.ok(errors.some((e) => e.field === 'confidence' && e.message.includes('required')));
+  });
+
+  it('rejects short_text exceeding 120 characters', () => {
+    const rows = [{
+      id_mover: 'm1',
+      id_verifier: 'v1',
+      verified_by: 'Analyst',
+      confidence: '75',
+      conclusion: 'confirmed',
+      short_text: 'A'.repeat(121),
+      long_text: 'Valid long text',
+    }];
+    const errors: V2ImportError[] = [];
+    const verified = parseVerifiedTab(rows, errors);
+    assert.equal(verified.length, 0);
+    assert.ok(errors.some((e) => e.field === 'short_text' && e.message.includes('exceeds 120 characters')));
+  });
+
+  it('accepts short_text at 120 characters', () => {
+    const rows = [{
+      id_mover: 'm1',
+      id_verifier: 'v1',
+      verified_by: 'Analyst',
+      confidence: '75',
+      conclusion: 'confirmed',
+      short_text: 'A'.repeat(120),
+      long_text: 'Valid long text',
+    }];
+    const errors: V2ImportError[] = [];
+    const verified = parseVerifiedTab(rows, errors);
+    assert.equal(errors.length, 0);
+    assert.equal(verified.length, 1);
+  });
+});
+
+describe('parseActorsTab', () => {
+  it('parses valid actors', () => {
+    const rows = [{
+      id: 'a1',
+      name: 'Federal Reserve',
+      entity_type: 'regulator',
+      credibility: 'high',
+    }];
+    const errors: V2ImportError[] = [];
+    const actors = parseActorsTab(rows, errors);
+    assert.equal(errors.length, 0);
+    assert.equal(actors.length, 1);
+    assert.equal(actors[0]!.entity_type, 'regulator');
+    assert.equal(actors[0]!.credibility, 'high');
+  });
+
+  it('rejects invalid entity_type', () => {
+    const rows = [{ id: 'a1', name: 'Test', entity_type: 'invalid' }];
+    const errors: V2ImportError[] = [];
+    const actors = parseActorsTab(rows, errors);
+    assert.equal(actors.length, 0);
+    assert.match(errors[0]!.message, /must be one of/);
+  });
+
+  it('rejects invalid credibility', () => {
+    const rows = [{ id: 'a1', name: 'Test', entity_type: 'person', credibility: 'very_high' }];
+    const errors: V2ImportError[] = [];
+    const actors = parseActorsTab(rows, errors);
+    assert.equal(actors.length, 0);
+    assert.match(errors[0]!.message, /must be one of/);
+  });
+});
+
+describe('parseLinksTab', () => {
+  it('parses valid links with involves type', () => {
+    const rows = [{
+      id: 'l1',
+      from_id: 'm1',
+      from_type: 'mover',
+      to_id: 'a1',
+      to_type: 'actor',
+      type: 'involves',
+      skew: 'positive',
+      confidence: '75',
+    }];
+    const errors: V2ImportError[] = [];
+    const links = parseLinksTab(rows, errors);
+    assert.equal(errors.length, 0);
+    assert.equal(links.length, 1);
+    assert.equal(links[0]!.type, 'involves');
+    assert.equal(links[0]!.skew, 'positive');
+    assert.equal(links[0]!.confidence, 75);
+  });
+
+  it('rejects invalid from_type/to_type', () => {
+    const rows = [{ id: 'l1', from_id: 'm1', from_type: 'invalid', to_id: 'a1', to_type: 'actor', type: 'involves' }];
+    const errors: V2ImportError[] = [];
+    const links = parseLinksTab(rows, errors);
+    assert.equal(links.length, 0);
+    assert.match(errors[0]!.message, /must be one of/);
+  });
+
+  it('rejects invalid link type', () => {
+    const rows = [{ id: 'l1', from_id: 'm1', from_type: 'mover', to_id: 'a1', to_type: 'actor', type: 'invalid_type' }];
+    const errors: V2ImportError[] = [];
+    const links = parseLinksTab(rows, errors);
+    assert.equal(links.length, 0);
+    assert.match(errors[0]!.message, /must be one of/);
+  });
+
+  it('rejects invalid skew', () => {
+    const rows = [{ id: 'l1', from_id: 'm1', from_type: 'mover', to_id: 'a1', to_type: 'actor', type: 'involves', skew: 'invalid' }];
+    const errors: V2ImportError[] = [];
+    const links = parseLinksTab(rows, errors);
+    assert.equal(links.length, 0);
+    assert.match(errors[0]!.message, /must be one of/);
+  });
+
+  it('rejects confidence out of range', () => {
+    const rows = [{ id: 'l1', from_id: 'm1', from_type: 'mover', to_id: 'a1', to_type: 'actor', type: 'involves', confidence: '150' }];
+    const errors: V2ImportError[] = [];
+    const links = parseLinksTab(rows, errors);
+    assert.equal(links.length, 0);
+    assert.match(errors[0]!.message, /between 0 and 100/);
+  });
+});
+
+describe('parseSourcesTab', () => {
+  it('parses valid sources', () => {
+    const rows = [{
+      id: 's1',
+      target_id: 'm1',
+      target_type: 'mover',
+      url: 'https://example.com/article',
+      source_type: 'article',
+      title: 'Example Article',
+    }];
+    const errors: V2ImportError[] = [];
+    const sources = parseSourcesTab(rows, errors);
+    assert.equal(errors.length, 0);
+    assert.equal(sources.length, 1);
+    assert.equal(sources[0]!.url, 'https://example.com/article');
+  });
+
+  it('rejects invalid URL (not http/https)', () => {
+    const rows = [{ id: 's1', target_id: 'm1', target_type: 'mover', url: 'ftp://example.com' }];
+    const errors: V2ImportError[] = [];
+    const sources = parseSourcesTab(rows, errors);
+    assert.equal(sources.length, 0);
+    assert.match(errors[0]!.message, /must start with http/);
+  });
+
+  it('rejects malformed URL', () => {
+    const rows = [{ id: 's1', target_id: 'm1', target_type: 'mover', url: 'https://not a valid url' }];
+    const errors: V2ImportError[] = [];
+    const sources = parseSourcesTab(rows, errors);
+    assert.equal(sources.length, 0);
+    assert.match(errors[0]!.message, /Invalid URL/);
+  });
+
+  it('rejects invalid target_type', () => {
+    const rows = [{ id: 's1', target_id: 'm1', target_type: 'invalid', url: 'https://example.com' }];
+    const errors: V2ImportError[] = [];
+    const sources = parseSourcesTab(rows, errors);
+    assert.equal(sources.length, 0);
+    assert.match(errors[0]!.message, /must be one of/);
+  });
+
+  it('rejects invalid source_type', () => {
+    const rows = [{ id: 's1', target_id: 'm1', target_type: 'mover', url: 'https://example.com', source_type: 'podcast' }];
+    const errors: V2ImportError[] = [];
+    const sources = parseSourcesTab(rows, errors);
+    assert.equal(sources.length, 0);
+    assert.match(errors[0]!.message, /must be one of.*article.*tweet.*filing.*video/);
+  });
+
+  it('accepts valid source_type values', () => {
+    const rows = [
+      { id: 's1', target_id: 'm1', target_type: 'mover', url: 'https://example.com/a', source_type: 'article' },
+      { id: 's2', target_id: 'm1', target_type: 'mover', url: 'https://example.com/b', source_type: 'tweet' },
+      { id: 's3', target_id: 'm1', target_type: 'mover', url: 'https://example.com/c', source_type: 'filing' },
+      { id: 's4', target_id: 'm1', target_type: 'mover', url: 'https://example.com/d', source_type: 'video' },
+    ];
+    const errors: V2ImportError[] = [];
+    const sources = parseSourcesTab(rows, errors);
+    assert.equal(errors.length, 0);
+    assert.equal(sources.length, 4);
+  });
+
+  it('accepts data_feed source_type', () => {
+    const rows = [
+      { id: 's1', target_id: 'm1', target_type: 'mover', url: 'https://api.example.com/feed', source_type: 'data_feed' },
+    ];
+    const errors: V2ImportError[] = [];
+    const sources = parseSourcesTab(rows, errors);
+    assert.equal(errors.length, 0);
+    assert.equal(sources.length, 1);
+    assert.equal(sources[0]!.source_type, 'data_feed');
+  });
+});
+
+describe('validateForeignKeys', () => {
+  it('detects dangling verified.id_mover', () => {
+    const errors: V2ImportError[] = [];
+    validateForeignKeys(
+      [],
+      [{ id_mover: 'm1', id_verifier: 'v1', verified_by: 'A', confidence: 50, conclusion: 'confirmed', short_text: 'T', long_text: 'L' }],
+      [], [], [], [], [],
+      errors
+    );
+    assert.ok(errors.some((e) => e.message.includes('non-existent mover')));
+  });
+
+  it('detects dangling verified.id_verifier against actors', () => {
+    const errors: V2ImportError[] = [];
+    validateForeignKeys(
+      [{ id: 'm1', start_at: new Date(), short_text: 'T', long_text: 'L', type: 'announcement' }],
+      [{ id_mover: 'm1', id_verifier: 'nonexistent-actor', verified_by: 'A', confidence: 50, conclusion: 'confirmed', short_text: 'T', long_text: 'L' }],
+      [], [], [], [], [],
+      errors
+    );
+    assert.equal(errors.length, 1);
+    assert.match(errors[0]!.message, /non-existent actor/);
+    assert.equal(errors[0]!.field, 'id_verifier');
+  });
+
+  it('allows verified.id_verifier when actor exists', () => {
+    const errors: V2ImportError[] = [];
+    validateForeignKeys(
+      [{ id: 'm1', start_at: new Date(), short_text: 'T', long_text: 'L', type: 'announcement' }],
+      [{ id_mover: 'm1', id_verifier: 'a1', verified_by: 'A', confidence: 50, conclusion: 'confirmed', short_text: 'T', long_text: 'L' }],
+      [],
+      [],
+      [{ id: 'a1', name: 'Test Actor', entity_type: 'person' }],
+      [], [],
+      errors
+    );
+    assert.equal(errors.length, 0);
+  });
+
+  it('detects dangling link from_id/to_id', () => {
+    const errors: V2ImportError[] = [];
+    validateForeignKeys(
+      [],
+      [],
+      [],
+      [],
+      [],
+      [{
+        id: 'l1',
+        from_id: 'm1',
+        from_type: 'mover',
+        to_id: 'a1',
+        to_type: 'actor',
+        type: 'involves',
+      }],
+      [],
+      errors
+    );
+    assert.equal(errors.length, 2);
+    assert.ok(errors.some((e) => e.message.includes('non-existent mover')));
+    assert.ok(errors.some((e) => e.message.includes('non-existent actor')));
+  });
+
+  it('detects dangling sources.target_id', () => {
+    const errors: V2ImportError[] = [];
+    validateForeignKeys(
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [{ id: 's1', target_id: 'm1', target_type: 'mover', url: 'https://example.com' }],
+      errors
+    );
+    assert.equal(errors.length, 1);
+    assert.match(errors[0]!.message, /non-existent mover/);
+  });
+
+  it('allows existing IDs from existingIds parameter', () => {
+    const errors: V2ImportError[] = [];
+    validateForeignKeys(
+      [],
+      [{ id_mover: 'm1', id_verifier: 'v1', verified_by: 'A', confidence: 50, conclusion: 'confirmed', short_text: 'T', long_text: 'L' }],
+      [], [], [], [], [],
+      errors,
+      { movers: new Set(['m1']), actors: new Set(['v1']) }
+    );
+    assert.equal(errors.length, 0);
+  });
+});
+
+describe('end-to-end importV2Tabs', () => {
+  it('imports all 7 tabs successfully', async () => {
+    const store = await memoryStore();
+    const result = await importV2Tabs(store, {
+      movers: [{
+        id: 'm1',
+        start_at: '2026-12-01T10:00:00Z',
+        short_text: 'Fed rate hike',
+        long_text: 'Federal Reserve raises rates',
+        type: 'announcement',
+        start_variance: '5m',
+      }],
+      actors: [{
+        id: 'a1',
+        name: 'Federal Reserve',
+        entity_type: 'regulator',
+        credibility: 'high',
+      }],
+      verified: [{
+        id_mover: 'm1',
+        id_verifier: 'a1',
+        verified_by: 'Analyst',
+        confidence: '90',
+        conclusion: 'confirmed',
+        short_text: 'Verified',
+        long_text: 'Verification details',
+      }],
+      price_move: [{
+        id: 'pm1',
+        ticker: 'BTC-USD',
+        start_at: '2026-12-01T10:00:00Z',
+        end_at: '2026-12-01T11:00:00Z',
+        price_before: '50000',
+        price_after: '49000',
+        pct_move: '-2.0',
+        start_variance: '1h',
+      }],
+      event_groups: [{
+        id: 'g1',
+        short_text: 'Dec 2026 Macro Events',
+        group_type: 'narrative',
+      }],
+      links: [
+        {
+          id: 'l1',
+          from_id: 'pm1',
+          from_type: 'price_move',
+          to_id: 'm1',
+          to_type: 'mover',
+          type: 'triggered_by',
+          confidence: '80',
+        },
+        {
+          id: 'l2',
+          from_id: 'm1',
+          from_type: 'mover',
+          to_id: 'a1',
+          to_type: 'actor',
+          type: 'involves',
+        },
+        {
+          id: 'l3',
+          from_id: 'm1',
+          from_type: 'mover',
+          to_id: 'g1',
+          to_type: 'event_group',
+          type: 'member_of',
+        },
+      ],
+      sources: [{
+        id: 's1',
+        target_id: 'm1',
+        target_type: 'mover',
+        url: 'https://federalreserve.gov/release',
+        source_type: 'article',
+      }],
+    });
+
+    assert.equal(result.success, true);
+    assert.equal(result.errors.length, 0);
+    assert.equal(result.counts.movers, 1);
+    assert.equal(result.counts.actors, 1);
+    assert.equal(result.counts.verified, 1);
+    assert.equal(result.counts.price_move, 1);
+    assert.equal(result.counts.event_groups, 1);
+    assert.equal(result.counts.links, 3);
+    assert.equal(result.counts.sources, 1);
+
+    assert.equal(await store.getTableCount('movers'), 1);
+    assert.equal(await store.getTableCount('actors'), 1);
+    assert.equal(await store.getTableCount('verified'), 1);
+    assert.equal(await store.getTableCount('price_move'), 1);
+    assert.equal(await store.getTableCount('event_groups'), 1);
+    assert.equal(await store.getTableCount('links'), 3);
+    assert.equal(await store.getTableCount('sources'), 1);
+  });
+
+  it('fails import and writes nothing on validation errors', async () => {
+    const store = await memoryStore();
+    const result = await importV2Tabs(store, {
+      movers: [{
+        id: 'm1',
+        start_at: '2026-12-01T10:00:00Z',
+        short_text: 'Valid mover',
+        long_text: 'Description',
+        type: 'announcement',
+      }],
+      verified: [{
+        id_mover: 'nonexistent',
+        id_verifier: 'v1',
+        verified_by: 'Analyst',
+        confidence: '50',
+        conclusion: 'confirmed',
+        short_text: 'Test',
+        long_text: 'Test',
+      }],
+    });
+
+    assert.equal(result.success, false);
+    assert.ok(result.errors.length > 0);
+    assert.equal(result.counts.movers, 0);
+    assert.equal(await store.getTableCount('movers'), 0);
+  });
+
+  it('rejects privacy-violating headers', async () => {
+    const store = await memoryStore();
+    const result = await importV2Tabs(store, {
+      movers: [{
+        id: 'm1',
+        start_at: '2026-12-01T10:00:00Z',
+        short_text: 'Test',
+        long_text: 'Test',
+        type: 'announcement',
+        my_position: '1000',
+      }],
+    });
+
+    assert.equal(result.success, false);
+    assert.ok(result.errors.some((e) => e.message.includes('personal trading data')));
+  });
+});
+
+describe('QUALIFY ROW_NUMBER and WITH RECURSIVE integration', () => {
+  it('queries latest verification per mover after import', async () => {
+    const store = await memoryStore();
+    await importV2Tabs(store, {
+      movers: [
+        { id: 'm1', start_at: '2026-12-01T10:00:00Z', short_text: 'Mover 1', long_text: 'D1', type: 'announcement' },
+        { id: 'm2', start_at: '2026-12-02T10:00:00Z', short_text: 'Mover 2', long_text: 'D2', type: 'rumor' },
+      ],
+      actors: [
+        { id: 'v1', name: 'Verifier 1', entity_type: 'person' },
+        { id: 'v2', name: 'Verifier 2', entity_type: 'person' },
+      ],
+      verified: [
+        { id_mover: 'm1', id_verifier: 'v1', created_at: '2026-12-01T12:00:00Z', verified_by: 'A', confidence: '60', conclusion: 'inconclusive', short_text: 'T1', long_text: 'L1' },
+        { id_mover: 'm1', id_verifier: 'v2', created_at: '2026-12-01T14:00:00Z', verified_by: 'B', confidence: '90', conclusion: 'confirmed', short_text: 'T2', long_text: 'L2' },
+        { id_mover: 'm2', id_verifier: 'v1', created_at: '2026-12-02T12:00:00Z', verified_by: 'C', confidence: '40', conclusion: 'refuted', short_text: 'T3', long_text: 'L3' },
+      ],
+    });
+
+    const latest = await store.getLatestVerifications({ conclusions: ['confirmed', 'refuted'] });
+    assert.equal(latest.length, 2);
+
+    const m1Latest = latest.find((v) => v.id_mover === 'm1');
+    assert.equal(m1Latest?.confidence, 90);
+    assert.equal(m1Latest?.conclusion, 'confirmed');
+
+    const m2Latest = latest.find((v) => v.id_mover === 'm2');
+    assert.equal(m2Latest?.confidence, 40);
+    assert.equal(m2Latest?.conclusion, 'refuted');
+  });
+
+  it('traverses causal chain with involves actor links', async () => {
+    const store = await memoryStore();
+    await importV2Tabs(store, {
+      movers: [
+        { id: 'm1', start_at: '2026-12-01T10:00:00Z', short_text: 'Root cause', long_text: 'D1', type: 'announcement' },
+        { id: 'm2', start_at: '2026-12-01T11:00:00Z', short_text: 'Intermediate', long_text: 'D2', type: 'rumor' },
+        { id: 'm3', start_at: '2026-12-01T12:00:00Z', short_text: 'Effect', long_text: 'D3', type: 'data_release' },
+      ],
+      price_move: [
+        { id: 'pm1', ticker: 'BTC-USD', start_at: '2026-12-01T13:00:00Z', pct_move: '-5.0' },
+      ],
+      actors: [
+        { id: 'a1', name: 'Fed', entity_type: 'regulator' },
+      ],
+      links: [
+        { id: 'l1', from_id: 'pm1', from_type: 'price_move', to_id: 'm3', to_type: 'mover', type: 'triggered_by' },
+        { id: 'l2', from_id: 'm3', from_type: 'mover', to_id: 'm2', to_type: 'mover', type: 'in_response_to' },
+        { id: 'l3', from_id: 'm2', from_type: 'mover', to_id: 'm1', to_type: 'mover', type: 'triggered_by' },
+        { id: 'l4', from_id: 'm1', from_type: 'mover', to_id: 'a1', to_type: 'actor', type: 'involves' },
+      ],
+    });
+
+    const chain = await store.getCausalChain('pm1', 'price_move', { maxDepth: 5 });
+    assert.ok(chain.length >= 3);
+    const ids = chain.map((n) => n.id);
+    assert.ok(ids.includes('m1'));
+    assert.ok(ids.includes('m2'));
+    assert.ok(ids.includes('m3'));
+  });
+});
+
+describe('variance parsing edge cases', () => {
+  it('parses weeks (2w)', () => {
+    const rows = [{
+      id: 'm1',
+      start_at: '2026-12-01T10:00:00Z',
+      short_text: 'Weekly event',
+      long_text: 'Description',
+      type: 'announcement',
+      start_variance: '2w',
+    }];
+    const errors: V2ImportError[] = [];
+    const movers = parseMoversTab(rows, errors);
+    assert.equal(errors.length, 0);
+    assert.equal(movers[0]!.start_variance, 1209600);
+  });
+
+  it('parses plain integer seconds', () => {
+    const rows = [{
+      id: 'm1',
+      start_at: '2026-12-01T10:00:00Z',
+      short_text: 'Test',
+      long_text: 'Description',
+      type: 'announcement',
+      start_variance: '120',
+    }];
+    const errors: V2ImportError[] = [];
+    const movers = parseMoversTab(rows, errors);
+    assert.equal(errors.length, 0);
+    assert.equal(movers[0]!.start_variance, 120);
+  });
+
+  it('rejects decimal variance like 1.5h', () => {
+    const rows = [{
+      id: 'm1',
+      start_at: '2026-12-01T10:00:00Z',
+      short_text: 'Test',
+      long_text: 'Description',
+      type: 'announcement',
+      start_variance: '1.5h',
+    }];
+    const errors: V2ImportError[] = [];
+    parseMoversTab(rows, errors);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0]!.message, /Invalid variance format/);
+  });
+});
+
+describe('price_move tab', () => {
+  it('parses valid price moves with variance', () => {
+    const rows = [{
+      id: 'pm1',
+      ticker: 'ETH-USD',
+      start_at: '2026-12-01T10:00:00Z',
+      end_at: '2026-12-01T11:00:00Z',
+      start_variance: '5m',
+      end_variance: '10m',
+      price_before: '3000',
+      price_after: '2900',
+      pct_move: '-3.33',
+    }];
+    const errors: V2ImportError[] = [];
+    const moves = parsePriceMoveTab(rows, errors);
+    assert.equal(errors.length, 0);
+    assert.equal(moves.length, 1);
+    assert.equal(moves[0]!.start_variance, 300);
+    assert.equal(moves[0]!.end_variance, 600);
+    assert.equal(moves[0]!.price_before, 3000);
+    assert.equal(moves[0]!.price_after, 2900);
+  });
+
+  it('rejects end_at before start_at', () => {
+    const rows = [{
+      id: 'pm1',
+      ticker: 'BTC-USD',
+      start_at: '2026-12-01T12:00:00Z',
+      end_at: '2026-12-01T10:00:00Z',
+    }];
+    const errors: V2ImportError[] = [];
+    const moves = parsePriceMoveTab(rows, errors);
+    assert.equal(moves.length, 0);
+    assert.match(errors[0]!.message, /end_at cannot be before start_at/);
+  });
+});
+
+describe('event_groups tab', () => {
+  it('parses valid event groups', () => {
+    const rows = [{
+      id: 'g1',
+      short_text: 'Dec 2026 Events',
+      long_text: 'Collection of December events',
+      group_type: 'narrative',
+      start_at: '2026-12-01T00:00:00Z',
+      end_at: '2026-12-31T23:59:59Z',
+    }];
+    const errors: V2ImportError[] = [];
+    const groups = parseEventGroupsTab(rows, errors);
+    assert.equal(errors.length, 0);
+    assert.equal(groups.length, 1);
+    assert.equal(groups[0]!.group_type, 'narrative');
+  });
+});
+
+describe('importV2Tabs integration with real DuckDbStore', () => {
+  it('writes all 7 tables without deadlocking using runInTransaction', async () => {
+    const store = await memoryStore();
+
+    const result = await store.runInTransaction(async () => {
+      return await importV2Tabs(store, {
+        movers: [
+          { id: 'm1', start_at: '2026-12-01T10:00:00Z', short_text: 'Test mover', long_text: 'Test description', type: 'announcement' },
+          { id: 'm2', start_at: '2026-12-02T10:00:00Z', short_text: 'Second mover', long_text: 'Another description', type: 'announcement' },
+        ],
+        verified: [
+          { id_mover: 'm1', id_verifier: 'a1', verified_by: 'Analyst', confidence: '90', conclusion: 'confirmed', short_text: 'Verified via source', long_text: 'Details' },
+        ],
+        price_move: [
+          { id: 'pm1', ticker: 'BTC-USD', start_at: '2026-12-01T10:00:00Z' },
+        ],
+        event_groups: [
+          { id: 'g1', short_text: 'December events' },
+        ],
+        actors: [
+          { id: 'a1', name: 'Test Analyst', entity_type: 'person' },
+        ],
+        links: [
+          { id: 'l1', from_id: 'm1', from_type: 'mover', to_id: 'a1', to_type: 'actor', type: 'involves' },
+        ],
+        sources: [
+          { id: 's1', target_id: 'm1', target_type: 'mover', url: 'https://example.com/article' },
+        ],
+      });
+    });
+
+    assert.equal(result.success, true, 'Import should succeed');
+    assert.equal(result.counts.movers, 2);
+    assert.equal(result.counts.verified, 1);
+    assert.equal(result.counts.price_move, 1);
+    assert.equal(result.counts.event_groups, 1);
+    assert.equal(result.counts.actors, 1);
+    assert.equal(result.counts.links, 1);
+    assert.equal(result.counts.sources, 1);
+
+    assert.equal(await store.getTableCount('movers'), 2);
+    assert.equal(await store.getTableCount('verified'), 1);
+    assert.equal(await store.getTableCount('price_move'), 1);
+    assert.equal(await store.getTableCount('event_groups'), 1);
+    assert.equal(await store.getTableCount('actors'), 1);
+    assert.equal(await store.getTableCount('links'), 1);
+    assert.equal(await store.getTableCount('sources'), 1);
+  });
+
+  it('rolls back all writes on validation error', async () => {
+    const store = await memoryStore();
+
+    await store.upsertMovers([{
+      id: 'existing-m1',
+      start_at: new Date('2026-12-01T10:00:00Z'),
+      short_text: 'Existing mover',
+      long_text: 'Already in DB',
+      type: 'announcement',
+    }]);
+    assert.equal(await store.getTableCount('movers'), 1);
+
+    const result = await importV2Tabs(store, {
+      movers: [
+        { id: 'm1', start_at: '2026-12-01T10:00:00Z', short_text: 'Test mover', long_text: 'Test description', type: 'announcement' },
+      ],
+      verified: [
+        { id_mover: 'nonexistent', id_verifier: 'v1', verified_by: 'A', confidence: '50', conclusion: 'confirmed', short_text: 'T', long_text: 'L' },
+      ],
+      price_move: [],
+      event_groups: [],
+      actors: [],
+      links: [],
+      sources: [],
+    });
+
+    assert.equal(result.success, false, 'Import should fail due to FK violation');
+    assert.ok(result.errors.some((e) => e.message.includes('non-existent mover')));
+
+    assert.equal(await store.getTableCount('movers'), 1, 'Only existing mover should remain');
+  });
+
+  it('imports without transaction wrapper and succeeds', async () => {
+    const store = await memoryStore();
+
+    const result = await importV2Tabs(store, {
+      movers: [
+        { id: 'm1', start_at: '2026-12-01T10:00:00Z', short_text: 'Test mover', long_text: 'Test description', type: 'announcement' },
+      ],
+      verified: [],
+      price_move: [],
+      event_groups: [],
+      actors: [],
+      links: [],
+      sources: [],
+    });
+
+    assert.equal(result.success, true);
+    assert.equal(await store.getTableCount('movers'), 1);
+  });
+});

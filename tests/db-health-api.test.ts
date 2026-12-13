@@ -48,11 +48,16 @@ describe('GET /api/health database status', () => {
   });
 
   it('adds db status with the bar count next to the existing fields', async () => {
-    const body = (await (await fetch(base + '/api/health')).json()) as { ok: boolean; db: DbHealth; meta: unknown; status: string };
+    const body = (await (await fetch(base + '/api/health')).json()) as { ok: boolean; db: DbHealth & { v2Counts?: Record<string, number> }; meta: unknown; status: string };
     assert.equal(body.ok, true);
     assert.equal(body.status, 'ok');
     assert.ok(body.meta);
-    assert.deepEqual(body.db, { backend: 'duckdb-memory', connected: true, database: ':memory:', barCount: 2 });
+    assert.equal(body.db.backend, 'duckdb-memory');
+    assert.equal(body.db.connected, true);
+    assert.equal(body.db.database, ':memory:');
+    assert.equal(body.db.barCount, 2);
+    assert.ok(body.db.v2Counts, 'v2Counts should be present when connected');
+    assert.equal(typeof body.db.v2Counts.movers, 'number');
   });
 
   it('defaults to the shared process-wide store', async () => {

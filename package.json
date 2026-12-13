@@ -17,6 +17,7 @@
     "format:check": "prettier --check \"src/**/*.ts\" \"src/**/*.tsx\" \"server/**/*.ts\" \"server.ts\"",
     "test": "NODE_ENV=test tsx --test tests/*.test.ts server/*.test.ts",
     "test:coverage": "NODE_ENV=test tsx --test --experimental-test-coverage --test-coverage-lines=90 --test-coverage-branches=80 --test-coverage-functions=88 --test-coverage-include=**/server/**/*.ts --test-coverage-include=**/src/lib/**/*.ts --test-coverage-exclude=**/*.test.ts --test-coverage-exclude=**/node_modules/** tests/*.test.ts server/*.test.ts",
+    "import:v2": "tsx scripts/import-v2-sheet.ts",
     "test:e2e": "playwright test",
     "check": "npm run typecheck && npm run lint && npm run test"
   },

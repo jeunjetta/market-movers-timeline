@@ -216,7 +216,16 @@ export function createApiHandler(
 
     // 1. GET /api/health
     if (pathname === '/api/health' && method === 'GET') {
-      const db = await (options?.dbStore ?? getDefaultDuckDbStore()).getHealth();
+      const store = options?.dbStore ?? getDefaultDuckDbStore();
+      const db = await store.getHealth();
+      let v2Counts: Record<string, number> | undefined;
+      if (db.connected && 'getV2TableCounts' in store) {
+        try {
+          v2Counts = await (store as import('./duckdb-store.js').DuckDbStore).getV2TableCounts();
+        } catch {
+          // Non-fatal: v2Counts stays undefined
+        }
+      }
       sendJson(
         res,
         200,
@@ -226,7 +235,7 @@ export function createApiHandler(
           model: config.modelName,
           hasApiKey: config.hasApiKey,
           marketEventsCount: marketGraphStore.getDataset().events.length,
-          db,
+          db: v2Counts ? { ...db, v2Counts } : db,
           meta: buildMeta({
             dataset: marketGraphStore.getDataset(),
             pricesFetchedAt: marketGraphStore.getPricesFetchedAt(),
@@ -515,6 +524,64 @@ export function createApiHandler(
       }
     }
 
+    // --- V2 Multi-Tab Sheet Import API ---
+    if (pathname === '/api/v2/import' && method === 'POST') {
+      const store = getDefaultDuckDbStore();
+      if (!store.isConnected()) {
+        const ready = await store.ready();
+        if (!ready) {
+          sendJson(res, 503, { ok: false, error: 'DuckDB store is unavailable' }, req);
+          return true;
+        }
+      }
+      try {
+        const body = await readJsonBody(req);
+        const { importV2Sheet, V2_TAB_NAMES } = await import('./v2-sheet-importer.js');
+        type V2TabName = (typeof V2_TAB_NAMES)[number];
+        const sheetId = typeof body.sheetId === 'string' ? body.sheetId : undefined;
+        const dryRun = body.dryRun === true;
+        let tabs: Partial<Record<V2TabName, string>> | undefined;
+        if (body.tabs && typeof body.tabs === 'object') {
+          tabs = {} as Partial<Record<V2TabName, string>>;
+          for (const tabName of V2_TAB_NAMES) {
+            const value = (body.tabs as Record<string, unknown>)[tabName];
+            if (typeof value === 'string') {
+              tabs[tabName] = value;
+            }
+          }
+        }
+        const result = await importV2Sheet(store, { sheetId, tabs, dryRun });
+        if (!result.ok) {
+          sendJson(res, result.errors.some(e => e.includes('Privacy violation')) ? 422 : 400, result, req);
+          return true;
+        }
+        sendJson(res, 200, result, req);
+        return true;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'V2 import failed.';
+        sendJson(res, 400, { ok: false, error: message }, req);
+        return true;
+      }
+    }
+
+    if (pathname === '/api/v2/movers' && method === 'GET') {
+      const store = getDefaultDuckDbStore();
+      if (!store.isConnected()) {
+        sendJson(res, 200, { ok: true, movers: [], count: 0 }, req);
+        return true;
+      }
+      try {
+        const limitParam = parsedUrl.searchParams.get('limit');
+        const limit = limitParam ? Math.max(1, Math.min(parseInt(limitParam, 10) || 100, 500)) : 100;
+        const movers = await store.getMovers({ limit });
+        sendJson(res, 200, { ok: true, movers, count: movers.length }, req);
+        return true;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Failed to fetch movers.';
+        sendJson(res, 500, { ok: false, error: message }, req);
+        return true;
+      }
+    }
 
     sendJson(res, 404, { error: `Unknown API endpoint: ${pathname}` }, req);
     return true;

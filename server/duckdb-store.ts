@@ -1247,6 +1247,74 @@ export class DuckDbStore implements PriceBarStore {
     return toNumber(result.getRowObjectsJS()[0]?.n);
   }
 
+  /**
+   * Get row counts for all v2 tables (for /api/health).
+   */
+  async getV2TableCounts(): Promise<{
+    movers: number;
+    verified: number;
+    price_move: number;
+    event_groups: number;
+    actors: number;
+    links: number;
+    sources: number;
+  }> {
+    const read = this.#requireRead();
+    const sql = `
+      SELECT
+        (SELECT count(*) FROM movers) AS movers,
+        (SELECT count(*) FROM verified) AS verified,
+        (SELECT count(*) FROM price_move) AS price_move,
+        (SELECT count(*) FROM event_groups) AS event_groups,
+        (SELECT count(*) FROM actors) AS actors,
+        (SELECT count(*) FROM links) AS links,
+        (SELECT count(*) FROM sources) AS sources
+    `;
+    const result = await read.runAndReadAll(sql);
+    const row = result.getRowObjectsJS()[0] ?? {};
+    return {
+      movers: toNumber(row.movers ?? 0),
+      verified: toNumber(row.verified ?? 0),
+      price_move: toNumber(row.price_move ?? 0),
+      event_groups: toNumber(row.event_groups ?? 0),
+      actors: toNumber(row.actors ?? 0),
+      links: toNumber(row.links ?? 0),
+      sources: toNumber(row.sources ?? 0),
+    };
+  }
+
+  /**
+   * Get movers from the database with optional limit.
+   * Returns public schema fields only (no personal data).
+   */
+  async getMovers(options?: { limit?: number }): Promise<Mover[]> {
+    const read = this.#requireRead();
+    const limit = Math.max(1, Math.min(options?.limit ?? 100, 500));
+    const result = await read.runAndReadAll(
+      `SELECT id, content_hash, start_at, start_variance, end_at, end_variance,
+              short_text, long_text, type, num_views, potential_impact, created_at, updated_at
+       FROM movers
+       ORDER BY start_at DESC
+       LIMIT $1`,
+      [limit]
+    );
+    return result.getRowObjectsJS().map((row) => ({
+      id: String(row.id),
+      content_hash: row.content_hash ? String(row.content_hash) : null,
+      start_at: new Date(String(row.start_at)),
+      start_variance: row.start_variance !== null ? toNumber(row.start_variance) : null,
+      end_at: row.end_at ? new Date(String(row.end_at)) : null,
+      end_variance: row.end_variance !== null ? toNumber(row.end_variance) : null,
+      short_text: String(row.short_text),
+      long_text: String(row.long_text),
+      type: String(row.type),
+      num_views: row.num_views !== null ? toNumber(row.num_views) : null,
+      potential_impact: row.potential_impact ? (String(row.potential_impact) as Mover['potential_impact']) : null,
+      created_at: row.created_at ? new Date(String(row.created_at)) : undefined,
+      updated_at: row.updated_at ? new Date(String(row.updated_at)) : undefined,
+    }));
+  }
+
   async close(): Promise<void> {
     // A connection attempt that is still running tears itself down when it settles.
     this.#state = 'closed';

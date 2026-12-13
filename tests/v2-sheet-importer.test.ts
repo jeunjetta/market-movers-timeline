@@ -1258,6 +1258,7 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
       'Tesla sold 10,000 BTC in Q2',
       "Strategy's 8-K: bought 500 BTC",
       'El Salvador bought 500 BTC',
+      'Circle bought 1000 BTC',
     ];
     const errors: V2ImportError[] = [];
     const movers = parseMoversTab(
@@ -1286,7 +1287,17 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
       'Alex sold 50 shares',
       'Karin sold 50 shares after Tesla earnings',
       'Karin bought 0.5 BTC on the BlackRock ETF dip',
+      'Alex sold 50 shares after Tesla earnings',
+      'Alex bought 0.5 BTC on the BlackRock ETF dip',
       'bought 0.2 BTC, strategy: DCA',
+      'strategy bought 0.2 BTC',
+      'my strategy: bought 0.2 BTC',
+      'circle bought 100 BTC',
+      'Bought 0.5 BTC on Coinbase at 91k',
+      'Strategy 8-K out, bought 0.25 BTC too',
+      'Sold 2 ETH after Tesla earnings, stop 3100',
+      'Holding 1.5 BTC through the BlackRock ETF flows',
+      'sold 300 shares of Riot at 12.40',
       "Alex's note: Strategy bought 500 BTC",
       "Alex\u2019s note: Strategy bought 500 BTC",
       'own 10 BTC',

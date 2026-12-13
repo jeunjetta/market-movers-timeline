@@ -177,6 +177,12 @@ const BUILTIN_PUBLIC_INSTITUTIONS = new Set([
 
 const PUBLIC_INSTITUTION_ENTITY_TYPES = new Set(['organization', 'organisation', 'regulator']);
 
+/**
+ * Single-word institution names that are also ordinary English words.
+ * A trade headline may use one only when that token is capitalized (`Strategy`, not `strategy`).
+ */
+const CAPITALIZED_COMMON_INSTITUTIONS = new Set(['strategy', 'circle', 'ark', 'riot', 'block']);
+
 export type PrivacyCheckOptions = {
   /** Lowercased institution names from the actors tab, plus any caller-supplied names. */
   publicInstitutions?: ReadonlySet<string>;
@@ -271,17 +277,28 @@ function personalPossessiveBefore(textBefore: string, extra?: ReadonlySet<string
   return false;
 }
 
+function commonInstitutionIsCapitalized(words: string[]): boolean {
+  const normalized = normalizeInstitutionName(words.join(' '));
+  if (!CAPITALIZED_COMMON_INSTITUTIONS.has(normalized)) return true;
+  return /^[A-Z]/.test(words[0] ?? '');
+}
+
 function subjectBeforeVerbIsPublicInstitution(textBefore: string, extra?: ReadonlySet<string>): boolean {
   const words = stripTradeSubjectFiller(textBefore).match(/[A-Za-z0-9]+/g) ?? [];
-  return tailNamesPublicInstitution(words, extra);
+  const tail = words.slice(-6);
+  return tail.some((_, start) => {
+    const slice = tail.slice(start);
+    return subjectIsPublicInstitution(slice.join(' '), extra) && commonInstitutionIsCapitalized(slice);
+  });
 }
 
 /**
  * `own <N> <asset>` is always personal.
- * `bought`, `sold`, and `holding <N> <asset>` are personal unless the public
- * institution is the subject right before the verb. Filler such as `(MSTR)` or
- * `8-K:` may sit between the name and the verb. A mention later in the line does
- * not count. First-person subjects and personal possessives stay blocked.
+ * Each `bought`, `sold`, or `holding <N> <asset>` match is personal unless the
+ * public institution is the subject in the text before that verb. Words after the
+ * verb never count. Filler such as `(MSTR)` or `8-K:` may sit between the name and
+ * the verb. `Strategy`, `Circle`, `Ark`, `Riot`, and `Block` must be capitalized.
+ * A personal name, a first-person subject, or a personal possessive stays blocked.
  * Comma-grouped quantities such as `1,200` and `10,000` count as one number.
  */
 function tradeQuantityIsPersonal(text: string, extra?: ReadonlySet<string>): boolean {

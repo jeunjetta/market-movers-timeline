@@ -10,6 +10,7 @@
  * - Logical FK integrity checks across the batch
  * - Privacy guardrail (P0): rejects rows containing personal trading data
  * - Batch upserts into DuckDbStore
+ * - Optional Google Sheet fetch (`fetchV2SheetTabs`) and `dryRun` (`importV2Sheet`)
  *
  * Keeps existing legacy 13-column flat-sheet sync and `/api/market/graph` behavior 100% intact.
  */
@@ -57,6 +58,48 @@ export interface V2TabData {
   sources?: Record<string, unknown>[];
 }
 
+export const V2_TAB_NAMES = [
+  'movers',
+  'verified',
+  'price_move',
+  'event_groups',
+  'actors',
+  'links',
+  'sources',
+] as const;
+
+export type V2TabName = (typeof V2_TAB_NAMES)[number];
+
+/** Thrown for a bad sheet id, a failed tab fetch, or a missing import input. Maps to HTTP 400. */
+export class V2SheetInputError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'V2SheetInputError';
+  }
+}
+
+/** Google Sheet ids are a tight token so the fetch URL cannot be steered off docs.google.com. */
+const SHEET_ID_PATTERN = /^[A-Za-z0-9_-]{10,128}$/;
+
+const BOUNCE_BACK_VALUES = new Set(['no', 'yes', 'partial']);
+
+export interface V2ExistingIds {
+  movers?: Set<string>;
+  priceMoves?: Set<string>;
+  eventGroups?: Set<string>;
+  actors?: Set<string>;
+}
+
+export interface ImportV2SheetInput {
+  sheetId?: string;
+  /** CSV text keyed by tab name. When any tab is present, the sheet is not fetched. */
+  tabs?: Partial<Record<V2TabName, string>>;
+  /** Parse, privacy-check, and validate foreign keys without writing. */
+  dryRun?: boolean;
+  fetchImpl?: typeof fetch;
+  existingIds?: V2ExistingIds;
+}
+
 const VERIFIED_CONCLUSIONS = new Set(['confirmed', 'refuted', 'inconclusive', 'pending']);
 
 const ACTOR_ENTITY_TYPES = new Set(['person', 'organisation', 'regulator', 'verifier']);
@@ -90,7 +133,7 @@ const PRIVACY_BLOCKLIST_FIELDS = new Set([
 
 const PRIVACY_CONTENT_PATTERNS = [
   /\bmy\s+(stop[- ]?loss|position|trade|holdings?|portfolio|order|entry|exit)\b/i,
-  /\bpersonal\s+(holdings?|portfolio|trade|position|note|account)\b/i,
+  /\bpersonal\s+(holdings?|portfolio|trade|position|note|account|watchlist|coins?)\b/i,
   /\b(ibkr|interactive\s+brokers?)\s+(order|position|account|stop)\b/i,
   /\bmy\s+(ibkr|broker|brokerage)\b/i,
   /\b(set|placed?|moved?)\s+my\s+stop\b/i,
@@ -100,6 +143,11 @@ const PRIVACY_CONTENT_PATTERNS = [
   /\b0x[a-fA-F0-9]{40}\b/,
   /\bbc1[a-zA-HJ-NP-Z0-9]{39,59}\b/,
   /\b[13][a-km-zA-HJ-NP-Z1-9]{25,34}\b/,
+  // Generic third-person holdings / watchlist / internal-estimate phrasing (issue #1).
+  // These stay generic on purpose: do not add a specific person or assistant name.
+  /\b[a-z]+'s\s+(?:coins?|holdings?|portfolio|positions?|stops?|watchlist)\b/i,
+  /\btoken\s+unlocks?\s+for\b/i,
+  /\b(?:internal|bot)\s+estimate\b/i,
 ];
 
 function isPrivacyViolatingFieldName(key: string): string | null {
@@ -146,7 +194,15 @@ function isPrivacyViolatingHeaders(headers: string[]): string | null {
 function getString(row: Record<string, unknown>, field: string): string | null {
   const value = row[field];
   if (value === null || value === undefined || value === '') return null;
-  return String(value).trim();
+  const trimmed = String(value).trim();
+  return trimmed === '' ? null : trimmed;
+}
+
+function hasCell(row: Record<string, unknown>, field: string): boolean {
+  const value = row[field];
+  if (value === null || value === undefined) return false;
+  if (typeof value === 'string' && value.trim() === '') return false;
+  return true;
 }
 
 function getRequiredString(
@@ -368,6 +424,7 @@ export function parseMoversTab(
 
     const contentHash = getString(row, 'content_hash');
     const numViews = getNumber(row, 'num_views');
+    const perceivedImpactPathway = getString(row, 'perceived_impact_pathway');
     const potentialImpactRaw = getString(row, 'potential_impact');
     let potentialImpact: 'high' | 'medium' | 'low' | 'unknown' | null = null;
     if (potentialImpactRaw) {
@@ -389,6 +446,7 @@ export function parseMoversTab(
       type,
       num_views: numViews !== null ? Math.trunc(numViews) : null,
       potential_impact: potentialImpact,
+      perceived_impact_pathway: perceivedImpactPathway,
     });
   }
   return movers;
@@ -480,7 +538,25 @@ export function parsePriceMoveTab(
 
     const priceBefore = getNumber(row, 'price_before');
     const priceAfter = getNumber(row, 'price_after');
-    const pctMove = getNumber(row, 'pct_move');
+    const priceDelta = getNumber(row, 'price_delta');
+    const priceDeltaPct = hasCell(row, 'price_delta_pct')
+      ? getNumber(row, 'price_delta_pct')
+      : getNumber(row, 'pct_move');
+    const bounceBackRaw = getString(row, 'bounce_back');
+    let bounceBack: 'no' | 'yes' | 'partial' | null = null;
+    if (bounceBackRaw) {
+      const normalized = bounceBackRaw.toLowerCase();
+      if (!BOUNCE_BACK_VALUES.has(normalized)) {
+        errors.push({
+          tab: 'price_move',
+          row: rowNum,
+          field: 'bounce_back',
+          message: `"bounce_back" must be one of [no, yes, partial], got "${bounceBackRaw}"`,
+        });
+        continue;
+      }
+      bounceBack = normalized as 'no' | 'yes' | 'partial';
+    }
 
     moves.push({
       id,
@@ -491,7 +567,9 @@ export function parsePriceMoveTab(
       end_variance: endVariance,
       price_before: priceBefore,
       price_after: priceAfter,
-      pct_move: pctMove,
+      price_delta: priceDelta,
+      price_delta_pct: priceDeltaPct,
+      bounce_back: bounceBack,
     });
   }
   return moves;
@@ -908,15 +986,99 @@ function parseCSVLine(line: string): string[] {
   return result;
 }
 
+export function v2SheetTabUrl(sheetId: string, tab: V2TabName): string {
+  return `https://docs.google.com/spreadsheets/d/${encodeURIComponent(sheetId)}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(tab)}`;
+}
+
+function isHtmlSignInBody(text: string, contentType: string): boolean {
+  if (contentType.toLowerCase().includes('text/html')) return true;
+  const sample = text.slice(0, 2000).trim().toLowerCase();
+  if (sample.startsWith('<!doctype html') || sample.startsWith('<html')) return true;
+  if (sample.includes('<html') && (sample.includes('sign in') || sample.includes('accounts.google.com'))) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Download all 7 v2 tabs as CSV from a Google Sheet.
+ * `sheetId` must match `/^[A-Za-z0-9_-]{10,128}$/` so the request cannot leave docs.google.com.
+ * Non-200 responses and HTML sign-in pages are rejected.
+ */
+export async function fetchV2SheetTabs(
+  sheetId: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<Record<V2TabName, string>> {
+  const id = sheetId.trim();
+  if (!SHEET_ID_PATTERN.test(id)) {
+    throw new V2SheetInputError(
+      'Invalid sheet id. Expected 10-128 characters of letters, digits, "_" or "-".'
+    );
+  }
+  const tabs = {} as Record<V2TabName, string>;
+  for (const tab of V2_TAB_NAMES) {
+    const url = v2SheetTabUrl(id, tab);
+    let response: Response;
+    try {
+      response = await fetchImpl(url);
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      throw new V2SheetInputError(`Failed to fetch tab "${tab}": ${reason}`);
+    }
+    if (!response.ok) {
+      throw new V2SheetInputError(`Failed to fetch tab "${tab}": HTTP ${response.status}`);
+    }
+    const finalUrl = response.url ?? '';
+    if (finalUrl && !finalUrl.startsWith('https://docs.google.com/')) {
+      throw new V2SheetInputError(
+        `Tab "${tab}" redirected away from Google Sheets (sign-in or other host).`
+      );
+    }
+    const contentType = response.headers?.get('content-type') ?? '';
+    const text = await response.text();
+    if (isHtmlSignInBody(text, contentType)) {
+      throw new V2SheetInputError(
+        `Tab "${tab}" returned an HTML sign-in page. Share the sheet so the CSV link is public.`
+      );
+    }
+    tabs[tab] = text;
+  }
+  return tabs;
+}
+
+async function resolveTabCsvs(
+  input: ImportV2SheetInput
+): Promise<Partial<Record<V2TabName, string>>> {
+  const provided = input.tabs ?? {};
+  if (Object.keys(provided).length > 0) return provided;
+  const sheetId = input.sheetId?.trim() ?? '';
+  if (!sheetId) throw new V2SheetInputError('Provide sheetId or tabs');
+  return fetchV2SheetTabs(sheetId, input.fetchImpl);
+}
+
+/**
+ * Parse CSV tabs (or fetch them from a Google Sheet), run privacy and foreign-key checks,
+ * and upsert when `dryRun` is not set.
+ */
+export async function importV2Sheet(
+  store: DuckDbStore,
+  input: ImportV2SheetInput
+): Promise<V2ImportSummary> {
+  const csvs = await resolveTabCsvs(input);
+  const data: V2TabData = {};
+  for (const tab of V2_TAB_NAMES) {
+    const csv = csvs[tab];
+    if (csv === undefined) continue;
+    data[tab] = parseCSV(csv);
+  }
+  return importV2Tabs(store, data, input.existingIds, { dryRun: input.dryRun === true });
+}
+
 export async function importV2Tabs(
   store: DuckDbStore,
   data: V2TabData,
-  existingIds?: {
-    movers?: Set<string>;
-    priceMoves?: Set<string>;
-    eventGroups?: Set<string>;
-    actors?: Set<string>;
-  }
+  existingIds?: V2ExistingIds,
+  options?: { dryRun?: boolean }
 ): Promise<V2ImportSummary> {
   const errors: V2ImportError[] = [];
 
@@ -951,6 +1113,22 @@ export async function importV2Tabs(
         actors: 0,
         links: 0,
         sources: 0,
+      },
+    };
+  }
+
+  if (options?.dryRun) {
+    return {
+      success: true,
+      errors: [],
+      counts: {
+        movers: movers.length,
+        verified: verified.length,
+        price_move: priceMoves.length,
+        event_groups: eventGroups.length,
+        actors: actors.length,
+        links: links.length,
+        sources: sources.length,
       },
     };
   }

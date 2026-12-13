@@ -11,6 +11,7 @@
     "preview": "vite preview --port 4173",
     "start": "tsx server.ts",
     "server": "tsx server/index.ts",
+    "import:v2": "tsx scripts/import-v2-sheet.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "format": "prettier --write \"src/**/*.ts\" \"src/**/*.tsx\" \"server/**/*.ts\" \"server.ts\"",

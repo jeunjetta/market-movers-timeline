@@ -738,7 +738,8 @@ describe('batch upsert helpers', () => {
         end_at: new Date('2026-12-05T16:00:00Z'),
         price_before: 98000,
         price_after: 92000,
-        pct_move: -6.12,
+        price_delta: -6000,
+        price_delta_pct: -6.12,
       },
     ];
     await store.upsertPriceMoves(moves);
@@ -861,14 +862,14 @@ describe('re-upsert preserves created_at', () => {
       id: 'pm-reupsert-test',
       ticker: 'BTC-USD',
       start_at: new Date('2026-12-05T08:00:00Z'),
-      pct_move: -5.0,
+      price_delta_pct: -5.0,
       created_at: originalCreatedAt,
     }]);
     await store.upsertPriceMoves([{
       id: 'pm-reupsert-test',
       ticker: 'BTC-USD',
       start_at: new Date('2026-12-05T10:00:00Z'),
-      pct_move: -6.5,
+      price_delta_pct: -6.5,
     }]);
     assert.equal(await store.getTableCount('price_move'), 1);
   });
@@ -1062,7 +1063,7 @@ describe('causal chain traversal (WITH RECURSIVE + list_contains)', () => {
       { id: 'mover-c', start_at: new Date('2026-12-03'), short_text: 'C', long_text: 'Event C', type: 'x' },
     ]);
     await store.upsertPriceMoves([
-      { id: 'pm-1', ticker: 'BTC-USD', start_at: new Date('2026-12-04'), pct_move: -5 },
+      { id: 'pm-1', ticker: 'BTC-USD', start_at: new Date('2026-12-04'), price_delta_pct: -5 },
     ]);
     await store.upsertLinks([
       { id: 'link-pm-a', from_id: 'pm-1', from_type: 'price_move', to_id: 'mover-a', to_type: 'mover', type: 'triggered_by' },
@@ -1224,5 +1225,234 @@ describe('parseVarianceSeconds', () => {
 
   it('throws when large durations exceed 32-bit range', () => {
     assert.throws(() => parseVarianceSeconds('4000w'), /exceeds 32-bit signed INTEGER range/);
+  });
+});
+
+async function columnNames(file: string, table: string): Promise<string[]> {
+  const { DuckDBInstance } = await import('@duckdb/node-api');
+  const instance = await DuckDBInstance.create(file, { access_mode: 'READ_ONLY' });
+  const conn = await instance.connect();
+  try {
+    const result = await conn.runAndReadAll(
+      `SELECT column_name FROM information_schema.columns
+       WHERE table_schema = current_schema() AND table_name = '${table}'
+       ORDER BY column_name`
+    );
+    return result.getRowObjectsJS().map((row) => String(row.column_name));
+  } finally {
+    conn.closeSync();
+    instance.closeSync();
+  }
+}
+
+describe('v2 column migrations', () => {
+  const legacyMovers = `CREATE TABLE movers (
+    id VARCHAR PRIMARY KEY,
+    content_hash VARCHAR,
+    start_at TIMESTAMPTZ NOT NULL,
+    start_variance INTEGER,
+    end_at TIMESTAMPTZ,
+    end_variance INTEGER,
+    short_text VARCHAR NOT NULL,
+    long_text VARCHAR NOT NULL,
+    type VARCHAR NOT NULL,
+    num_views INTEGER,
+    potential_impact VARCHAR,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`;
+  const legacyPriceMove = `CREATE TABLE price_move (
+    id VARCHAR PRIMARY KEY,
+    ticker VARCHAR NOT NULL,
+    start_at TIMESTAMPTZ NOT NULL,
+    start_variance INTEGER,
+    end_at TIMESTAMPTZ,
+    end_variance INTEGER,
+    price_before DOUBLE,
+    price_after DOUBLE,
+    pct_move DOUBLE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`;
+
+  it('adds perceived_impact_pathway and replaces an all-null pct_move column', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt-v2-migrate-'));
+    const file = path.join(dir, 'legacy.duckdb');
+    try {
+      const { DuckDBInstance } = await import('@duckdb/node-api');
+      const instance = await DuckDBInstance.create(file);
+      const setup = await instance.connect();
+      await setup.run(legacyMovers);
+      await setup.run(legacyPriceMove);
+      await setup.run(
+        `INSERT INTO movers (id, start_at, short_text, long_text, type)
+         VALUES ('m1', '2026-12-01T10:00:00Z', 'Headline', 'Details', 'announcement')`
+      );
+      await setup.run(
+        `INSERT INTO price_move (id, ticker, start_at, pct_move)
+         VALUES ('pm-old', 'BTC-USD', '2026-12-01T10:00:00Z', NULL)`
+      );
+      setup.closeSync();
+      instance.closeSync();
+
+      const cfg = resolveDuckDbConfig({ DUCKDB_PATH: file });
+      const store = track(new DuckDbStore(cfg, { warn: () => undefined }));
+      assert.equal(await store.ready(), true);
+      await store.close();
+
+      const moverCols = await columnNames(file, 'movers');
+      const moveCols = await columnNames(file, 'price_move');
+      assert.ok(moverCols.includes('perceived_impact_pathway'));
+      assert.ok(moveCols.includes('price_delta'));
+      assert.ok(moveCols.includes('price_delta_pct'));
+      assert.ok(moveCols.includes('bounce_back'));
+      assert.equal(moveCols.includes('pct_move'), false);
+
+      const again = track(new DuckDbStore(cfg, { warn: () => undefined }));
+      assert.equal(await again.ready(), true);
+      await again.upsertMovers([{
+        id: 'm1',
+        start_at: new Date('2026-12-01T10:00:00Z'),
+        short_text: 'Headline',
+        long_text: 'Details',
+        type: 'announcement',
+        perceived_impact_pathway: 'rates channel',
+      }]);
+      await again.upsertPriceMoves([{
+        id: 'pm-new',
+        ticker: 'BTC-USD',
+        start_at: new Date('2026-12-02T10:00:00Z'),
+        price_delta: -10,
+        price_delta_pct: -1.5,
+        bounce_back: 'partial',
+      }]);
+      await again.close();
+
+      const reader = await DuckDBInstance.create(file, { access_mode: 'READ_ONLY' });
+      const conn = await reader.connect();
+      const rows = await conn.runAndReadAll(
+        `SELECT id, price_delta, price_delta_pct, bounce_back FROM price_move WHERE id = 'pm-new'`
+      );
+      const row = rows.getRowObjectsJS()[0];
+      assert.equal(Number(row?.price_delta), -10);
+      assert.equal(Number(row?.price_delta_pct), -1.5);
+      assert.equal(String(row?.bounce_back), 'partial');
+      conn.closeSync();
+      reader.closeSync();
+      const still = await columnNames(file, 'price_move');
+      assert.equal(still.includes('pct_move'), false);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps pct_move when it holds non-null values and still adds the new columns', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt-v2-keep-'));
+    const file = path.join(dir, 'keep.duckdb');
+    const warnings: string[] = [];
+    try {
+      const { DuckDBInstance } = await import('@duckdb/node-api');
+      const instance = await DuckDBInstance.create(file);
+      const setup = await instance.connect();
+      await setup.run(legacyMovers);
+      await setup.run(legacyPriceMove);
+      await setup.run(
+        `INSERT INTO price_move (id, ticker, start_at, pct_move)
+         VALUES ('pm-keep', 'ETH-USD', '2026-12-01T10:00:00Z', -4.25)`
+      );
+      setup.closeSync();
+      instance.closeSync();
+
+      const store = track(new DuckDbStore(
+        { backend: 'duckdb-local', database: 'keep.duckdb', target: file },
+        { warn: (message) => warnings.push(message) }
+      ));
+      assert.equal(await store.ready(), true);
+      await store.upsertPriceMoves([{
+        id: 'pm-added',
+        ticker: 'ETH-USD',
+        start_at: new Date('2026-12-03T10:00:00Z'),
+        price_delta: 2,
+        price_delta_pct: 0.5,
+        bounce_back: 'no',
+      }]);
+      await store.close();
+
+      const cols = await columnNames(file, 'price_move');
+      assert.ok(cols.includes('pct_move'));
+      assert.ok(cols.includes('price_delta'));
+      assert.ok(cols.includes('price_delta_pct'));
+      assert.ok(cols.includes('bounce_back'));
+      assert.ok((await columnNames(file, 'movers')).includes('perceived_impact_pathway'));
+      const warning = warnings.join('\n');
+      assert.match(warning, /pct_move/);
+      assert.match(warning, /non-null/);
+      assert.match(warning, /migration aborted/);
+
+      const reader = await DuckDBInstance.create(file, { access_mode: 'READ_ONLY' });
+      const conn = await reader.connect();
+      const kept = await conn.runAndReadAll(`SELECT pct_move FROM price_move WHERE id = 'pm-keep'`);
+      assert.equal(Number(kept.getRowObjectsJS()[0]?.pct_move), -4.25);
+      conn.closeSync();
+      reader.closeSync();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('getV2TableCounts and getMovers', () => {
+  it('counts the seven v2 tables and returns public mover fields newest first', async () => {
+    const store = await memoryStore();
+    assert.deepEqual(await store.getV2TableCounts(), {
+      movers: 0,
+      verified: 0,
+      price_move: 0,
+      event_groups: 0,
+      actors: 0,
+      links: 0,
+      sources: 0,
+    });
+    await store.upsertMovers([
+      {
+        id: 'm-old',
+        start_at: new Date('2026-12-01T10:00:00Z'),
+        short_text: 'Older',
+        long_text: 'First',
+        type: 'announcement',
+        num_views: 0,
+        perceived_impact_pathway: null,
+      },
+      {
+        id: 'm-new',
+        start_at: new Date('2026-12-05T10:00:00Z'),
+        short_text: 'Newer',
+        long_text: 'Second',
+        type: 'rumor',
+        potential_impact: 'high',
+        perceived_impact_pathway: 'liquidity channel',
+      },
+    ]);
+    await store.upsertActors([{ id: 'a1', name: 'Desk', entity_type: 'organisation' }]);
+    const counts = await store.getV2TableCounts();
+    assert.equal(counts.movers, 2);
+    assert.equal(counts.actors, 1);
+    assert.equal(counts.price_move, 0);
+
+    const newest = await store.getMovers(1);
+    assert.equal(newest.length, 1);
+    assert.equal(newest[0]!.id, 'm-new');
+    assert.equal(newest[0]!.perceived_impact_pathway, 'liquidity channel');
+    assert.equal(newest[0]!.potential_impact, 'high');
+
+    const clamped = await store.getMovers(0);
+    assert.equal(clamped.length, 1);
+    assert.equal(clamped[0]!.id, 'm-new');
+    const all = await store.getMovers(5000);
+    assert.equal(all.length, 2);
+    assert.equal(all[1]!.id, 'm-old');
+    assert.equal(all[1]!.num_views, 0);
+    assert.equal(all[1]!.perceived_impact_pathway, null);
+    assert.equal((await store.getMovers(Number.NaN)).length, 2);
   });
 });

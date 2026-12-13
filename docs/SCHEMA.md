@@ -11,6 +11,8 @@ Production-ready DDL for the Market Movers Timeline persistence layer. The schem
 | `MOTHERDUCK_TOKEN` | No | — | MotherDuck Cloud API token. When set, the store connects to `md:<MOTHERDUCK_DB>`. **Never logged, serialized, or exposed in `/api/health` or client bundles** (see `server/duckdb-store.ts` `redactSecrets`). |
 | `MOTHERDUCK_DB` | No | `market-movers-db` | MotherDuck database name (plain name, no `md:` prefix). Ignored unless `MOTHERDUCK_TOKEN` is set. |
 | `DUCKDB_PATH` | No | `:memory:` | Local DuckDB file path. Ignored when `MOTHERDUCK_TOKEN` is set. Use `:memory:` or omit for in-memory (tests, CI). |
+| `V2_SHEET_ID` | No | — | Google Sheet id used by `npm run import:v2` when `--sheet-id` is omitted. |
+| `V2_IMPORT_ADMIN_TOKEN` | No | — | Bearer token for `POST /api/v2/import`. When unset or blank, the endpoint rejects every request with HTTP 503. |
 
 **Backend selection order:**
 1. `MOTHERDUCK_TOKEN` set → MotherDuck Cloud (`md:<MOTHERDUCK_DB>`)
@@ -30,7 +32,7 @@ The following data types are strictly prohibited from ingestion into `movers`, `
 - Personal notes or private commentary
 - Wallet addresses or account identifiers
 
-If a spreadsheet or import file contains rows with personal trading data, those rows must be filtered out before ingestion. See `AGENTS.md` for the full privacy policy.
+If a spreadsheet or import file contains rows with personal trading data, those rows must be filtered out before ingestion. The v2 importer rejects a row before any DuckDB write when a cell matches a generic personal-holdings, personal-coin, watchlist, or internal-estimate pattern (`PRIVACY_CONTENT_PATTERNS` in `server/v2-sheet-importer.ts`). See `AGENTS.md` for the full privacy policy.
 
 ---
 
@@ -92,6 +94,7 @@ CREATE TABLE IF NOT EXISTS movers (
   type            VARCHAR NOT NULL,                   -- 'announcement', 'rumor', 'data_release', 'speech', etc.
   num_views       INTEGER,                            -- Engagement metric (optional)
   potential_impact VARCHAR,                           -- 'high', 'medium', 'low', 'unknown'
+  perceived_impact_pathway VARCHAR,                   -- How the mover is believed to reach the price
   created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -139,7 +142,9 @@ CREATE TABLE IF NOT EXISTS price_move (
   end_variance    INTEGER,
   price_before    DOUBLE,                             -- Price at start_at
   price_after     DOUBLE,                             -- Price at end_at (or latest)
-  pct_move        DOUBLE,                             -- Percentage change
+  price_delta     DOUBLE,                             -- Absolute price change
+  price_delta_pct DOUBLE,                             -- Percentage change (legacy sheets may label this pct_move)
+  bounce_back     VARCHAR,                            -- 'no', 'yes', or 'partial' (nullable)
   created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -354,7 +359,7 @@ Enrich a price move record with the actual bar-level data around its time window
 SELECT
   pm.id AS move_id,
   pm.ticker,
-  pm.pct_move,
+  pm.price_delta_pct,
   pm.start_at,
   pm.end_at,
   pb.ts_ms,

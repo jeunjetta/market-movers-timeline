@@ -22,6 +22,7 @@
     "src/**/*.tsx",
     "server/**/*.ts",
     "server.ts",
+    "scripts/**/*.ts",
     "tests/**/*.ts",
     "playwright.config.ts"
   ],

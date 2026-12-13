@@ -35,10 +35,10 @@ Choose the workflow based on whether you are **only updating market data** or **
 
 ### Option A2 — Quick In-App Addition or CSV/XLSX Upload (Immediate, Ephemeral on Cloud Run)
 1. Click **+ Add Event** in the top bar:
-   - **Research Online**: Ask about a breaking event → Gemini searches the web → review extracted date, impact, actors, and causal links → click **Add to Timeline & Graph**.
-   - **Manual Entry**: Enter event details + optional BTC price / 1h / 24h moves + causal links.
-   - **Import Spreadsheet**: Upload a `.csv`, `.xlsx`, or `.json` file in **Merge** (keeps existing events/links) or **Replace** mode.
-2. Changes broadcast immediately to all open browser tabs via SSE.
+   - **Research Online**: Ask about a breaking event → Gemini searches the web → review extracted date, impact, actors, and causal links → **Propose**. Signed-in visitors queue a row in `pending_submissions`; the published timeline does not change until a moderator approves it.
+   - **Manual Entry**: Enter event details + optional BTC price / 1h / 24h moves + causal links, then **Submit for review**.
+   - **Import Spreadsheet** and **Live Data Sync**: still update the live dataset, and only for an operator account (`publicMetadata.role = operator`).
+2. Operator imports and syncs broadcast immediately to all open browser tabs via SSE. Visitor proposals do not.
 
 ### Option A3 — Permanently Bake an Updated Master Spreadsheet into Cloud Run
 Use this if you do not use a live Google Sheet URL and want your new spreadsheet to survive Cloud Run cold starts:
@@ -68,6 +68,30 @@ npm run import:v2 -- --dir <folder>
 ```
 
 `POST /api/v2/import` is fail-closed. Leave `V2_IMPORT_ADMIN_TOKEN` unset and every request gets HTTP 503. To enable the endpoint on Cloud Run, mount that variable from **Secret Manager** (same pattern as `GEMINI_API_KEY` and `MOTHERDUCK_TOKEN`). Do not bake the token into the image or pass it with `--set-env-vars`. `GET /api/v2/movers` stays public and read-only. After a successful import, `GET /api/health` includes `db.v2Counts` for the seven tables when the count query succeeds.
+
+### Visitor auth (Clerk)
+
+Public `GET` routes and the timeline stay open with no login wall. `POST`, `PATCH`, and `DELETE` under `/api/market/*` require a verified Clerk session. Proposals, comments, and causal-link suggestions are stored in `pending_submissions` with the verified user id, email, name, and optional category. They do not change the published timeline. Import, sync, and reset still change the live dataset, and only for a signed-in account whose Clerk **public** metadata `role` is `operator` (set in the Clerk dashboard, not from the browser). `POST /api/v2/import` keeps its own `V2_IMPORT_ADMIN_TOKEN` check.
+
+In the [Clerk dashboard](https://dashboard.clerk.com), enable Google, GitHub, and email + password for the application. The header uses Clerk's modal for those methods. The signed-in category menu writes `unsafeMetadata.category`. An email-alert opt-in is not part of this version.
+
+| Variable | Where it lives | Notes |
+| --- | --- | --- |
+| `VITE_CLERK_PUBLISHABLE_KEY` | Build env and/or Cloud Run runtime env | Public `pk_…` key. Vite inlines it when it is present at `npm run build`. If the image was built without it, set it on the Cloud Run service; the browser reads `GET /api/auth/config`. |
+| `CLERK_PUBLISHABLE_KEY` | Cloud Run runtime env (optional) | Same public key, used only when the Vite variable is unset. |
+| `CLERK_SECRET_KEY` | Secret Manager → Cloud Run | Server-only `sk_…` key. Never commit it, pass it with `--set-env-vars`, log it, or return it. `/api/health` exposes only `authConfigured: true/false`. |
+
+```bash
+gcloud run deploy <YOUR_SERVICE_NAME> \
+  --source . \
+  --project <YOUR_GCP_PROJECT_ID> \
+  --region <SUPPORTED_REGION_EG_asia-southeast1> \
+  --allow-unauthenticated \
+  --set-env-vars "NODE_ENV=production,VITE_CLERK_PUBLISHABLE_KEY=<pk_...>" \
+  --update-secrets "GEMINI_API_KEY=<YOUR_SECRET_NAME>:latest,CLERK_SECRET_KEY=<YOUR_CLERK_SECRET>:latest"
+```
+
+Local `npm run dev` and CI start with both keys unset. The chart still loads. Protected writes return HTTP 401 until a key is configured. The test suite uses an in-process auth stub that production ignores, including when `AUTH_TEST_STUB=1` is set.
 
 ---
 
@@ -100,8 +124,8 @@ gcloud run deploy <YOUR_SERVICE_NAME> \
   --project <YOUR_GCP_PROJECT_ID> \
   --region <SUPPORTED_REGION_EG_asia-southeast1> \
   --allow-unauthenticated \
-  --set-env-vars "NODE_ENV=production" \
-  --update-secrets "GEMINI_API_KEY=<YOUR_SECRET_NAME>:latest"
+  --set-env-vars "NODE_ENV=production,VITE_CLERK_PUBLISHABLE_KEY=<pk_...>" \
+  --update-secrets "GEMINI_API_KEY=<YOUR_SECRET_NAME>:latest,CLERK_SECRET_KEY=<YOUR_CLERK_SECRET>:latest"
 ```
 *(If using a plain env var instead of Secret Manager, pass `--set-env-vars "NODE_ENV=production,GEMINI_API_KEY=..."`. Never commit `.env` or API keys to Git.)*
 

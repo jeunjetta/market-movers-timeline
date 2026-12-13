@@ -13,6 +13,9 @@ Production-ready DDL for the Market Movers Timeline persistence layer. The schem
 | `DUCKDB_PATH` | No | `:memory:` | Local DuckDB file path. Ignored when `MOTHERDUCK_TOKEN` is set. Use `:memory:` or omit for in-memory (tests, CI). |
 | `V2_SHEET_ID` | No | — | Google Sheet id used by `npm run import:v2` when `--sheet-id` is omitted. Must be a separate public spreadsheet; see the sharing rule below. |
 | `V2_IMPORT_ADMIN_TOKEN` | No | — | Bearer token for `POST /api/v2/import`. When unset or blank, the endpoint rejects every request with HTTP 503. On Cloud Run, mount it from Secret Manager only if that endpoint should be enabled. Never commit the token. |
+| `VITE_CLERK_PUBLISHABLE_KEY` | No | — | Public Clerk publishable key (`pk_…`). Safe for the browser. Read at Vite build time and, on Cloud Run, from the process environment via `GET /api/auth/config`. |
+| `CLERK_PUBLISHABLE_KEY` | No | — | Optional runtime alias for the same publishable key when the Vite build did not inline it. Never a secret key. |
+| `CLERK_SECRET_KEY` | No | — | Server-only Clerk secret (`sk_…`). Required to verify visitor session tokens. On Cloud Run, mount it from Secret Manager. Never logged, never returned by `/api/health` or `/api/auth/config`, and never bundled into the client. When it is unset, protected visitor writes fail closed with HTTP 401. |
 
 **Backend selection order:**
 1. `MOTHERDUCK_TOKEN` set → MotherDuck Cloud (`md:<MOTHERDUCK_DB>`)
@@ -271,8 +274,17 @@ CREATE TABLE IF NOT EXISTS pending_submissions (
   type            VARCHAR NOT NULL,
   start_at        TIMESTAMPTZ NOT NULL,
   source_urls     VARCHAR[],                          -- Array of source URLs
+  submitter_email VARCHAR,                            -- Verified Clerk email (not the request body)
+  submitter_name  VARCHAR,                            -- Verified Clerk name
+  submitter_category VARCHAR,                         -- Optional profile category from unsafeMetadata
+  submission_kind VARCHAR,                            -- event, comment, causal_link, entity_relation, and their edits or removals
+  payload_json    VARCHAR,                            -- Proposal body with attribution fields stripped
   created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Visitor proposals, comments, and causal-link suggestions land here.
+-- They do not update movers, links, or the published timeline.
+-- submitter_email, submitter_name, and submitter_category come from the verified Clerk session.
 
 CREATE INDEX IF NOT EXISTS idx_pending_status ON pending_submissions (status);
 CREATE INDEX IF NOT EXISTS idx_pending_submitter ON pending_submissions (submitter_id);

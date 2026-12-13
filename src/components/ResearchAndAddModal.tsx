@@ -23,6 +23,7 @@ import {
   type SyncConfig,
   type WebResearchResult,
 } from '../types/market-graph';
+import { authorizedJsonHeaders, visitorWriteErrorMessage } from '../lib/api-auth';
 import { formatBtcPrice, formatPct } from '../lib/graph-analytics';
 
 export type ModalTab = 'research' | 'manual' | 'sync';
@@ -114,6 +115,7 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
     'triggered'
   );
   const [savingManual, setSavingManual] = useState(false);
+  const [manualError, setManualError] = useState<string | null>(null);
 
   // Sync / Spreadsheet tab state
   const [replaceExisting, setReplaceExisting] = useState(false);
@@ -148,12 +150,12 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
     try {
       const res = await fetch('/api/market/research', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await authorizedJsonHeaders(),
         body: JSON.stringify({ query: q }),
       });
       const json = await res.json();
       if (!res.ok) {
-        throw new Error(json.error || 'Web search failed.');
+        throw new Error(visitorWriteErrorMessage(res.status, json.error || 'Web search failed.'));
       }
       setResult(json as WebResearchResult);
     } catch (err) {
@@ -164,35 +166,40 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
   };
 
   const addCandidate = async (c: SearchEventCandidate) => {
-    await onAddEvent({
-      title: c.title,
-      shortLabel: c.shortLabel,
-      date: c.date,
-      category: c.category,
-      impactDirection: c.impactDirection,
-      severity: c.severity,
-      btcPriceAtTime: c.btcPriceAtTime,
-      btcMove1hPct: c.btcMove1hPct,
-      btcMove24hPct: c.btcMove24hPct,
-      summary: c.summary,
-      whoBenefits: c.whoBenefits,
-      entities: c.entities,
-      sources: result?.sources.slice(0, 3) ?? [],
-      addedBy: 'search',
-      links: c.suggestedLinks.map((l) => ({
-        targetEventId: l.targetEventId,
-        direction: l.direction,
-        type: l.type,
-        label: l.reason,
-      })),
-    });
-    setAddedTitles((prev) => new Set(prev).add(c.title));
+    try {
+      await onAddEvent({
+        title: c.title,
+        shortLabel: c.shortLabel,
+        date: c.date,
+        category: c.category,
+        impactDirection: c.impactDirection,
+        severity: c.severity,
+        btcPriceAtTime: c.btcPriceAtTime,
+        btcMove1hPct: c.btcMove1hPct,
+        btcMove24hPct: c.btcMove24hPct,
+        summary: c.summary,
+        whoBenefits: c.whoBenefits,
+        entities: c.entities,
+        sources: result?.sources.slice(0, 3) ?? [],
+        addedBy: 'search',
+        links: c.suggestedLinks.map((l) => ({
+          targetEventId: l.targetEventId,
+          direction: l.direction,
+          type: l.type,
+          label: l.reason,
+        })),
+      });
+      setAddedTitles((prev) => new Set(prev).add(c.title));
+    } catch (err) {
+      setResearchError(err instanceof Error ? err.message : 'Could not submit the event.');
+    }
   };
 
   const handleManualSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !date) return;
     setSavingManual(true);
+    setManualError(null);
     try {
       await onAddEvent({
         title: title.trim(),
@@ -230,6 +237,8 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
       setEntitiesRaw('');
       setSourceUrl('');
       onClose();
+    } catch (err) {
+      setManualError(err instanceof Error ? err.message : 'Could not submit the event.');
     } finally {
       setSavingManual(false);
     }
@@ -380,7 +389,7 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                   {result.candidates.length > 0 && (
                     <div className="space-y-2.5">
                       <h3 className="text-xs font-semibold uppercase tracking-wider text-[#526478]">
-                        Ready to Add to Timeline & Network ({result.candidates.length})
+                        Propose for review ({result.candidates.length})
                       </h3>
                       {result.candidates.map((cand, idx) => {
                         const isAdded = addedTitles.has(cand.title);
@@ -431,12 +440,12 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                                 {isAdded ? (
                                   <>
                                     <Check className="w-3.5 h-3.5" />
-                                    Added
+                                    Submitted
                                   </>
                                 ) : (
                                   <>
                                     <Plus className="w-3.5 h-3.5" />
-                                    Add to Graph
+                                    Propose
                                   </>
                                 )}
                               </button>
@@ -690,6 +699,12 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                 />
               </div>
 
+              {manualError && (
+                <p role="alert" className="text-xs text-[#2546A6]">
+                  {manualError}
+                </p>
+              )}
+
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
@@ -703,7 +718,7 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                   disabled={savingManual || !title.trim()}
                   className="px-4 py-2 text-xs font-semibold bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] disabled:opacity-50"
                 >
-                  {savingManual ? 'Saving...' : 'Save to Timeline & Graph'}
+                  {savingManual ? 'Submitting...' : 'Submit for review'}
                 </button>
               </div>
             </form>

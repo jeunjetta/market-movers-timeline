@@ -24,11 +24,27 @@ export const RECONNECT_COOLDOWN_MS = 60_000;
 export const UPSERT_CHUNK_SIZE = 5_000;
 const MAX_ERROR_LENGTH = 300;
 
+/** Row counts for the seven public v2 tables (`movers` through `sources`). */
+export interface V2TableCounts {
+  movers: number;
+  verified: number;
+  price_move: number;
+  event_groups: number;
+  actors: number;
+  links: number;
+  sources: number;
+}
+
 export interface DbHealth {
   backend: DbBackend;
   connected: boolean;
   database: string;
   barCount?: number;
+  /**
+   * Filled by `GET /api/health` when the store is connected.
+   * Omitted when the count query fails so a v2 read error cannot fail the health check.
+   */
+  v2Counts?: V2TableCounts;
   /** Sanitized, only present when `connected` is false. */
   error?: string;
 }
@@ -194,6 +210,7 @@ export const MOVERS_DDL = `CREATE TABLE IF NOT EXISTS movers (
   type VARCHAR NOT NULL,
   num_views INTEGER,
   potential_impact VARCHAR,
+  perceived_impact_pathway VARCHAR,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 )`;
@@ -220,7 +237,9 @@ export const PRICE_MOVE_DDL = `CREATE TABLE IF NOT EXISTS price_move (
   end_variance INTEGER,
   price_before DOUBLE,
   price_after DOUBLE,
-  pct_move DOUBLE,
+  price_delta DOUBLE,
+  price_delta_pct DOUBLE,
+  bounce_back VARCHAR,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 )`;
@@ -348,6 +367,7 @@ export interface Mover {
   type: string;
   num_views?: number | null;
   potential_impact?: 'high' | 'medium' | 'low' | 'unknown' | null;
+  perceived_impact_pathway?: string | null;
   created_at?: Date;
   updated_at?: Date;
 }
@@ -373,7 +393,9 @@ export interface PriceMove {
   end_variance?: number | null;
   price_before?: number | null;
   price_after?: number | null;
-  pct_move?: number | null;
+  price_delta?: number | null;
+  price_delta_pct?: number | null;
+  bounce_back?: 'no' | 'yes' | 'partial' | null;
   created_at?: Date;
   updated_at?: Date;
 }
@@ -489,6 +511,31 @@ export function withTimeout<T>(promise: Promise<T>, ms: number, label: string): 
 type StoreState = 'idle' | 'connecting' | 'ready' | 'failed' | 'closed';
 
 const toNumber = (v: unknown): number => (typeof v === 'bigint' ? Number(v) : Number(v));
+
+function toOptionalNumber(v: unknown): number | null {
+  if (v === null || v === undefined) return null;
+  const n = toNumber(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+function toOptionalString(v: unknown): string | null {
+  if (v === null || v === undefined) return null;
+  const s = String(v).trim();
+  return s === '' ? null : s;
+}
+
+function toDate(v: unknown): Date | null {
+  if (v === null || v === undefined) return null;
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v;
+  const d = new Date(String(v));
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** Public movers reads stay inside 1..500. Non-finite input uses the default of 100. */
+function clampMoversLimit(limit: number): number {
+  if (!Number.isFinite(limit)) return 100;
+  return Math.min(500, Math.max(1, Math.trunc(limit)));
+}
 
 /** Convert a DuckDB timestamp value to ISO string format for re-insertion. */
 function toIsoTimestamp(v: unknown): string | null {
@@ -617,7 +664,11 @@ export class DuckDbStore implements PriceBarStore {
     for (const ddl of ALL_DDL) {
       await this.#write.run(ddl);
     }
+    await this.#write.run(
+      'ALTER TABLE movers ADD COLUMN IF NOT EXISTS perceived_impact_pathway VARCHAR'
+    );
     await this.#migrateMoversLegacyColumns();
+    await this.#migratePriceMoveColumns();
     for (const indexDdl of ALL_INDEX_DDL) {
       await this.#write.run(indexDdl);
     }
@@ -668,6 +719,49 @@ export class DuckDbStore implements PriceBarStore {
     for (const col of presentCols) {
       await write.run(`ALTER TABLE movers DROP COLUMN "${col}"`);
     }
+  }
+
+  /**
+   * Idempotent migration for Karin's price_move sheet edit.
+   * Adds `price_delta`, `price_delta_pct`, and `bounce_back` when missing.
+   * Drops legacy `pct_move` only when that column exists and every value is null,
+   * matching the non-destructive guard in `#migrateMoversLegacyColumns`.
+   * Column lookup is scoped to `current_schema()` so another schema cannot mask the table.
+   */
+  async #migratePriceMoveColumns(): Promise<void> {
+    const write = this.#write as ConnectionLike;
+    const read = this.#read as ConnectionLike;
+    await write.run('ALTER TABLE price_move ADD COLUMN IF NOT EXISTS price_delta DOUBLE');
+    await write.run('ALTER TABLE price_move ADD COLUMN IF NOT EXISTS price_delta_pct DOUBLE');
+    await write.run('ALTER TABLE price_move ADD COLUMN IF NOT EXISTS bounce_back VARCHAR');
+
+    const hasLegacy = await read.runAndReadAll(
+      `SELECT column_name FROM information_schema.columns
+       WHERE table_schema = current_schema()
+         AND table_name = 'price_move'
+         AND column_name = 'pct_move'`
+    );
+    if (hasLegacy.getRowObjectsJS().length === 0) return;
+
+    const nonNullCheck = await read.runAndReadAll(
+      `SELECT COUNT(*) AS cnt FROM price_move WHERE "pct_move" IS NOT NULL`
+    );
+    const nonNullCount = toNumber(nonNullCheck.getRowObjectsJS()[0]?.cnt ?? 0);
+    if (nonNullCount > 0) {
+      this.#warn(
+        `[duckdb-store] Legacy column "pct_move" contains ${nonNullCount} non-null rows; ` +
+          `migration aborted to prevent data loss. Migrate pct_move values before dropping the column.`
+      );
+      return;
+    }
+
+    for (const idx of PRICE_MOVE_INDEX_DDL) {
+      const indexName = idx.match(/CREATE INDEX IF NOT EXISTS (\w+)/)?.[1];
+      if (indexName) {
+        await write.run(`DROP INDEX IF EXISTS ${indexName}`);
+      }
+    }
+    await write.run('ALTER TABLE price_move DROP COLUMN "pct_move"');
   }
 
   #teardown(): void {
@@ -919,12 +1013,14 @@ export class DuckDbStore implements PriceBarStore {
             const createdAt = toIsoTimestamp(existingCreatedAt) ?? (m.created_at?.toISOString() ?? null);
             await write.run(
               `INSERT INTO movers (id, content_hash, start_at, start_variance, end_at, end_variance,
-               short_text, long_text, type, num_views, potential_impact, created_at, updated_at)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12, now()), now())`,
+               short_text, long_text, type, num_views, potential_impact, perceived_impact_pathway,
+               created_at, updated_at)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, COALESCE($13, now()), now())`,
               [
                 m.id, m.content_hash ?? null, m.start_at.toISOString(), m.start_variance ?? null,
                 m.end_at?.toISOString() ?? null, m.end_variance ?? null, m.short_text, m.long_text,
-                m.type, m.num_views ?? null, m.potential_impact ?? null, createdAt,
+                m.type, m.num_views ?? null, m.potential_impact ?? null,
+                m.perceived_impact_pathway ?? null, createdAt,
               ]
             );
           }
@@ -1034,12 +1130,13 @@ export class DuckDbStore implements PriceBarStore {
           const createdAt = toIsoTimestamp(existingCreatedAt) ?? (pm.created_at?.toISOString() ?? null);
           await write.run(
             `INSERT INTO price_move (id, ticker, start_at, start_variance, end_at, end_variance,
-             price_before, price_after, pct_move, created_at, updated_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10, now()), now())`,
+             price_before, price_after, price_delta, price_delta_pct, bounce_back, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12, now()), now())`,
             [
               pm.id, pm.ticker, pm.start_at.toISOString(), pm.start_variance ?? null,
               pm.end_at?.toISOString() ?? null, pm.end_variance ?? null,
-              pm.price_before ?? null, pm.price_after ?? null, pm.pct_move ?? null,
+              pm.price_before ?? null, pm.price_after ?? null,
+              pm.price_delta ?? null, pm.price_delta_pct ?? null, pm.bounce_back ?? null,
               createdAt,
             ]
           );
@@ -1311,6 +1408,65 @@ export class DuckDbStore implements PriceBarStore {
     const read = this.#requireRead();
     const result = await read.runAndReadAll(`SELECT count(*) AS n FROM ${table}`);
     return toNumber(result.getRowObjectsJS()[0]?.n);
+  }
+
+  /** Counts for the seven v2 tables. Throws if the store is not connected. */
+  async getV2TableCounts(): Promise<V2TableCounts> {
+    const read = this.#requireRead();
+    const result = await read.runAndReadAll(
+      `SELECT
+         (SELECT count(*) FROM movers) AS movers,
+         (SELECT count(*) FROM verified) AS verified,
+         (SELECT count(*) FROM price_move) AS price_move,
+         (SELECT count(*) FROM event_groups) AS event_groups,
+         (SELECT count(*) FROM actors) AS actors,
+         (SELECT count(*) FROM links) AS links,
+         (SELECT count(*) FROM sources) AS sources`
+    );
+    const row = result.getRowObjectsJS()[0] ?? {};
+    return {
+      movers: toNumber(row.movers ?? 0),
+      verified: toNumber(row.verified ?? 0),
+      price_move: toNumber(row.price_move ?? 0),
+      event_groups: toNumber(row.event_groups ?? 0),
+      actors: toNumber(row.actors ?? 0),
+      links: toNumber(row.links ?? 0),
+      sources: toNumber(row.sources ?? 0),
+    };
+  }
+
+  /**
+   * Read public mover rows, newest `start_at` first.
+   * `limit` is clamped to 1..500 (default 100). Only mover-table columns are returned.
+   */
+  async getMovers(limit = 100): Promise<Mover[]> {
+    const read = this.#requireRead();
+    const capped = clampMoversLimit(limit);
+    const result = await read.runAndReadAll(
+      `SELECT id, content_hash, start_at, start_variance, end_at, end_variance,
+              short_text, long_text, type, num_views, potential_impact, perceived_impact_pathway,
+              created_at, updated_at
+       FROM movers
+       ORDER BY start_at DESC, id ASC
+       LIMIT $1`,
+      [capped]
+    );
+    return result.getRowObjectsJS().map((row) => ({
+      id: String(row.id),
+      content_hash: toOptionalString(row.content_hash),
+      start_at: toDate(row.start_at) ?? new Date(0),
+      start_variance: toOptionalNumber(row.start_variance),
+      end_at: toDate(row.end_at),
+      end_variance: toOptionalNumber(row.end_variance),
+      short_text: String(row.short_text ?? ''),
+      long_text: String(row.long_text ?? ''),
+      type: String(row.type ?? ''),
+      num_views: toOptionalNumber(row.num_views),
+      potential_impact: toOptionalString(row.potential_impact) as Mover['potential_impact'],
+      perceived_impact_pathway: toOptionalString(row.perceived_impact_pathway),
+      created_at: toDate(row.created_at) ?? undefined,
+      updated_at: toDate(row.updated_at) ?? undefined,
+    }));
   }
 
   /**

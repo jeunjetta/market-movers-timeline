@@ -52,7 +52,21 @@ describe('GET /api/health database status', () => {
     assert.equal(body.ok, true);
     assert.equal(body.status, 'ok');
     assert.ok(body.meta);
-    assert.deepEqual(body.db, { backend: 'duckdb-memory', connected: true, database: ':memory:', barCount: 2 });
+    assert.deepEqual(body.db, {
+      backend: 'duckdb-memory',
+      connected: true,
+      database: ':memory:',
+      barCount: 2,
+      v2Counts: {
+        movers: 0,
+        verified: 0,
+        price_move: 0,
+        event_groups: 0,
+        actors: 0,
+        links: 0,
+        sources: 0,
+      },
+    });
   });
 
   it('defaults to the shared process-wide store', async () => {

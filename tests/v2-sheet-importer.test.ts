@@ -12,6 +12,11 @@ import {
   parseSourcesTab,
   validateForeignKeys,
   importV2Tabs,
+  importV2Sheet,
+  fetchV2SheetTabs,
+  v2SheetTabUrl,
+  V2_TAB_NAMES,
+  V2SheetInputError,
   type V2ImportError,
 } from '../server/v2-sheet-importer.js';
 
@@ -1096,5 +1101,320 @@ describe('importV2Tabs integration with real DuckDbStore', () => {
 
     assert.equal(result.success, true);
     assert.equal(await store.getTableCount('movers'), 1);
+  });
+});
+
+describe('perceived_impact_pathway and expanded privacy patterns', () => {
+  it('parses a trimmed pathway and treats blank as null', () => {
+    const errors: V2ImportError[] = [];
+    const movers = parseMoversTab(
+      [
+        {
+          id: 'm1',
+          start_at: '2026-12-01T10:00:00Z',
+          short_text: 'Rates channel',
+          long_text: 'Details',
+          type: 'announcement',
+          perceived_impact_pathway: '  liquidity via rates  ',
+        },
+        {
+          id: 'm2',
+          start_at: '2026-12-01T11:00:00Z',
+          short_text: 'No pathway',
+          long_text: 'Details',
+          type: 'announcement',
+          perceived_impact_pathway: '   ',
+        },
+      ],
+      errors
+    );
+    assert.equal(errors.length, 0);
+    assert.equal(movers[0]!.perceived_impact_pathway, 'liquidity via rates');
+    assert.equal(movers[1]!.perceived_impact_pathway, null);
+  });
+
+  it('rejects third-person holdings, watchlists, and internal estimates', () => {
+    const notes = [
+      "Token unlocks for Alex's coins",
+      'Added to the personal watchlist',
+      'bot estimate of the gap',
+      'internal estimate only',
+      "case file lists person's holdings",
+    ];
+    for (const note of notes) {
+      const errors: V2ImportError[] = [];
+      const movers = parseMoversTab(
+        [{
+          id: 'm1',
+          start_at: '2026-12-01T10:00:00Z',
+          short_text: 'Headline',
+          long_text: note,
+          type: 'announcement',
+        }],
+        errors
+      );
+      assert.equal(movers.length, 0, note);
+      assert.match(errors[0]!.message, /personal portfolio\/trading data/);
+    }
+  });
+
+  it('still accepts public market wording that is not a personal holding', () => {
+    const errors: V2ImportError[] = [];
+    const movers = parseMoversTab(
+      [{
+        id: 'm1',
+        start_at: '2026-12-01T10:00:00Z',
+        short_text: 'Unlock schedule published',
+        long_text: 'Exchange published the quarterly token unlock schedule',
+        type: 'announcement',
+      }],
+      errors
+    );
+    assert.equal(errors.length, 0);
+    assert.equal(movers.length, 1);
+  });
+});
+
+describe('price_delta, price_delta_pct, and bounce_back', () => {
+  it('reads the new columns and falls back to legacy pct_move', () => {
+    const errors: V2ImportError[] = [];
+    const moves = parsePriceMoveTab(
+      [
+        {
+          id: 'pm1',
+          ticker: 'BTC-USD',
+          start_at: '2026-12-01T10:00:00Z',
+          price_delta: '-1000',
+          price_delta_pct: '-2.5',
+          pct_move: '99',
+          bounce_back: 'Yes',
+        },
+        {
+          id: 'pm2',
+          ticker: 'ETH-USD',
+          start_at: '2026-12-01T11:00:00Z',
+          pct_move: '-3.33',
+          bounce_back: '',
+        },
+      ],
+      errors
+    );
+    assert.equal(errors.length, 0);
+    assert.equal(moves[0]!.price_delta, -1000);
+    assert.equal(moves[0]!.price_delta_pct, -2.5);
+    assert.equal(moves[0]!.bounce_back, 'yes');
+    assert.equal(moves[1]!.price_delta, null);
+    assert.equal(moves[1]!.price_delta_pct, -3.33);
+    assert.equal(moves[1]!.bounce_back, null);
+  });
+
+  it('rejects bounce_back outside no, yes, and partial', () => {
+    const errors: V2ImportError[] = [];
+    const moves = parsePriceMoveTab(
+      [{
+        id: 'pm1',
+        ticker: 'BTC-USD',
+        start_at: '2026-12-01T10:00:00Z',
+        bounce_back: 'maybe',
+      }],
+      errors
+    );
+    assert.equal(moves.length, 0);
+    assert.match(errors[0]!.message, /bounce_back/);
+    assert.match(errors[0]!.message, /no, yes, partial/);
+  });
+
+  it('accepts partial bounce_back', () => {
+    const errors: V2ImportError[] = [];
+    const moves = parsePriceMoveTab(
+      [{
+        id: 'pm1',
+        ticker: 'BTC-USD',
+        start_at: '2026-12-01T10:00:00Z',
+        bounce_back: 'partial',
+        price_delta_pct: '0',
+      }],
+      errors
+    );
+    assert.equal(errors.length, 0);
+    assert.equal(moves[0]!.bounce_back, 'partial');
+    assert.equal(moves[0]!.price_delta_pct, 0);
+  });
+});
+
+describe('fetchV2SheetTabs and importV2Sheet dryRun', () => {
+  const sheetId = 'abcdefghij';
+
+  function fakeFetch(
+    handler: (url: string) => {
+      ok: boolean;
+      status: number;
+      url?: string;
+      headers?: { get(name: string): string | null };
+      text: () => Promise<string>;
+    }
+  ): typeof fetch {
+    return (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      return handler(url) as unknown as Response;
+    }) as typeof fetch;
+  }
+
+  it('rejects sheet ids that could redirect the fetch', async () => {
+    let calls = 0;
+    const fetchImpl = fakeFetch(() => {
+      calls += 1;
+      return { ok: true, status: 200, text: async () => 'id\n' };
+    });
+    await assert.rejects(fetchV2SheetTabs('../etc/passwd', fetchImpl), V2SheetInputError);
+    await assert.rejects(fetchV2SheetTabs('short', fetchImpl), V2SheetInputError);
+    await assert.rejects(fetchV2SheetTabs('has space!!', fetchImpl), V2SheetInputError);
+    await assert.rejects(fetchV2SheetTabs('a'.repeat(129), fetchImpl), V2SheetInputError);
+    assert.equal(calls, 0);
+  });
+
+  it('fetches all seven tabs from docs.google.com', async () => {
+    const calls: string[] = [];
+    const fetchImpl = fakeFetch((url) => {
+      calls.push(url);
+      const tab = new URL(url).searchParams.get('sheet');
+      return {
+        ok: true,
+        status: 200,
+        url,
+        headers: { get: () => 'text/csv' },
+        text: async () => `id\n${tab}-row\n`,
+      };
+    });
+    const tabs = await fetchV2SheetTabs(sheetId, fetchImpl);
+    assert.deepEqual(calls, V2_TAB_NAMES.map((tab) => v2SheetTabUrl(sheetId, tab)));
+    assert.equal(tabs.movers.includes('movers-row'), true);
+    assert.equal(tabs.sources.includes('sources-row'), true);
+  });
+
+  it('rejects non-200, HTML sign-in, off-site redirects, and network errors', async () => {
+    await assert.rejects(
+      fetchV2SheetTabs(sheetId, fakeFetch(() => ({ ok: false, status: 403, text: async () => 'no' }))),
+      /HTTP 403/
+    );
+    await assert.rejects(
+      fetchV2SheetTabs(
+        sheetId,
+        fakeFetch(() => ({
+          ok: true,
+          status: 200,
+          headers: { get: () => 'text/html' },
+          text: async () => '<html>sign in</html>',
+        }))
+      ),
+      /HTML sign-in/
+    );
+    await assert.rejects(
+      fetchV2SheetTabs(
+        sheetId,
+        fakeFetch(() => ({
+          ok: true,
+          status: 200,
+          headers: { get: () => 'text/plain' },
+          text: async () => '<!DOCTYPE html><html>accounts.google.com</html>',
+        }))
+      ),
+      /HTML sign-in/
+    );
+    await assert.rejects(
+      fetchV2SheetTabs(
+        sheetId,
+        fakeFetch(() => ({
+          ok: true,
+          status: 200,
+          headers: { get: () => 'text/plain' },
+          text: async () => 'preface <html>please sign in</html>',
+        }))
+      ),
+      /HTML sign-in/
+    );
+    await assert.rejects(
+      fetchV2SheetTabs(
+        sheetId,
+        fakeFetch(() => ({
+          ok: true,
+          status: 200,
+          url: 'https://accounts.google.com/ServiceLogin',
+          headers: { get: () => 'text/html' },
+          text: async () => '<html>sign in</html>',
+        }))
+      ),
+      /redirected away/
+    );
+    await assert.rejects(
+      fetchV2SheetTabs(sheetId, fakeFetch(() => {
+        throw new Error('socket hang up');
+      })),
+      /socket hang up/
+    );
+  });
+
+  it('accepts a plain-text body that merely mentions html without a sign-in page', async () => {
+    const tabs = await fetchV2SheetTabs(
+      sheetId,
+      fakeFetch(() => ({
+        ok: true,
+        status: 200,
+        url: 'https://docs.google.com/spreadsheets/d/abcdefghij/gviz/tq',
+        headers: { get: () => 'text/plain' },
+        text: async () => 'id,note\nm1,see <html> fragment in a quote\n',
+      }))
+    );
+    assert.equal(tabs.movers.includes('fragment'), true);
+  });
+
+  it('dry-run parses and validates without writing', async () => {
+    const store = await memoryStore();
+    const csv = [
+      'id,start_at,short_text,long_text,type,perceived_impact_pathway',
+      'm1,2026-12-01T10:00:00Z,Headline,Public details,announcement,rates channel',
+    ].join('\n');
+    const dry = await importV2Sheet(store, { tabs: { movers: csv }, dryRun: true });
+    assert.equal(dry.success, true);
+    assert.equal(dry.counts.movers, 1);
+    assert.equal(await store.getTableCount('movers'), 0);
+
+    const written = await importV2Sheet(store, { tabs: { movers: csv }, dryRun: false });
+    assert.equal(written.success, true);
+    assert.equal(await store.getTableCount('movers'), 1);
+    const rows = await store.getMovers(10);
+    assert.equal(rows[0]!.perceived_impact_pathway, 'rates channel');
+  });
+
+  it('fetches a sheet during dry-run and still does not write', async () => {
+    const store = await memoryStore();
+    const fetchImpl = fakeFetch((url) => {
+      const tab = new URL(url).searchParams.get('sheet');
+      const csv = tab === 'movers'
+        ? 'id,start_at,short_text,long_text,type\nm1,2026-12-01T10:00:00Z,Headline,Details,announcement\n'
+        : 'id\n';
+      return { ok: true, status: 200, url, headers: { get: () => 'text/csv' }, text: async () => csv };
+    });
+    const dry = await importV2Sheet(store, { sheetId, dryRun: true, fetchImpl });
+    assert.equal(dry.success, true);
+    assert.equal(dry.counts.movers, 1);
+    assert.equal(await store.getTableCount('movers'), 0);
+  });
+
+  it('rejects a sheet row with personal holdings before any write', async () => {
+    const store = await memoryStore();
+    const csv = [
+      'id,start_at,short_text,long_text,type',
+      'm1,2026-12-01T10:00:00Z,Headline,Token unlocks for Alex\'s coins,announcement',
+    ].join('\n');
+    const result = await importV2Sheet(store, { tabs: { movers: csv } });
+    assert.equal(result.success, false);
+    assert.match(result.errors[0]!.message, /personal portfolio\/trading data/);
+    assert.equal(await store.getTableCount('movers'), 0);
+  });
+
+  it('requires sheetId or tabs', async () => {
+    const store = await memoryStore();
+    await assert.rejects(importV2Sheet(store, {}), /Provide sheetId or tabs/);
   });
 });

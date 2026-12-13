@@ -2,7 +2,9 @@
  * Runtime HTTP & API Server (`server/index.ts`)
  *
  * Serves:
- * - `GET    /api/health`                      -> Server & model health check, market event count, `meta`, `db` (DuckDB / MotherDuck status)
+ * - `GET    /api/health`                      -> Server & model health check, market event count, `meta`, `db` (DuckDB / MotherDuck status, `v2Counts` when connected)
+ * - `GET    /api/v2/movers`                   -> Public v2 mover rows (`?limit=` clamped 1..500, default 100)
+ * - `POST   /api/v2/import`                   -> Fail-closed admin import of the 7 v2 sheet tabs
  * - `GET    /api/market/graph`                -> Full market graph dataset (+ `meta`: sync times, schema & build version)
  * - `GET    /api/market/tickers`              -> Curated multi-ticker registry (strict allowlist)
  * - `GET    /api/market/prices`               -> Cached columnar price series (`?tickers=&from=&to=&interval=`)
@@ -21,6 +23,7 @@
  * - `POST   /api/market/research`             -> Gemini online research for a market event
  */
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -35,7 +38,20 @@ import {
   type MultiTickerPriceService,
 } from './multi-ticker-price-service.js';
 import { listTickers } from './ticker-registry.js';
-import { getDefaultDuckDbStore, closeDefaultDuckDbStore, type DbHealth } from './duckdb-store.js';
+import {
+  DuckDbStore,
+  getDefaultDuckDbStore,
+  closeDefaultDuckDbStore,
+  type DbHealth,
+  type Mover,
+  type V2TableCounts,
+} from './duckdb-store.js';
+import {
+  importV2Sheet,
+  V2_TAB_NAMES,
+  V2SheetInputError,
+  type V2TabName,
+} from './v2-sheet-importer.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -147,12 +163,94 @@ function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown
 }
 
 
+export interface ApiDbStore {
+  getHealth(): Promise<DbHealth>;
+  getV2TableCounts?(): Promise<V2TableCounts>;
+  getMovers?(limit?: number): Promise<Mover[]>;
+  ready?(): Promise<boolean>;
+}
+
 export interface ApiHandlerOptions {
   config?: ServerConfig;
   /** Multi-ticker price service (injectable for tests); defaults to the shared process-wide service. */
   priceService?: MultiTickerPriceService;
   /** Database health source for `/api/health` (injectable for tests); defaults to the shared DuckDB / MotherDuck store. */
-  dbStore?: { getHealth(): Promise<DbHealth> };
+  dbStore?: ApiDbStore;
+}
+
+const V2_IMPORT_DISABLED_ERROR = 'Import endpoint is disabled (admin token not configured)';
+
+function configuredImportToken(env: NodeJS.ProcessEnv = process.env): string {
+  return (env.V2_IMPORT_ADMIN_TOKEN ?? '').trim();
+}
+
+/** Constant-time bearer check. Buffer lengths are compared before `timingSafeEqual`. */
+export function v2ImportAuthorization(
+  req: http.IncomingMessage,
+  env: NodeJS.ProcessEnv = process.env
+): { ok: true } | { ok: false; status: 401 | 503; error: string } {
+  const expected = configuredImportToken(env);
+  if (!expected) {
+    return { ok: false, status: 503, error: V2_IMPORT_DISABLED_ERROR };
+  }
+  const header = req.headers.authorization;
+  const match = typeof header === 'string' ? /^Bearer\s+(\S+)\s*$/i.exec(header.trim()) : null;
+  const provided = match?.[1] ?? '';
+  const providedBuf = Buffer.from(provided);
+  const expectedBuf = Buffer.from(expected);
+  if (providedBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(providedBuf, expectedBuf)) {
+    return { ok: false, status: 401, error: 'Unauthorized' };
+  }
+  return { ok: true };
+}
+
+export function parseMoversLimit(
+  raw: string | null
+): { ok: true; limit: number } | { ok: false; error: string } {
+  if (raw === null || raw.trim() === '') return { ok: true, limit: 100 };
+  if (!/^-?\d+$/.test(raw.trim())) return { ok: false, error: 'limit must be an integer' };
+  const n = Number(raw);
+  if (!Number.isSafeInteger(n)) return { ok: false, error: 'limit must be an integer' };
+  return { ok: true, limit: Math.min(500, Math.max(1, n)) };
+}
+
+function serializeMover(mover: Mover): Record<string, unknown> {
+  return {
+    id: mover.id,
+    content_hash: mover.content_hash ?? null,
+    start_at: mover.start_at.toISOString(),
+    start_variance: mover.start_variance ?? null,
+    end_at: mover.end_at ? mover.end_at.toISOString() : null,
+    end_variance: mover.end_variance ?? null,
+    short_text: mover.short_text,
+    long_text: mover.long_text,
+    type: mover.type,
+    num_views: mover.num_views ?? null,
+    potential_impact: mover.potential_impact ?? null,
+    perceived_impact_pathway: mover.perceived_impact_pathway ?? null,
+    created_at: mover.created_at ? mover.created_at.toISOString() : null,
+    updated_at: mover.updated_at ? mover.updated_at.toISOString() : null,
+  };
+}
+
+function parseImportTabs(
+  value: unknown
+): { ok: true; tabs?: Partial<Record<V2TabName, string>> } | { ok: false; error: string } {
+  if (value === undefined) return { ok: true };
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return { ok: false, error: 'tabs must be an object of CSV strings' };
+  }
+  const tabs: Partial<Record<V2TabName, string>> = {};
+  for (const [key, csv] of Object.entries(value)) {
+    if (!(V2_TAB_NAMES as readonly string[]).includes(key)) {
+      return { ok: false, error: `Unknown tab "${key}"` };
+    }
+    if (typeof csv !== 'string') {
+      return { ok: false, error: `Tab "${key}" must be a CSV string` };
+    }
+    tabs[key as V2TabName] = csv;
+  }
+  return { ok: true, tabs };
 }
 
 /** Cache policy for successful multi-ticker price responses. */
@@ -214,9 +312,19 @@ export function createApiHandler(
 
     const config = getEffectiveConfig();
 
+    const dbStore = options?.dbStore ?? getDefaultDuckDbStore();
+
     // 1. GET /api/health
     if (pathname === '/api/health' && method === 'GET') {
-      const db = await (options?.dbStore ?? getDefaultDuckDbStore()).getHealth();
+      const health = await dbStore.getHealth();
+      const db: DbHealth = { ...health };
+      if (db.connected && typeof dbStore.getV2TableCounts === 'function') {
+        try {
+          db.v2Counts = await dbStore.getV2TableCounts();
+        } catch {
+          // A v2 count failure must not fail the health check or flip `connected`.
+        }
+      }
       sendJson(
         res,
         200,
@@ -235,6 +343,93 @@ export function createApiHandler(
         },
         req
       );
+      return true;
+    }
+
+    if (pathname === '/api/v2/movers' && method === 'GET') {
+      const limit = parseMoversLimit(parsedUrl.searchParams.get('limit'));
+      if (!limit.ok) {
+        sendJson(res, 400, { ok: false, error: limit.error }, req);
+        return true;
+      }
+      if (!(dbStore instanceof DuckDbStore) || !(await dbStore.ready())) {
+        sendJson(res, 503, { ok: false, error: 'DuckDB store unavailable' }, req);
+        return true;
+      }
+      try {
+        const movers = (await dbStore.getMovers(limit.limit)).map(serializeMover);
+        sendJson(res, 200, { ok: true, movers, count: movers.length }, req);
+      } catch {
+        sendJson(res, 500, { ok: false, error: 'Failed to read movers' }, req);
+      }
+      return true;
+    }
+
+    if (pathname === '/api/v2/import' && method === 'POST') {
+      const auth = v2ImportAuthorization(req);
+      if (!auth.ok) {
+        sendJson(res, auth.status, { ok: false, error: auth.error }, req);
+        return true;
+      }
+      let body: Record<string, unknown>;
+      try {
+        body = await readJsonBody(req);
+      } catch {
+        sendJson(res, 400, { ok: false, error: 'Invalid JSON body' }, req);
+        return true;
+      }
+      if (body.dryRun !== undefined && typeof body.dryRun !== 'boolean') {
+        sendJson(res, 400, { ok: false, error: 'dryRun must be a boolean' }, req);
+        return true;
+      }
+      if (body.sheetId !== undefined && typeof body.sheetId !== 'string') {
+        sendJson(res, 400, { ok: false, error: 'sheetId must be a string' }, req);
+        return true;
+      }
+      const parsedTabs = parseImportTabs(body.tabs);
+      if (!parsedTabs.ok) {
+        sendJson(res, 400, { ok: false, error: parsedTabs.error }, req);
+        return true;
+      }
+      const sheetId = typeof body.sheetId === 'string' ? body.sheetId : undefined;
+      const tabs = parsedTabs.tabs;
+      const hasTabs = tabs !== undefined && Object.keys(tabs).length > 0;
+      if (!hasTabs && !(sheetId && sheetId.trim())) {
+        sendJson(res, 400, { ok: false, error: 'Provide sheetId or tabs' }, req);
+        return true;
+      }
+      if (!(dbStore instanceof DuckDbStore) || !(await dbStore.ready())) {
+        sendJson(res, 503, { ok: false, error: 'DuckDB store unavailable' }, req);
+        return true;
+      }
+      try {
+        const summary = await importV2Sheet(dbStore, {
+          sheetId,
+          tabs,
+          dryRun: body.dryRun === true,
+        });
+        if (!summary.success) {
+          sendJson(
+            res,
+            422,
+            { ok: false, error: 'Import rejected', errors: summary.errors, counts: summary.counts },
+            req
+          );
+          return true;
+        }
+        sendJson(
+          res,
+          200,
+          { ok: true, dryRun: body.dryRun === true, counts: summary.counts },
+          req
+        );
+      } catch (err) {
+        if (err instanceof V2SheetInputError) {
+          sendJson(res, 400, { ok: false, error: err.message }, req);
+          return true;
+        }
+        sendJson(res, 500, { ok: false, error: 'Import failed' }, req);
+      }
       return true;
     }
 

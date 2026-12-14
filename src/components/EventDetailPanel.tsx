@@ -66,6 +66,8 @@ export interface EventDetailPanelProps {
   }) => Promise<void>;
   onDeleteEntityRelation: (id: string) => Promise<void>;
   onSubmitComment?: (eventId: string, text: string) => Promise<void>;
+  /** True only for a signed-in visitor. Hides the causal-link form and trash icons. */
+  canMutate?: boolean;
 }
 
 const MiniWindowSparkline: React.FC<{
@@ -140,6 +142,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
   onCreateEntityRelation,
   onDeleteEntityRelation,
   onSubmitComment,
+  canMutate = false,
 }) => {
   // Event causal link creation state
   const [linkTargetId, setLinkTargetId] = useState<string>('');
@@ -360,14 +363,16 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
                           {RELATION_LABELS[rel.type]} · {rel.label}
                         </span>
                       </button>
-                      <button
-                        type="button"
-                        aria-label="Remove entity link"
-                        onClick={() => onDeleteEntityRelation(rel.id)}
-                        className="p-1 text-[#94A3B8] hover:text-[#BE123C]"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {canMutate && (
+                        <button
+                          type="button"
+                          aria-label="Remove entity link"
+                          onClick={() => onDeleteEntityRelation(rel.id)}
+                          className="p-1 text-[#94A3B8] hover:text-[#BE123C]"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   );
                 })}
@@ -790,14 +795,16 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
                         {src.shortLabel}
                       </span>
                     </button>
-                    <button
-                      type="button"
-                      aria-label="Delete causal link"
-                      onClick={() => onDeleteLink(ed.id)}
-                      className="p-1 text-[#94A3B8] hover:text-[#BE123C]"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    {canMutate && (
+                      <button
+                        type="button"
+                        aria-label="Delete causal link"
+                        onClick={() => onDeleteLink(ed.id)}
+                        className="p-1 text-[#94A3B8] hover:text-[#BE123C]"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 );
               })}
@@ -832,14 +839,16 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
                         {tgt.shortLabel}
                       </span>
                     </button>
-                    <button
-                      type="button"
-                      aria-label="Delete causal link"
-                      onClick={() => onDeleteLink(ed.id)}
-                      className="p-1 text-[#94A3B8] hover:text-[#BE123C]"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    {canMutate && (
+                      <button
+                        type="button"
+                        aria-label="Delete causal link"
+                        onClick={() => onDeleteLink(ed.id)}
+                        className="p-1 text-[#94A3B8] hover:text-[#BE123C]"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 );
               })}
@@ -892,7 +901,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
             </div>
           )}
 
-          {/* Add Manual Causal Link */}
+          {canMutate && (
           <form
             onSubmit={handleLinkSubmit}
             className="p-2.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] space-y-2"
@@ -957,6 +966,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
               </button>
             </div>
           </form>
+          )}
         </div>
 
         {/* Sources & Actions */}
@@ -991,7 +1001,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
           <EventCommentForm eventId={selectedEvent.id} onSubmitComment={onSubmitComment} />
         )}
 
-        {selectedEvent.addedBy !== 'sheet' && (
+        {canMutate && selectedEvent.addedBy !== 'sheet' && (
           <div className="pt-2 border-t border-[#EDF1F5] flex justify-end">
             <button
               type="button"

@@ -26,7 +26,7 @@ import { EventDetailPanel } from './components/EventDetailPanel';
 import { EventsLedgerView } from './components/EventsLedgerView';
 import { ResearchAndAddModal, type ModalTab } from './components/ResearchAndAddModal';
 import { LastUpdatedBadge } from './components/LastUpdatedBadge';
-import { VisitorAuthControls } from './components/VisitorAuthControls';
+import { VisitorAuthControls, VisitorMutationBridge } from './components/VisitorAuthControls';
 import { authorizedJsonHeaders, visitorWriteErrorMessage } from './lib/api-auth';
 import { readSelectedEventId, withEventSearch } from './lib/comment-draft';
 import { connectDatasetStream } from './lib/dataset-stream';
@@ -64,6 +64,10 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
 
   const [view, setView] = useState<WorkspaceView>('split');
+  const [canMutate, setCanMutate] = useState(false);
+  const onMutationAccess = useCallback((allowed: boolean) => {
+    setCanMutate(allowed);
+  }, []);
   const [timelineOrientation, setTimelineOrientation] = useState<TimelineOrientation>('horizontal');
   const [timezone, setTimezone] = useState<DisplayTimezone>('ET');
 
@@ -445,6 +449,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#F3F6FA] text-[#142130] flex flex-col">
+      <VisitorMutationBridge onChange={onMutationAccess} />
       {/* Strict 3-Zone Top Navigation Bar (Clean, Zero Clipping) */}
       <header className="sticky top-0 z-30 bg-white border-b border-[#DDE4EC]">
         <div className="max-w-[1600px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
@@ -735,6 +740,7 @@ export default function App() {
                 <div className="xl:col-span-4 xl:sticky xl:top-18">
                   <EventDetailPanel
                     selectedEvent={selectedEvent}
+                    canMutate={canMutate}
                     selectedEntityName={selectedEntityName}
                     selectedDate={selectedDate}
                     allEvents={dataset.events}
@@ -800,6 +806,7 @@ export default function App() {
                 <div className="xl:col-span-4 xl:sticky xl:top-18">
                   <EventDetailPanel
                     selectedEvent={selectedEvent}
+                    canMutate={canMutate}
                     selectedEntityName={selectedEntityName}
                     selectedDate={selectedDate}
                     allEvents={dataset.events}
@@ -847,6 +854,7 @@ export default function App() {
                 <div className="xl:col-span-4 xl:sticky xl:top-18">
                   <EventDetailPanel
                     selectedEvent={selectedEvent}
+                    canMutate={canMutate}
                     selectedEntityName={selectedEntityName}
                     selectedDate={selectedDate}
                     allEvents={dataset.events}
@@ -892,6 +900,7 @@ export default function App() {
                 <div className="xl:col-span-4 xl:sticky xl:top-18">
                   <EventDetailPanel
                     selectedEvent={selectedEvent}
+                    canMutate={canMutate}
                     selectedEntityName={selectedEntityName}
                     selectedDate={selectedDate}
                     allEvents={dataset.events}

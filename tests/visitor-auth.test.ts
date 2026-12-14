@@ -354,8 +354,14 @@ describe('visitor auth HTTP API', () => {
 
   it('rejects anonymous and non-operator writes, and stores a verified submission', async () => {
     const graphBefore = await fetch(`${base}/api/market/graph`);
-    const before = (await graphBefore.json()) as { events: Array<{ id: string; title?: string }> };
+    const before = (await graphBefore.json()) as {
+      events: Array<{ id: string; title?: string }>;
+      edges: Array<{ id: string }>;
+      entityRelations: Array<{ id: string }>;
+    };
     const count = before.events.length;
+    const edgeCount = before.edges.length;
+    const relationCount = before.entityRelations.length;
 
     for (const path of ['/api/market/events', '/api/market/comments', '/api/market/edges', '/api/market/import', '/api/market/reset']) {
       const res = await fetch(`${base}${path}`, {
@@ -372,6 +378,18 @@ describe('visitor auth HTTP API', () => {
     assert.equal(patched.status, 401);
     const removed = await fetch(`${base}/api/market/events/evt-1`, { method: 'DELETE' });
     assert.equal(removed.status, 401);
+    const removedEdge = await fetch(
+      `${base}/api/market/edges/${encodeURIComponent(before.edges[0]?.id ?? 'missing-edge')}`,
+      { method: 'DELETE' }
+    );
+    assert.equal(removedEdge.status, 401);
+    const removedEdgeBody = (await removedEdge.json()) as { error: string };
+    assert.equal(removedEdgeBody.error, 'Unauthorized');
+    const removedRelation = await fetch(
+      `${base}/api/market/entity-relations/${encodeURIComponent(before.entityRelations[0]?.id ?? 'missing-relation')}`,
+      { method: 'DELETE' }
+    );
+    assert.equal(removedRelation.status, 401);
 
     const comment = await fetch(`${base}/api/market/comments`, {
       method: 'POST',
@@ -408,8 +426,14 @@ describe('visitor auth HTTP API', () => {
     assert.equal(row?.status, 'pending');
     assert.equal(row?.payload_json?.includes('spoofed@example.com'), false);
 
-    const after = (await (await fetch(`${base}/api/market/graph`)).json()) as { events: unknown[] };
+    const after = (await (await fetch(`${base}/api/market/graph`)).json()) as {
+      events: unknown[];
+      edges: unknown[];
+      entityRelations: unknown[];
+    };
     assert.equal(after.events.length, count);
+    assert.equal(after.edges.length, edgeCount);
+    assert.equal(after.entityRelations.length, relationCount);
 
     const edited = await fetch(`${base}/api/market/events/${encodeURIComponent(before.events[0]?.id ?? 'evt-1')}`, {
       method: 'PATCH',

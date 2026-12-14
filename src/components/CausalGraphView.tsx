@@ -26,6 +26,7 @@ import {
   formatPct,
   formatShortDate,
 } from '../lib/graph-analytics';
+import { eventTitleTooltip } from '../lib/event-title';
 
 export type GraphScopeMode = 'ego' | 'entities' | 'chains';
 
@@ -1210,6 +1211,10 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
                 : isHovered
                   ? '#142130'
                   : '#CBD5E1';
+              const eventTip =
+                card.kind === 'event' && card.eventRef
+                  ? eventTitleTooltip(card.title, card.eventRef)
+                  : undefined;
 
               return (
                 <g
@@ -1238,6 +1243,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
                     }
                   }}
                 >
+                  {eventTip ? <title>{eventTip}</title> : null}
                   {/* Subtle drop shadow for focused card only */}
                   {card.isFocus && (
                     <rect

@@ -35,6 +35,7 @@ import type {
 } from 'echarts';
 import type { MarketEventNode, PricePoint } from '../types/market-graph';
 import { formatBtcPrice, formatPct } from '../lib/graph-analytics';
+import { fullEventTitle } from '../lib/event-title';
 import {
   addEasternDays,
   easternDayStart,
@@ -405,7 +406,7 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
             if (!ev) return '';
             return (
               '<strong>' +
-              escapeHtml(ev.title) +
+              escapeHtml(fullEventTitle(ev)) +
               '</strong><br/>' +
               escapeHtml(formatEtWallFull(toEtWallMs(ev.timestampMs))) +
               ' · ' +
@@ -777,7 +778,7 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
                 className="text-sm font-semibold text-[#142130] leading-snug"
                 data-testid="chart-v2-detail-title"
               >
-                {cardEvent.title}
+                {fullEventTitle(cardEvent)}
               </h3>
             </div>
             <button
@@ -790,13 +791,16 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
             </button>
           </div>
           <div id={cardBodyId} data-testid="chart-v2-detail-body">
-            <p
-              className={
-                'mt-1 text-xs text-[#334155] leading-relaxed ' + (expanded ? '' : 'line-clamp-2')
-              }
-            >
-              {cardEvent.summary}
-            </p>
+            {cardEvent.summary.trim() !== fullEventTitle(cardEvent) && (
+              <p
+                className={
+                  'mt-1 text-xs text-[#334155] leading-relaxed ' + (expanded ? '' : 'line-clamp-2')
+                }
+                title={cardEvent.summary}
+              >
+                {cardEvent.summary}
+              </p>
+            )}
             {expanded ? (
               <div
                 className="mt-2 space-y-1 text-xs text-[#334155]"

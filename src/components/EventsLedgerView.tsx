@@ -7,6 +7,7 @@ import {
   type MarketGraphEdge,
 } from '../types/market-graph';
 import { formatBtcPrice, formatEventTime, formatPct } from '../lib/graph-analytics';
+import { eventTitleTooltip } from '../lib/event-title';
 
 export interface EventsLedgerViewProps {
   events: readonly MarketEventNode[];
@@ -201,8 +202,13 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
                   </td>
 
                   <td className="py-2.5 px-3 align-top">
-                    <div className="font-semibold text-[#142130] leading-snug">{ev.shortLabel}</div>
-                    <div className="text-[11px] text-[#526478] mt-0.5 line-clamp-2">
+                    <div
+                      className="font-semibold text-[#142130] leading-snug"
+                      title={eventTitleTooltip(ev.shortLabel, ev)}
+                    >
+                      {ev.shortLabel}
+                    </div>
+                    <div className="text-[11px] text-[#526478] mt-0.5 line-clamp-2" title={ev.summary || undefined}>
                       {ev.summary}
                     </div>
                     {ev.whoBenefits && (

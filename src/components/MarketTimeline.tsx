@@ -33,6 +33,7 @@ import {
   type SignalFilterMode,
   type StorylineLensId,
 } from '../lib/graph-analytics';
+import { searchChartWindow, type ChartTimeWindow } from '../lib/chart-search-window';
 import { eventTitleTooltip, fullEventTitle } from '../lib/event-title';
 
 export type TimelineOrientation = 'horizontal' | 'vertical';
@@ -79,6 +80,7 @@ export interface MarketTimelineProps {
   hoveredEventId: string | null;
   compareEventIds: readonly string[];
   onSelectEvent: (id: string) => void;
+  onClearSelection?: () => void;
   onHoverEvent: (id: string | null) => void;
   onToggleCompare: (id: string) => void;
   orientation: TimelineOrientation;
@@ -116,6 +118,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   hoveredEventId,
   compareEventIds,
   onSelectEvent,
+  onClearSelection,
   onHoverEvent,
   onToggleCompare,
   orientation,
@@ -123,7 +126,26 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   compact = false,
 }) => {
   const [activePresetId, setActivePresetId] = useState<string>('occurred');
-  const [customWindow, setCustomWindow] = useState<{ minMs: number; maxMs: number } | null>(null);
+  const [customWindow, setCustomWindow] = useState<ChartTimeWindow | null>(null);
+  const customWindowRef = useRef(customWindow);
+  customWindowRef.current = customWindow;
+  const activePresetIdRef = useRef(activePresetId);
+  activePresetIdRef.current = activePresetId;
+  const selectedEventIdRef = useRef(selectedEventId);
+  selectedEventIdRef.current = selectedEventId;
+  const onSelectEventRef = useRef(onSelectEvent);
+  onSelectEventRef.current = onSelectEvent;
+  const onClearSelectionRef = useRef(onClearSelection);
+  onClearSelectionRef.current = onClearSelection;
+  const searchMatchKey = `${searchQuery.trim()}\0${events
+    .map((event) => event.id)
+    .sort()
+    .join('\0')}`;
+  const appliedSearchKey = useRef<string | null>(null);
+  const savedSearchView = useRef<{ window: ChartTimeWindow | null; presetId: string } | undefined>(
+    undefined
+  );
+  const skipSearchRestore = useRef(false);
   const [moveHorizon, setMoveHorizon] = useState<'24h' | '1h'>('24h');
   const [showKeyCallouts, setShowKeyCallouts] = useState<boolean>(true);
   const [showCurveMarkers, setShowCurveMarkers] = useState<boolean>(true);
@@ -216,6 +238,53 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     }
   }, [storylineLens, upcomingStartMs, liveEndMs]);
 
+  // Move the plotted window onto the matches as soon as the query changes.
+  useEffect(() => {
+    const query = searchQuery.trim();
+    if (!query) {
+      appliedSearchKey.current = null;
+      if (skipSearchRestore.current) {
+        skipSearchRestore.current = false;
+        savedSearchView.current = undefined;
+        return;
+      }
+      const saved = savedSearchView.current;
+      if (saved === undefined) return;
+      savedSearchView.current = undefined;
+      setCustomWindow(saved.window);
+      setActivePresetId(saved.presetId);
+      return;
+    }
+
+    // A live dataset refresh keeps the same matches. Don't undo a manual zoom or pin choice.
+    if (appliedSearchKey.current === searchMatchKey) return;
+    appliedSearchKey.current = searchMatchKey;
+
+    if (events.length === 0) {
+      if (selectedEventIdRef.current) onClearSelectionRef.current?.();
+      return;
+    }
+    const earliest = events.reduce((best, event) =>
+      event.timestampMs < best.timestampMs ? event : best
+    );
+    const currentId = selectedEventIdRef.current;
+    if (!currentId || !events.some((event) => event.id === currentId)) {
+      onSelectEventRef.current(earliest.id);
+    }
+
+    const next = searchChartWindow(events, { liveCutoffMs, upcomingStartMs, liveEndMs });
+    if (!next) return;
+    if (savedSearchView.current === undefined) {
+      savedSearchView.current = {
+        window: customWindowRef.current,
+        presetId: activePresetIdRef.current,
+      };
+    }
+    setCustomWindow((prev) =>
+      prev && prev.minMs === next.minMs && prev.maxMs === next.maxMs ? prev : next
+    );
+  }, [searchQuery, searchMatchKey, events, liveCutoffMs, upcomingStartMs, liveEndMs]);
+
   // If user searches inside the chart and all matching occurred events fall in a tight window (e.g. "cryptography"),
   // let them optionally fit to matches with a 1-click button
   const activeLens = useMemo(
@@ -262,6 +331,8 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     storylineLens !== 'all';
 
   const resetChartView = () => {
+    if (searchQuery.trim()) skipSearchRestore.current = true;
+    savedSearchView.current = undefined;
     setCustomWindow(null);
     setActivePresetId('occurred');
     setScrubX(null);
@@ -270,7 +341,8 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   };
 
   const fitToFilteredEvents = () => {
-    if (events.length === 0) return;
+    const next = searchChartWindow(events, { liveCutoffMs, upcomingStartMs, liveEndMs });
+    if (!next) return;
     setScrubX(null);
 
     // Immediately select a matched event so the full-sentence readout card updates right away
@@ -278,26 +350,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
       onSelectEvent(events[0]!.id);
     }
 
-    const minT = Math.min(...events.map((e) => e.timestampMs));
-    const maxT = Math.max(...events.map((e) => e.timestampMs));
-    const allUpcoming = minT > liveCutoffMs;
-    const allOccurred = maxT <= liveCutoffMs;
-
-    const minPadDays = allUpcoming ? 5 : 2;
-    const pad = Math.max(minPadDays * 86400 * 1000, (maxT - minT) * 0.14);
-
-    let nextMin = minT - pad;
-    let nextMax = maxT + pad;
-
-    if (allUpcoming) {
-      // Keep pure upcoming search zooms strictly after liveCutoffMs so a tiny BTC sliver never squishes on the left
-      nextMin = Math.max(upcomingStartMs, nextMin);
-    } else if (allOccurred) {
-      // Keep historical search zooms within the live Coinbase BTC range
-      nextMax = Math.min(liveEndMs, nextMax);
-    }
-
-    setCustomWindow({ minMs: nextMin, maxMs: nextMax });
+    setCustomWindow(next);
   };
 
   // Chart layout geometry
@@ -579,13 +632,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                 <button
                   type="button"
                   aria-label="Clear chart search"
-                  onClick={() => {
-                    onChangeSearchQuery('');
-                    if (customWindow) {
-                      setCustomWindow(null);
-                      setActivePresetId('occurred');
-                    }
-                  }}
+                  onClick={() => onChangeSearchQuery('')}
                   className="absolute right-2 top-1/2 -translate-y-1/2 text-[#94A3B8] hover:text-[#142130]"
                 >
                   <X className="w-3.5 h-3.5" />

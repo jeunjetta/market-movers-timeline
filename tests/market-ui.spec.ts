@@ -222,6 +222,7 @@ test('search, Zoom, and Reset restore the live chart', async ({ page }) => {
   await expect(timeline.getByText('Scheduled future window')).toHaveCount(0);
 
   await chartSearch.fill('Cloudflare');
+  await expect(timeline.getByText('Scheduled future window')).toBeVisible();
   const zoom = timeline.getByRole('button', { name: 'Zoom (1)', exact: true });
   await expect(zoom).toBeVisible();
   await zoom.click();
@@ -236,6 +237,19 @@ test('search, Zoom, and Reset restore the live chart', async ({ page }) => {
   await expect(timeline.getByText('Scheduled future window')).toHaveCount(0);
   await expect(timeline.getByRole('button', { name: /Live BTC/ })).toBeVisible();
   await expect(timeline.locator('svg.w-full path').first()).toBeVisible();
+});
+
+test('workspace search reframes the chart before a pin is clicked', async ({ page }) => {
+  const timeline = timelineSection(page);
+  const readout = timeline.locator('p', { hasText: 'pts' });
+  const candleCount = async () => Number((await readout.innerText()).match(/(\d+) pts/)?.[1] ?? 0);
+  const before = await candleCount();
+  expect(before).toBeGreaterThan(24);
+
+  await page.getByPlaceholder('Search cryptography, RSA, AI, Fed, Nvidia, hacks...').fill('Oracle');
+  await expect.poll(candleCount).toBeLessThan(before);
+  await expect(page.getByRole('heading', { name: /NSA\/CISA\/ONCD/ })).toHaveCount(0);
+  await expect(page.locator('aside').getByText(/Oracle/i).first()).toBeVisible();
 });
 
 test('switches Timeline, Feed, graph modes, and Ledger without overflow', async ({ page }) => {

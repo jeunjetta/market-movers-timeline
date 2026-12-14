@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FileSpreadsheet, Globe, Plus, Search, X } from 'lucide-react';
 import {
   CATEGORY_GROUPS,
@@ -68,6 +68,7 @@ export default function App() {
   const onMutationAccess = useCallback((allowed: boolean) => {
     setCanMutate(allowed);
   }, []);
+  const primaryNavRef = useRef<HTMLElement | null>(null);
   const [timelineOrientation, setTimelineOrientation] = useState<TimelineOrientation>('horizontal');
   const [timezone, setTimezone] = useState<DisplayTimezone>('ET');
 
@@ -135,6 +136,11 @@ export default function App() {
   useEffect(() => {
     void fetchDataset();
   }, [fetchDataset]);
+
+  useEffect(() => {
+    const active = primaryNavRef.current?.querySelector<HTMLButtonElement>('[aria-current="page"]');
+    active?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [view]);
 
   // Real-time SSE live updates: the server emits `init` on connect/reconnect and `update` on every change
   useEffect(() => {
@@ -454,18 +460,38 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#F3F6FA] text-[#142130] flex flex-col">
       <VisitorMutationBridge onChange={onMutationAccess} />
-      {/* Strict 3-Zone Top Navigation Bar (Clean, Zero Clipping) */}
+      {/* Brand and actions stay on the first row. Tabs get a full-width scroll row on phones. */}
       <header className="sticky top-0 z-30 bg-white border-b border-[#DDE4EC]">
-        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5 shrink-0">
-            <span className="font-bold text-[15px] tracking-tight text-[#142130]">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 sm:h-14 flex flex-col sm:flex-row sm:items-center gap-x-4">
+          <div className="flex w-full items-center justify-between gap-3 py-2 sm:contents">
+            <span className="font-bold text-[15px] tracking-tight text-[#142130] shrink-0 sm:order-1">
               MarketMovers
             </span>
+            <div className="flex items-center gap-2 shrink-0 sm:order-3">
+              <LastUpdatedBadge
+                meta={meta}
+                fallbackIso={dataset?.updatedAt}
+                className="hidden md:flex flex-col shrink-0 text-right"
+              />
+              <VisitorAuthControls />
+              <button
+                type="button"
+                onClick={() => {
+                  setModalTab('research');
+                  setModalOpen(true);
+                }}
+                className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Add Event
+              </button>
+            </div>
           </div>
 
           <nav
+            ref={primaryNavRef}
             aria-label="Primary views"
-            className="flex-1 min-w-0 flex items-center gap-4 sm:gap-6 overflow-x-auto"
+            className="flex min-w-0 items-center gap-4 overflow-x-auto overscroll-x-contain snap-x snap-proximity pb-2 sm:order-2 sm:flex-1 sm:pb-0"
           >
             {(
               [
@@ -478,8 +504,9 @@ export default function App() {
               <button
                 key={item.id}
                 type="button"
+                aria-current={view === item.id ? 'page' : undefined}
                 onClick={() => setView(item.id)}
-                className={`relative py-4 text-xs sm:text-[13px] font-medium whitespace-nowrap transition-colors ${
+                className={`relative shrink-0 snap-start py-2 sm:py-4 text-xs sm:text-[13px] font-medium whitespace-nowrap transition-colors ${
                   view === item.id
                     ? 'text-[#142130] font-semibold'
                     : 'text-[#526478] hover:text-[#142130]'
@@ -492,26 +519,6 @@ export default function App() {
               </button>
             ))}
           </nav>
-
-          <LastUpdatedBadge
-            meta={meta}
-            fallbackIso={dataset?.updatedAt}
-            className="hidden md:flex flex-col shrink-0 text-right"
-          />
-
-          <VisitorAuthControls />
-
-          <button
-            type="button"
-            onClick={() => {
-              setModalTab('research');
-              setModalOpen(true);
-            }}
-            className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors whitespace-nowrap"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Add Event
-          </button>
         </div>
         {/* Narrow screens: the readout sits on its own line so the nav never clips */}
         <div className="md:hidden border-t border-[#EDF2F7] bg-[#F8FAFC]">
@@ -533,7 +540,7 @@ export default function App() {
       )}
 
       {/* Main Workspace */}
-      <main className="flex-1 max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-4 space-y-4">
+      <main className="flex-1 max-w-[1600px] w-full min-w-0 mx-auto px-4 sm:px-6 py-4 space-y-4">
         {/* Clean Workspace Filter & Action Strip */}
         <div className="bg-white border border-[#DDE4EC] rounded-xl px-4 py-3 flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -689,7 +696,7 @@ export default function App() {
           <>
             {view === 'split' && (
               <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-                <div className="xl:col-span-8 space-y-4">
+                <div className="xl:col-span-8 min-w-0 space-y-4">
                   {chartV2 ? (
                     <Suspense fallback={<ChartV2Fallback />}>
                       <MarketTimelineV2Spike
@@ -742,7 +749,7 @@ export default function App() {
                   />
                 </div>
 
-                <div className="xl:col-span-4 xl:sticky xl:top-18">
+                <div className="xl:col-span-4 min-w-0 xl:sticky xl:top-18">
                   <EventDetailPanel
                     selectedEvent={selectedEvent}
                     canMutate={canMutate}
@@ -774,7 +781,7 @@ export default function App() {
 
             {view === 'timeline' && (
               <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-                <div className="xl:col-span-8">
+                <div className="xl:col-span-8 min-w-0">
                   {chartV2 ? (
                     <Suspense fallback={<ChartV2Fallback />}>
                       <MarketTimelineV2Spike
@@ -809,7 +816,7 @@ export default function App() {
                     />
                   )}
                 </div>
-                <div className="xl:col-span-4 xl:sticky xl:top-18">
+                <div className="xl:col-span-4 min-w-0 xl:sticky xl:top-18">
                   <EventDetailPanel
                     selectedEvent={selectedEvent}
                     canMutate={canMutate}
@@ -841,7 +848,7 @@ export default function App() {
 
             {view === 'graph' && (
               <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-                <div className="xl:col-span-8">
+                <div className="xl:col-span-8 min-w-0">
                   <CausalGraphView
                     events={filteredEvents}
                     edges={filteredEdges}
@@ -857,7 +864,7 @@ export default function App() {
                     onHoverEvent={setHoveredEventId}
                   />
                 </div>
-                <div className="xl:col-span-4 xl:sticky xl:top-18">
+                <div className="xl:col-span-4 min-w-0 xl:sticky xl:top-18">
                   <EventDetailPanel
                     selectedEvent={selectedEvent}
                     canMutate={canMutate}
@@ -889,7 +896,7 @@ export default function App() {
 
             {view === 'ledger' && (
               <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-                <div className="xl:col-span-8">
+                <div className="xl:col-span-8 min-w-0">
                   <EventsLedgerView
                     events={filteredEvents}
                     edges={dataset.edges}
@@ -903,7 +910,7 @@ export default function App() {
                     onToggleCompare={handleToggleCompare}
                   />
                 </div>
-                <div className="xl:col-span-4 xl:sticky xl:top-18">
+                <div className="xl:col-span-4 min-w-0 xl:sticky xl:top-18">
                   <EventDetailPanel
                     selectedEvent={selectedEvent}
                     canMutate={canMutate}

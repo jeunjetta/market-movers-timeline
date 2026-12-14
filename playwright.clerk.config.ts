@@ -1,7 +1,7 @@
 /**
  * Signed-out comment box → Clerk modal. Separate from playwright.config.ts so
  * the anonymous tablet/mobile suite stays on a server with no Clerk key.
- * Development keys only; `scripts/run-clerk-e2e.ts` supplies them.
+ * Development keys only. `scripts/run-clerk-e2e.ts` skips the run when they are unset.
  */
 
 import fs from 'node:fs';

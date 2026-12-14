@@ -33,6 +33,7 @@ import {
   type SignalFilterMode,
   type StorylineLensId,
 } from '../lib/graph-analytics';
+import { eventTitleTooltip, fullEventTitle } from '../lib/event-title';
 
 export type TimelineOrientation = 'horizontal' | 'vertical';
 
@@ -1102,6 +1103,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                     onSelectEvent(event.id);
                   }}
                 >
+                  <title>{fullEventTitle(event)}</title>
                   <line
                     x1={x}
                     x2={x}
@@ -1485,6 +1487,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                                   onSelectEvent(src.id);
                                 }}
                                 className="hover:text-[#0F766E] underline decoration-[#CBD5E1] underline-offset-2"
+                                title={eventTitleTooltip(src.shortLabel, src)}
                               >
                                 ← {RELATION_LABELS[ed.type]} by {src.shortLabel}
                               </button>
@@ -1502,6 +1505,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                                   onSelectEvent(tgt.id);
                                 }}
                                 className="hover:text-[#BE123C] underline decoration-[#CBD5E1] underline-offset-2"
+                                title={eventTitleTooltip(tgt.shortLabel, tgt)}
                               >
                                 {RELATION_LABELS[ed.type]} {tgt.shortLabel} →
                               </button>

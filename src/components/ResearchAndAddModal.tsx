@@ -24,6 +24,7 @@ import {
   type WebResearchResult,
 } from '../types/market-graph';
 import { authorizedJsonHeaders, visitorWriteErrorMessage } from '../lib/api-auth';
+import { eventTitleTooltip } from '../lib/event-title';
 import { formatBtcPrice, formatPct } from '../lib/graph-analytics';
 
 export type ModalTab = 'research' | 'manual' | 'sync';
@@ -661,7 +662,7 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                   >
                     <option value="">None</option>
                     {existingEvents.slice(0, 80).map((e) => (
-                      <option key={e.id} value={e.id}>
+                      <option key={e.id} value={e.id} title={eventTitleTooltip(e.shortLabel, e)}>
                         {e.date} — {e.shortLabel}
                       </option>
                     ))}

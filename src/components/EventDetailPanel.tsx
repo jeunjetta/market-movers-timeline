@@ -880,65 +880,65 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
               onSubmit={handleLinkSubmit}
               className="p-2.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] space-y-2"
             >
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#334155]">
-                <Link2 className="w-3 h-3" />
-                Add Causal Link
-              </span>
-              <div className="grid grid-cols-2 gap-1.5">
-                <select
-                  value={linkDirection}
-                  onChange={(e) => setLinkDirection(e.target.value as 'outgoing' | 'incoming')}
-                  className="px-2 py-1 text-xs bg-white border border-[#CBD5E1] rounded"
-                >
-                  <option value="outgoing">This event →</option>
-                  <option value="incoming">← Driven by</option>
-                </select>
-                <select
-                  value={linkType}
-                  onChange={(e) =>
-                    setLinkType(
-                      e.target.value as 'triggered' | 'amplified' | 'preceded' | 'mitigated'
-                    )
-                  }
-                  className="px-2 py-1 text-xs bg-white border border-[#CBD5E1] rounded"
-                >
-                  <option value="triggered">Triggered</option>
-                  <option value="amplified">Amplified</option>
-                  <option value="preceded">Preceded</option>
-                  <option value="mitigated">Countered</option>
-                </select>
-              </div>
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#334155]">
+              <Link2 className="w-3 h-3" />
+              Add Causal Link
+            </span>
+            <div className="grid grid-cols-2 gap-1.5">
               <select
-                value={linkTargetId}
-                onChange={(e) => setLinkTargetId(e.target.value)}
-                className="w-full px-2 py-1 text-xs bg-white border border-[#CBD5E1] rounded"
+                value={linkDirection}
+                onChange={(e) => setLinkDirection(e.target.value as 'outgoing' | 'incoming')}
+                className="px-2 py-1 text-xs bg-white border border-[#CBD5E1] rounded"
               >
-                <option value="">Select target event...</option>
-                {allEvents
-                  .filter((e) => e.id !== selectedEvent.id)
-                  .map((e) => (
-                    <option key={e.id} value={e.id}>
-                      {e.date} — {e.shortLabel}
-                    </option>
-                  ))}
+                <option value="outgoing">This event →</option>
+                <option value="incoming">← Driven by</option>
               </select>
-              <div className="flex gap-1.5">
-                <input
-                  type="text"
-                  value={linkLabel}
-                  onChange={(e) => setLinkLabel(e.target.value)}
-                  placeholder="Mechanism note (optional)"
-                  className="flex-1 px-2 py-1 text-xs bg-white border border-[#CBD5E1] rounded"
-                />
-                <button
-                  type="submit"
-                  disabled={!linkTargetId || submittingLink}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-[#142130] text-white rounded hover:bg-[#1E293B] disabled:opacity-50"
-                >
-                  <ArrowRight className="w-3 h-3" />
-                  Add
-                </button>
-              </div>
+              <select
+                value={linkType}
+                onChange={(e) =>
+                  setLinkType(
+                    e.target.value as 'triggered' | 'amplified' | 'preceded' | 'mitigated'
+                  )
+                }
+                className="px-2 py-1 text-xs bg-white border border-[#CBD5E1] rounded"
+              >
+                <option value="triggered">Triggered</option>
+                <option value="amplified">Amplified</option>
+                <option value="preceded">Preceded</option>
+                <option value="mitigated">Countered</option>
+              </select>
+            </div>
+            <select
+              value={linkTargetId}
+              onChange={(e) => setLinkTargetId(e.target.value)}
+              className="w-full px-2 py-1 text-xs bg-white border border-[#CBD5E1] rounded"
+            >
+              <option value="">Select target event...</option>
+              {allEvents
+                .filter((e) => e.id !== selectedEvent.id)
+                .map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.date} — {e.shortLabel}
+                  </option>
+                ))}
+            </select>
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={linkLabel}
+                onChange={(e) => setLinkLabel(e.target.value)}
+                placeholder="Mechanism note (optional)"
+                className="flex-1 px-2 py-1 text-xs bg-white border border-[#CBD5E1] rounded"
+              />
+              <button
+                type="submit"
+                disabled={!linkTargetId || submittingLink}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-[#142130] text-white rounded hover:bg-[#1E293B] disabled:opacity-50"
+              >
+                <ArrowRight className="w-3 h-3" />
+                Add
+              </button>
+            </div>
             </form>
           )}
         </div>

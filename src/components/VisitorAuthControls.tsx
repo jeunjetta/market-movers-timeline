@@ -1,6 +1,11 @@
-import { SignInButton, SignUpButton, UserButton, useAuth, useUser } from '@clerk/react';
+import { UserButton, useAuth, useClerk, useUser } from '@clerk/react';
 import { useEffect, useState } from 'react';
 import { isClerkActive, setApiTokenProvider } from '../lib/api-auth';
+import {
+  buildCommentSignInRequest,
+  buildSignUpReturnRequest,
+  samePageReturnUrl,
+} from '../lib/comment-draft';
 import { normalizeVisitorCategory, visitorCategoryOptions } from '../lib/visitor-categories';
 
 const buttonClass =
@@ -19,6 +24,7 @@ export function VisitorAuthControls() {
 function ClerkBoundAuthControls() {
   const { isLoaded, isSignedIn, getToken } = useAuth();
   const { user } = useUser();
+  const clerk = useClerk();
 
   useEffect(() => {
     if (!isLoaded) return;
@@ -35,18 +41,27 @@ function ClerkBoundAuthControls() {
   if (!isLoaded) return null;
 
   if (!isSignedIn || !user) {
+    const openAuth = (mode: 'sign-in' | 'sign-up') => {
+      const redirectUrl = samePageReturnUrl(window.location);
+      if (mode === 'sign-in') clerk.openSignIn(buildCommentSignInRequest(redirectUrl));
+      else clerk.openSignUp(buildSignUpReturnRequest(redirectUrl));
+    };
     return (
       <div className="flex items-center gap-1.5 shrink-0">
-        <SignInButton mode="modal">
-          <button type="button" className={`${buttonClass} border border-[#DDE4EC] text-[#142130] bg-white hover:border-[#2546A6]`}>
-            Sign in
-          </button>
-        </SignInButton>
-        <SignUpButton mode="modal">
-          <button type="button" className={`${buttonClass} bg-[#2546A6] text-white hover:bg-[#1E3A8A]`}>
-            Sign up
-          </button>
-        </SignUpButton>
+        <button
+          type="button"
+          onClick={() => openAuth('sign-in')}
+          className={`${buttonClass} border border-[#DDE4EC] text-[#142130] bg-white hover:border-[#2546A6]`}
+        >
+          Sign in
+        </button>
+        <button
+          type="button"
+          onClick={() => openAuth('sign-up')}
+          className={`${buttonClass} bg-[#2546A6] text-white hover:bg-[#1E3A8A]`}
+        >
+          Sign up
+        </button>
       </div>
     );
   }

@@ -1,11 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  FileSpreadsheet,
-  Globe,
-  Plus,
-  Search,
-  X,
-} from 'lucide-react';
+import { FileSpreadsheet, Globe, Plus, Search, X } from 'lucide-react';
 import {
   CATEGORY_GROUPS,
   CATEGORY_META,
@@ -34,6 +28,7 @@ import { ResearchAndAddModal, type ModalTab } from './components/ResearchAndAddM
 import { LastUpdatedBadge } from './components/LastUpdatedBadge';
 import { VisitorAuthControls } from './components/VisitorAuthControls';
 import { authorizedJsonHeaders, visitorWriteErrorMessage } from './lib/api-auth';
+import { readSelectedEventId, withEventSearch } from './lib/comment-draft';
 import { connectDatasetStream } from './lib/dataset-stream';
 import { isChartV2Search } from './lib/chart-v2-flag';
 
@@ -69,8 +64,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
 
   const [view, setView] = useState<WorkspaceView>('split');
-  const [timelineOrientation, setTimelineOrientation] =
-    useState<TimelineOrientation>('horizontal');
+  const [timelineOrientation, setTimelineOrientation] = useState<TimelineOrientation>('horizontal');
   const [timezone, setTimezone] = useState<DisplayTimezone>('ET');
 
   // Filters (default to Key Movers so running commentary & noisy rows stay hidden unless requested)
@@ -81,7 +75,9 @@ export default function App() {
   const [storylineLens, setStorylineLens] = useState<StorylineLensId>('all');
 
   // Synchronized Selection across Timeline, Network Graph, Ledger & Inspector
-  const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
+  const [selectedEventId, setSelectedEventId] = useState<string | null>(() =>
+    typeof window === 'undefined' ? null : readSelectedEventId(window.location.search)
+  );
   const [selectedEntityName, setSelectedEntityName] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [hoveredEventId, setHoveredEventId] = useState<string | null>(null);
@@ -110,6 +106,9 @@ export default function App() {
       if (json.meta) setMeta(json.meta);
       setSelectedEventId((prev) => {
         if (prev && json.events.some((e) => e.id === prev)) return prev;
+        const fromUrl =
+          typeof window === 'undefined' ? null : readSelectedEventId(window.location.search);
+        if (fromUrl && json.events.some((e) => e.id === fromUrl)) return fromUrl;
         return pickDefaultEventId(json);
       });
     },
@@ -147,6 +146,18 @@ export default function App() {
     setSelectedEntityName(null);
     setSelectedDate(null);
   }, []);
+
+  // Keep the selected event on the URL so a Clerk OAuth return lands on the same event.
+  useEffect(() => {
+    if (typeof window === 'undefined' || !selectedEventId) return;
+    const nextSearch = withEventSearch(window.location.search, selectedEventId);
+    if (nextSearch === window.location.search) return;
+    window.history.replaceState(
+      window.history.state,
+      '',
+      `${window.location.pathname}${nextSearch}${window.location.hash}`
+    );
+  }, [selectedEventId]);
 
   const handleSelectEntity = useCallback((name: string) => {
     setSelectedEntityName(name);
@@ -225,10 +236,7 @@ export default function App() {
     return discoverPotentialRelationships(dataset.events, dataset.edges, selectedEventId);
   }, [dataset, selectedEventId]);
 
-  const summaryStats = useMemo(
-    () => (dataset ? getDatasetSummaryStats(dataset) : null),
-    [dataset]
-  );
+  const summaryStats = useMemo(() => (dataset ? getDatasetSummaryStats(dataset) : null), [dataset]);
 
   // API Mutations
   const handleAddEvent = async (payload: {
@@ -265,7 +273,9 @@ export default function App() {
       throw new Error(visitorWriteErrorMessage(res.status, json.error || 'Failed to submit event'));
     }
     if (json.queued) {
-      setActionNotice('Event submitted for review. It will not appear on the timeline until it is approved.');
+      setActionNotice(
+        'Event submitted for review. It will not appear on the timeline until it is approved.'
+      );
     }
   };
 
@@ -276,7 +286,9 @@ export default function App() {
     });
     const json = (await res.json()) as { error?: string };
     if (!res.ok) {
-      setActionNotice(visitorWriteErrorMessage(res.status, json.error || 'Could not submit that request.'));
+      setActionNotice(
+        visitorWriteErrorMessage(res.status, json.error || 'Could not submit that request.')
+      );
       return;
     }
     setActionNotice('Removal submitted for review. The published event is unchanged.');
@@ -307,7 +319,9 @@ export default function App() {
     });
     const json = (await res.json()) as { error?: string };
     if (!res.ok) {
-      setActionNotice(visitorWriteErrorMessage(res.status, json.error || 'Could not submit that request.'));
+      setActionNotice(
+        visitorWriteErrorMessage(res.status, json.error || 'Could not submit that request.')
+      );
       return;
     }
     setActionNotice('Link removal submitted for review. The published graph is unchanged.');
@@ -326,7 +340,9 @@ export default function App() {
     });
     const json = (await res.json()) as { error?: string };
     if (!res.ok) {
-      throw new Error(visitorWriteErrorMessage(res.status, json.error || 'Failed to submit relation'));
+      throw new Error(
+        visitorWriteErrorMessage(res.status, json.error || 'Failed to submit relation')
+      );
     }
     setActionNotice('Relationship submitted for review. The published graph is unchanged.');
   };
@@ -338,7 +354,9 @@ export default function App() {
     });
     const json = (await res.json()) as { error?: string };
     if (!res.ok) {
-      setActionNotice(visitorWriteErrorMessage(res.status, json.error || 'Could not submit that request.'));
+      setActionNotice(
+        visitorWriteErrorMessage(res.status, json.error || 'Could not submit that request.')
+      );
       return;
     }
     setActionNotice('Relationship removal submitted for review. The published graph is unchanged.');
@@ -352,7 +370,9 @@ export default function App() {
     });
     const json = (await res.json()) as { error?: string };
     if (!res.ok) {
-      throw new Error(visitorWriteErrorMessage(res.status, json.error || 'Failed to submit comment'));
+      throw new Error(
+        visitorWriteErrorMessage(res.status, json.error || 'Failed to submit comment')
+      );
     }
     setActionNotice('Comment submitted for review.');
   };
@@ -414,7 +434,10 @@ export default function App() {
     const json = await res.json();
     if (!res.ok) {
       throw new Error(
-        visitorWriteErrorMessage(res.status, typeof json.error === 'string' ? json.error : 'Feed sync failed.')
+        visitorWriteErrorMessage(
+          res.status,
+          typeof json.error === 'string' ? json.error : 'Feed sync failed.'
+        )
       );
     }
     if (json.dataset) setDataset(json.dataset as MarketGraphDataset);
@@ -492,7 +515,10 @@ export default function App() {
       </header>
 
       {actionNotice && (
-        <p role="status" className="max-w-[1600px] mx-auto px-4 sm:px-6 pt-3 text-xs text-[#0F766E]">
+        <p
+          role="status"
+          className="max-w-[1600px] mx-auto px-4 sm:px-6 pt-3 text-xs text-[#0F766E]"
+        >
           {actionNotice}
         </p>
       )}
@@ -527,9 +553,7 @@ export default function App() {
             {/* Dataset Summary Readout (clean plain text with middot separators) */}
             {summaryStats && (
               <div className="hidden xl:flex items-center gap-2 text-xs text-[#526478] font-mono tabular-nums">
-                <span className="font-semibold text-[#142130]">
-                  {filteredEvents.length} shown
-                </span>
+                <span className="font-semibold text-[#142130]">{filteredEvents.length} shown</span>
                 <span aria-hidden="true">/</span>
                 <span>{summaryStats.totalEvents} total</span>
                 <span aria-hidden="true">·</span>
@@ -914,4 +938,3 @@ export default function App() {
     </div>
   );
 }
-

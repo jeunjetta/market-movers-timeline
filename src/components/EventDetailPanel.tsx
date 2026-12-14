@@ -30,6 +30,7 @@ import {
   formatShortDate,
   getEventPriceWindow,
 } from '../lib/graph-analytics';
+import { EventCommentForm } from './EventCommentForm';
 
 export interface EventDetailPanelProps {
   selectedEvent: MarketEventNode | null;
@@ -97,7 +98,10 @@ const MiniWindowSparkline: React.FC<{
   const mapY = (pct: number) => h - 6 - ((pct - minP) / spanP) * (h - 12);
 
   const pathD = points
-    .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${mapX(pt.hourOffset).toFixed(1)} ${mapY(pt.pctFromEvent).toFixed(1)}`)
+    .map(
+      (pt, i) =>
+        `${i === 0 ? 'M' : 'L'} ${mapX(pt.hourOffset).toFixed(1)} ${mapY(pt.pctFromEvent).toFixed(1)}`
+    )
     .join(' ');
   const zeroX = mapX(0);
   const zeroY = mapY(0);
@@ -144,9 +148,6 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
   );
   const [linkLabel, setLinkLabel] = useState<string>('');
   const [submittingLink, setSubmittingLink] = useState(false);
-  const [commentText, setCommentText] = useState('');
-  const [commentNotice, setCommentNotice] = useState<string | null>(null);
-  const [submittingComment, setSubmittingComment] = useState(false);
 
   // Entity-to-entity relation creation state
   const [relTargetEntity, setRelTargetEntity] = useState<string>('');
@@ -158,7 +159,8 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
 
   const eventMap = useMemo(() => new Map(allEvents.map((e) => [e.id, e])), [allEvents]);
   const compareEvents = useMemo(
-    () => compareEventIds.map((id) => eventMap.get(id)).filter((e): e is MarketEventNode => Boolean(e)),
+    () =>
+      compareEventIds.map((id) => eventMap.get(id)).filter((e): e is MarketEventNode => Boolean(e)),
     [compareEventIds, eventMap]
   );
 
@@ -320,9 +322,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
           <h2 className="text-base font-bold text-[#142130] tracking-tight">
             {profile?.name ?? selectedEntityName}
           </h2>
-          {profile?.role && (
-            <p className="text-xs text-[#526478] mt-0.5">{profile.role}</p>
-          )}
+          {profile?.role && <p className="text-xs text-[#526478] mt-0.5">{profile.role}</p>}
         </div>
 
         <div className="p-4 space-y-5 overflow-y-auto max-h-[680px]">
@@ -333,7 +333,8 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
             </h3>
             {linkedRelations.length === 0 ? (
               <p className="text-xs text-[#64748B]">
-                No direct organisation or acquaintance links yet. Add one below to enrich the network.
+                No direct organisation or acquaintance links yet. Add one below to enrich the
+                network.
               </p>
             ) : (
               <div className="space-y-1.5">
@@ -490,7 +491,8 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
           </div>
           <h2 className="text-base font-bold text-[#142130]">{formatShortDate(selectedDate)}</h2>
           <p className="text-xs text-[#526478]">
-            {dayEvents.length} {dayEvents.length === 1 ? 'event' : 'events'} recorded on this UTC date
+            {dayEvents.length} {dayEvents.length === 1 ? 'event' : 'events'} recorded on this UTC
+            date
           </p>
         </div>
 
@@ -529,8 +531,8 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
   if (!selectedEvent) {
     return (
       <aside className="bg-white border border-[#DDE4EC] rounded-xl p-5 text-sm text-[#526478]">
-        Select any event on the BTC timeline or any card in the network graph to inspect market impact,
-        linked organisations, and causal sequences.
+        Select any event on the BTC timeline or any card in the network graph to inspect market
+        impact, linked organisations, and causal sequences.
       </aside>
     );
   }
@@ -709,9 +711,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
           </h3>
           <div className="flex flex-wrap gap-1.5">
             {selectedEvent.entities.map((ent) => {
-              const prof = entityProfiles.find(
-                (p) => p.name.toLowerCase() === ent.toLowerCase()
-              );
+              const prof = entityProfiles.find((p) => p.name.toLowerCase() === ent.toLowerCase());
               const relCount = entityRelations.filter(
                 (r) =>
                   r.sourceEntity.toLowerCase() === ent.toLowerCase() ||
@@ -962,49 +962,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
         )}
 
         {onSubmitComment && (
-          <form
-            className="pt-2 border-t border-[#EDF1F5] space-y-1.5"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const text = commentText.trim();
-              if (!text || submittingComment) return;
-              setSubmittingComment(true);
-              setCommentNotice(null);
-              void onSubmitComment(selectedEvent.id, text)
-                .then(() => {
-                  setCommentText('');
-                  setCommentNotice('Submitted for review.');
-                })
-                .catch((err: unknown) => {
-                  setCommentNotice(err instanceof Error ? err.message : 'Could not submit the comment.');
-                })
-                .finally(() => setSubmittingComment(false));
-            }}
-          >
-            <label htmlFor="visitor-comment" className="text-[11px] font-semibold uppercase tracking-wider text-[#526478]">
-              Comment
-            </label>
-            <textarea
-              id="visitor-comment"
-              value={commentText}
-              onChange={(event) => setCommentText(event.target.value)}
-              rows={2}
-              placeholder="Add context for this event"
-              className="w-full px-2 py-1.5 text-xs bg-white border border-[#DDE4EC] rounded text-[#142130] placeholder:text-[#64748B] focus:outline-none focus:border-[#0F766E]"
-            />
-            <div className="flex items-center justify-between gap-2">
-              <p role="status" className="text-[11px] text-[#526478] min-w-0">
-                {commentNotice}
-              </p>
-              <button
-                type="submit"
-                disabled={submittingComment || !commentText.trim()}
-                className="shrink-0 inline-flex items-center px-2.5 py-1 text-xs font-semibold bg-[#2546A6] text-white rounded-lg hover:bg-[#1E3A8A] disabled:opacity-50"
-              >
-                Submit
-              </button>
-            </div>
-          </form>
+          <EventCommentForm eventId={selectedEvent.id} onSubmitComment={onSubmitComment} />
         )}
 
         {selectedEvent.addedBy !== 'sheet' && (

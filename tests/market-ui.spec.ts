@@ -319,3 +319,12 @@ test('shows the full event title on hover and when the event is open', async ({ 
   expect(revealed).toBe(true);
   await assertNoPageOverflow(page);
 });
+
+test('hides the Add Causal Link form and trash icons while signed out', async ({ page }) => {
+  await expect(page.getByRole('heading', { name: /Causal Event Chain \([1-9]/ })).toBeVisible();
+  await expect(page.getByText('Add Causal Link')).toHaveCount(0);
+  await expect(page.getByText('Select target event...')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Delete causal link' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Remove entity link' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Remove added event' })).toHaveCount(0);
+});

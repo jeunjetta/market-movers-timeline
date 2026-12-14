@@ -436,3 +436,40 @@ test('hides the entity link form while signed out', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Save Network Connection' })).toHaveCount(0);
   await expect(page.getByPlaceholder('Pick or type person / organisation...')).toHaveCount(0);
 });
+
+test('signed-in header fits at 320px and the phone targets are 44px', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto('/?header=signed-in');
+  await expect(page.getByTestId('visitor-account')).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Category' })).toBeVisible();
+
+  const header = page.locator('header');
+  const headerBox = await header.boundingBox();
+  expect(headerBox).not.toBeNull();
+
+  const nav = page.getByRole('navigation', { name: 'Primary views' });
+  for (const name of ['Compare', 'Timeline', 'Network', 'Ledger']) {
+    const button = nav.getByRole('button', { name, exact: true });
+    await button.scrollIntoViewIfNeeded();
+    const box = await button.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+    expect(await visibleFraction(button)).toEqual({ clipped: false });
+  }
+
+  const addEvent = page.getByRole('button', { name: 'Add Event', exact: true });
+  const addBox = await addEvent.boundingBox();
+  expect(addBox).not.toBeNull();
+  expect(addBox!.height).toBeGreaterThanOrEqual(44);
+  expect(addBox!.width).toBeGreaterThanOrEqual(44);
+  expect(addBox!.width).toBeLessThan(56);
+  expect(addBox!.x + addBox!.width).toBeLessThanOrEqual(headerBox!.x + headerBox!.width + 1);
+
+  const accountBox = await page.getByTestId('visitor-account').boundingBox();
+  expect(accountBox).not.toBeNull();
+  expect(accountBox!.x).toBeGreaterThanOrEqual(headerBox!.x - 1);
+  expect(accountBox!.x + accountBox!.width).toBeLessThanOrEqual(addBox!.x + 1);
+
+  await assertNoPageOverflow(page);
+  expect(await visibleHeaderOverlaps(page)).toEqual([]);
+});

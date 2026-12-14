@@ -12,13 +12,27 @@ import { normalizeVisitorCategory, visitorCategoryOptions } from '../lib/visitor
 const buttonClass =
   'inline-flex items-center justify-center px-2.5 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap';
 
+const accountClusterClass = 'flex items-center gap-2 min-w-0';
+const categoryFrameClass =
+  'min-w-0 w-[8.5rem] max-w-[8.5rem] overflow-hidden max-[359px]:w-16 max-[359px]:max-w-16 sm:w-[11rem] sm:max-w-[11rem]';
+const categorySelectClass =
+  'block w-full min-w-0 truncate bg-white border border-[#DDE4EC] text-[#142130] text-xs rounded-lg px-2 py-1.5 focus:outline-none focus:border-[#0F766E] disabled:opacity-60';
+
+/** Layout-only stand-in for the 320px header test. It does not start a session. */
+function wantsSignedInHeaderPreview(): boolean {
+  if (typeof window === 'undefined') return false;
+  return new URLSearchParams(window.location.search).get('header') === 'signed-in';
+}
+
 /**
  * Header auth cluster. Signed-out visitors get Clerk's modal (Google, GitHub, email).
  * Signed-in visitors get a user button and one category select saved on unsafeMetadata.
  * The preferences row is the place a future email-alert toggle can be added; v1 does not render one.
  */
 export function VisitorAuthControls() {
-  if (!isClerkActive()) return null;
+  if (!isClerkActive()) {
+    return wantsSignedInHeaderPreview() ? <SignedInHeaderPreview /> : null;
+  }
   return <ClerkBoundAuthControls />;
 }
 
@@ -84,9 +98,21 @@ function ClerkBoundAuthControls() {
   }
 
   return (
-    <div className="flex items-center gap-2 shrink-0 min-w-0" data-testid="visitor-account">
+    <div className={accountClusterClass} data-testid="visitor-account">
       <VisitorCategorySelect />
       <UserButton appearance={{ elements: { avatarBox: 'h-7 w-7' } }} />
+    </div>
+  );
+}
+
+function SignedInHeaderPreview() {
+  return (
+    <div className={accountClusterClass} data-testid="visitor-account">
+      <CategorySelect value="" disabled onChange={() => undefined} />
+      <span
+        aria-hidden="true"
+        className="h-7 w-7 shrink-0 rounded-full border border-[#DDE4EC] bg-[#F8FAFC]"
+      />
     </div>
   );
 }
@@ -104,7 +130,38 @@ function VisitorCategorySelect() {
   if (!user) return null;
 
   return (
-    <div className="flex items-center gap-2 min-w-0">
+    <CategorySelect
+      value={value}
+      disabled={saving}
+      onChange={(next) => {
+        setValue(next);
+        setSaving(true);
+        const category = normalizeVisitorCategory(next);
+        void user
+          .update({
+            unsafeMetadata: {
+              ...(user.unsafeMetadata ?? {}),
+              category,
+            },
+          })
+          .catch(() => setValue(saved))
+          .finally(() => setSaving(false));
+      }}
+    />
+  );
+}
+
+function CategorySelect({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: string;
+  disabled: boolean;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className={categoryFrameClass}>
       <label htmlFor="visitor-category" className="sr-only">
         Category
       </label>
@@ -112,23 +169,9 @@ function VisitorCategorySelect() {
         id="visitor-category"
         aria-label="Category"
         value={value}
-        disabled={saving}
-        onChange={(event) => {
-          const next = event.target.value;
-          setValue(next);
-          setSaving(true);
-          const category = normalizeVisitorCategory(next);
-          void user
-            .update({
-              unsafeMetadata: {
-                ...(user.unsafeMetadata ?? {}),
-                category,
-              },
-            })
-            .catch(() => setValue(saved))
-            .finally(() => setSaving(false));
-        }}
-        className="max-w-[8.5rem] sm:max-w-[11rem] truncate bg-white border border-[#DDE4EC] text-[#142130] text-xs rounded-lg px-2 py-1.5 focus:outline-none focus:border-[#0F766E] disabled:opacity-60"
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value)}
+        className={categorySelectClass}
       >
         <option value="">Category</option>
         {visitorCategoryOptions().map((option) => (

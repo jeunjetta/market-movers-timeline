@@ -91,7 +91,7 @@ gcloud run deploy <YOUR_SERVICE_NAME> \
   --update-secrets "GEMINI_API_KEY=<YOUR_SECRET_NAME>:latest,CLERK_SECRET_KEY=<YOUR_CLERK_SECRET>:latest"
 ```
 
-Local `npm run dev` and CI start with both keys unset. The chart still loads. Protected writes return HTTP 401 until a key is configured. The test suite uses an in-process auth stub that production ignores, including when `AUTH_TEST_STUB=1` is set.
+Local `npm run dev`, `npm run test:e2e`, and the `verify` job start with both keys unset. The chart still loads. Protected writes return HTTP 401 until a key is configured. The unit suite uses an in-process auth stub that production ignores, including when `AUTH_TEST_STUB=1` is set. `npm run test:e2e:clerk` is the exception. That step runs when repository secrets `CLERK_PUBLISHABLE_KEY_TEST` and `CLERK_SECRET_KEY_TEST` are both development keys. When they are missing, it prints `skipped: Clerk test secrets not set` and does not open Clerk. It does not print the keys or write them into the repo or the Cloud Run service.
 
 ---
 

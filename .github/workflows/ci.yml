@@ -33,6 +33,10 @@ jobs:
       - run: npx playwright install --with-deps chromium
       # playwright.config.ts webServer runs `npm run build` before starting the production server
       - run: npm run test:e2e
+      - run: npm run test:e2e:clerk
+        env:
+          CLERK_PUBLISHABLE_KEY_TEST: ${{ secrets.CLERK_PUBLISHABLE_KEY_TEST }}
+          CLERK_SECRET_KEY_TEST: ${{ secrets.CLERK_SECRET_KEY_TEST }}
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

@@ -7,6 +7,7 @@
 - [ ] Tests / CI / Docs only
 
 ## Verification Checklist
+- [ ] Formatting-only edits are in their own commit, separate from behavior changes
 - [ ] `npm run typecheck` passes
 - [ ] `npm run lint` passes
 - [ ] `npm run build` succeeds

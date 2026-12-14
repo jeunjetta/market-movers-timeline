@@ -1,0 +1,68 @@
+/**
+ * Signed-out comment box → Clerk modal. Separate from playwright.config.ts so
+ * the anonymous tablet/mobile suite stays on a server with no Clerk key.
+ * Development keys only. `scripts/run-clerk-e2e.ts` skips the run when they are unset.
+ */
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { defineConfig, devices } from '@playwright/test';
+
+const port = 3102;
+const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt-clerk-pw-'));
+
+function serverEnv(): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (typeof value === 'string') env[key] = value;
+  }
+  env.NODE_ENV = 'production';
+  env.HOST = '127.0.0.1';
+  env.PORT = String(port);
+  env.MARKET_GRAPH_DATA_FILE = path.join(runtimeDir, 'market_graph.json');
+  env.BTC_CANDLES_CACHE_FILE = path.join(runtimeDir, 'btc_candles_cache.json');
+  return env;
+}
+
+const chromium = {
+  ...devices['Desktop Chrome'],
+  launchOptions: {
+    args: ['--disable-dev-shm-usage'],
+  },
+};
+
+export default defineConfig({
+  testDir: 'tests',
+  fullyParallel: false,
+  forbidOnly: Boolean(process.env.CI),
+  retries: process.env.CI ? 1 : 0,
+  workers: 1,
+  timeout: 60_000,
+  expect: { timeout: 20_000 },
+  reporter: [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]],
+  use: {
+    baseURL: `http://127.0.0.1:${port}`,
+    trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
+  },
+  projects: [
+    {
+      name: 'clerk-setup',
+      testMatch: '**/clerk-testing.setup.ts',
+    },
+    {
+      name: 'tablet',
+      dependencies: ['clerk-setup'],
+      testMatch: '**/comment-signin.clerk.ts',
+      use: { ...chromium, viewport: { width: 720, height: 900 } },
+    },
+  ],
+  webServer: {
+    command: 'npm run build && npx tsx server.ts',
+    url: `http://127.0.0.1:${port}`,
+    reuseExistingServer: false,
+    timeout: 180_000,
+    env: serverEnv(),
+  },
+});

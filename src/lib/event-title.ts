@@ -4,16 +4,30 @@ export interface EventTitleSource {
   summary: string;
 }
 
+/** Stem of a title that was stored already cut off, or null when it was not. */
+function clippedStem(text: string): string | null {
+  if (text.endsWith('…')) {
+    const stem = text.slice(0, -1).trimEnd();
+    return stem || null;
+  }
+  if (text.endsWith('...')) {
+    const stem = text.slice(0, -3).trimEnd();
+    return stem || null;
+  }
+  return null;
+}
+
 /**
- * The complete event sentence. Spreadsheet titles are often stored already
- * cut off with an ellipsis; the summary holds the rest of that sentence.
+ * The title to show. A stored ellipsis expands to the summary only when that
+ * summary continues the same sentence. A separate description stays a description.
  */
 export function fullEventTitle(event: EventTitleSource): string {
   const title = event.title.trim();
   const label = event.shortLabel.trim();
   const summary = event.summary.trim();
-  const named = title.length >= label.length ? title : label;
-  if (summary.length > named.length) return summary;
+  const named = title || label;
+  const stem = clippedStem(named);
+  if (stem && summary.startsWith(stem) && summary.length > named.length) return summary;
   return named || summary;
 }
 

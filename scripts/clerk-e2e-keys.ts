@@ -54,17 +54,10 @@ export function parseDotenv(text: string): Record<string, string> {
   return values;
 }
 
-export function developmentClerkKeys(env: NodeJS.ProcessEnv): {
-  publishableKey: string;
-  secretKey: string;
-} | null {
-  const publishableKey = (
-    env.CLERK_PUBLISHABLE_KEY ||
-    env.VITE_CLERK_PUBLISHABLE_KEY ||
-    env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ||
-    ''
-  ).trim();
-  const secretKey = (env.CLERK_SECRET_KEY || '').trim();
+function developmentKeyPair(
+  publishableKey: string,
+  secretKey: string
+): { publishableKey: string; secretKey: string } | null {
   if (
     publishableKey.startsWith('pk_live_') ||
     secretKey.startsWith('sk_live_') ||
@@ -74,6 +67,36 @@ export function developmentClerkKeys(env: NodeJS.ProcessEnv): {
   }
   if (!publishableKey.startsWith('pk_test_') || !secretKey.startsWith('sk_test_')) return null;
   return { publishableKey, secretKey };
+}
+
+/**
+ * Prefer the CI secret pair. When those two variables are both empty, use a
+ * standard development pair if one is already in the environment. Otherwise
+ * the caller provisions a keyless development instance.
+ */
+export function developmentClerkKeys(env: NodeJS.ProcessEnv): {
+  publishableKey: string;
+  secretKey: string;
+} | null {
+  const testPublishableKey = (env.CLERK_PUBLISHABLE_KEY_TEST || '').trim();
+  const testSecretKey = (env.CLERK_SECRET_KEY_TEST || '').trim();
+  if (testPublishableKey || testSecretKey) {
+    const fromSecrets = developmentKeyPair(testPublishableKey, testSecretKey);
+    if (!fromSecrets) {
+      throw new Error(
+        'CLERK_PUBLISHABLE_KEY_TEST and CLERK_SECRET_KEY_TEST must both be development keys.'
+      );
+    }
+    return fromSecrets;
+  }
+  const publishableKey = (
+    env.CLERK_PUBLISHABLE_KEY ||
+    env.VITE_CLERK_PUBLISHABLE_KEY ||
+    env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ||
+    ''
+  ).trim();
+  const secretKey = (env.CLERK_SECRET_KEY || '').trim();
+  return developmentKeyPair(publishableKey, secretKey);
 }
 
 function applyKeys(publishableKey: string, secretKey: string): void {
@@ -106,11 +129,22 @@ async function provisionAccountlessKeys(): Promise<void> {
   const root = await mkdtemp(path.join(tmpdir(), 'mmt-clerk-e2e-'));
   const logPath = path.join(root, 'init.log');
   const logFile = await open(logPath, 'w');
+  const childEnv = { ...process.env };
+  for (const name of [
+    'CLERK_PUBLISHABLE_KEY_TEST',
+    'CLERK_SECRET_KEY_TEST',
+    'CLERK_PUBLISHABLE_KEY',
+    'CLERK_SECRET_KEY',
+    'VITE_CLERK_PUBLISHABLE_KEY',
+    'NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY',
+  ]) {
+    delete childEnv[name];
+  }
   const code = await new Promise<number>((resolve, reject) => {
     const child = spawn('npx', clerkE2eInitArgs(), {
       cwd: root,
       stdio: ['ignore', logFile.fd, logFile.fd],
-      env: process.env,
+      env: childEnv,
     });
     child.on('error', reject);
     child.on('exit', (exitCode) => resolve(exitCode ?? 1));

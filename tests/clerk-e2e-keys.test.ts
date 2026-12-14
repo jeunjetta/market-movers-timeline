@@ -42,6 +42,36 @@ EMPTY=
     );
   });
 
+  it('uses the CI secret pair and ignores a second pair', () => {
+    assert.deepEqual(
+      developmentClerkKeys({
+        CLERK_PUBLISHABLE_KEY_TEST: 'pk_test_ci',
+        CLERK_SECRET_KEY_TEST: 'sk_test_ci',
+        CLERK_PUBLISHABLE_KEY: 'pk_test_other',
+        CLERK_SECRET_KEY: 'sk_test_other',
+      }),
+      { publishableKey: 'pk_test_ci', secretKey: 'sk_test_ci' }
+    );
+  });
+
+  it('falls through when the CI secret pair is missing', () => {
+    assert.equal(
+      developmentClerkKeys({
+        CLERK_PUBLISHABLE_KEY_TEST: '',
+        CLERK_SECRET_KEY_TEST: '   ',
+      }),
+      null
+    );
+    assert.throws(
+      () =>
+        developmentClerkKeys({
+          CLERK_PUBLISHABLE_KEY_TEST: 'pk_test_ci',
+          CLERK_SECRET_KEY_TEST: '',
+        }),
+      /must both be development keys/
+    );
+  });
+
   it('pins the Clerk CLI to an exact release', () => {
     const args = clerkE2eInitArgs();
     assert.equal(args[1], 'clerk@4.7.1');

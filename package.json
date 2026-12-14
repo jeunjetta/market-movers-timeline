@@ -19,6 +19,7 @@
     "test": "NODE_ENV=test tsx --test tests/*.test.ts server/*.test.ts",
     "test:coverage": "NODE_ENV=test tsx --test --experimental-test-coverage --test-coverage-lines=90 --test-coverage-branches=80 --test-coverage-functions=88 --test-coverage-include=**/server/**/*.ts --test-coverage-include=**/src/lib/**/*.ts --test-coverage-exclude=**/*.test.ts --test-coverage-exclude=**/node_modules/** tests/*.test.ts server/*.test.ts",
     "test:e2e": "playwright test",
+    "test:e2e:clerk": "tsx scripts/run-clerk-e2e.ts",
     "check": "npm run typecheck && npm run lint && npm run test"
   },
   "dependencies": {
@@ -41,6 +42,7 @@
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
+    "@clerk/testing": "^2.3.19",
     "@eslint/js": "9.39.5",
     "@playwright/test": "1.66.0",
     "@types/node": "22.20.8",

@@ -5,6 +5,27 @@ import path from 'node:path';
 
 const KEY_TOKEN = /(?:pk|sk)_(?:test|live)_[A-Za-z0-9]+/g;
 
+/** Exact CLI release. CI must not float on `clerk@latest`. */
+export const CLERK_E2E_CLI = 'clerk@4.7.1';
+
+export function clerkE2eInitArgs(): string[] {
+  return [
+    '-y',
+    CLERK_E2E_CLI,
+    'init',
+    '--starter',
+    '--framework',
+    'next',
+    '--pm',
+    'npm',
+    '--accountless',
+    '--yes',
+    '--no-skills',
+    '--name',
+    'mmt-clerk-e2e',
+  ];
+}
+
 export function redactClerkSecrets(text: string): string {
   return text.replace(KEY_TOKEN, (token) => {
     const [prefix, instance] = token.split('_');
@@ -86,25 +107,11 @@ async function provisionAccountlessKeys(): Promise<void> {
   const logPath = path.join(root, 'init.log');
   const logFile = await open(logPath, 'w');
   const code = await new Promise<number>((resolve, reject) => {
-    const child = spawn(
-      'npx',
-      [
-        '-y',
-        'clerk@latest',
-        'init',
-        '--starter',
-        '--framework',
-        'next',
-        '--pm',
-        'npm',
-        '--accountless',
-        '--yes',
-        '--no-skills',
-        '--name',
-        'mmt-clerk-e2e',
-      ],
-      { cwd: root, stdio: ['ignore', logFile.fd, logFile.fd], env: process.env }
-    );
+    const child = spawn('npx', clerkE2eInitArgs(), {
+      cwd: root,
+      stdio: ['ignore', logFile.fd, logFile.fd],
+      env: process.env,
+    });
     child.on('error', reject);
     child.on('exit', (exitCode) => resolve(exitCode ?? 1));
   });

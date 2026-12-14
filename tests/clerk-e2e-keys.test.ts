@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  clerkE2eInitArgs,
   developmentClerkKeys,
   parseDotenv,
   redactClerkSecrets,
@@ -38,6 +39,15 @@ EMPTY=
     assert.equal(
       developmentClerkKeys({ CLERK_PUBLISHABLE_KEY: 'pk_test_public', CLERK_SECRET_KEY: '' }),
       null
+    );
+  });
+
+  it('pins the Clerk CLI to an exact release', () => {
+    const args = clerkE2eInitArgs();
+    assert.equal(args[1], 'clerk@4.7.1');
+    assert.equal(
+      args.some((arg) => arg.includes('@latest')),
+      false
     );
   });
 

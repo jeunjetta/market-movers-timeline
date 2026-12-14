@@ -91,7 +91,7 @@ gcloud run deploy <YOUR_SERVICE_NAME> \
   --update-secrets "GEMINI_API_KEY=<YOUR_SECRET_NAME>:latest,CLERK_SECRET_KEY=<YOUR_CLERK_SECRET>:latest"
 ```
 
-Local `npm run dev` and CI start with both keys unset. The chart still loads. Protected writes return HTTP 401 until a key is configured. The test suite uses an in-process auth stub that production ignores, including when `AUTH_TEST_STUB=1` is set.
+Local `npm run dev`, `npm run test:e2e`, and the `verify` job start with both keys unset. The chart still loads. Protected writes return HTTP 401 until a key is configured. The unit suite uses an in-process auth stub that production ignores, including when `AUTH_TEST_STUB=1` is set. `npm run test:e2e:clerk` is the exception: if `pk_test` and `sk_test` are not already in the job environment, that step provisions a temporary development instance with Clerk CLI `4.7.1` and does not write the keys into the repo or the Cloud Run service.
 
 ---
 

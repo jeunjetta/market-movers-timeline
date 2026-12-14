@@ -252,6 +252,28 @@ test('workspace search reframes the chart before a pin is clicked', async ({ pag
   await expect(page.locator('aside').getByText(/Oracle/i).first()).toBeVisible();
 });
 
+test('clearing a search after Reset restores the live chart', async ({ page }) => {
+  const timeline = timelineSection(page);
+  const chartSearch = timeline.getByPlaceholder('Filter chart: cryptography, RSA, AI, Fed...');
+  const readout = timeline.locator('p', { hasText: 'pts' });
+  const candleCount = async () => Number((await readout.innerText()).match(/(\d+) pts/)?.[1] ?? 0);
+
+  const live = await candleCount();
+  expect(live).toBeGreaterThan(24);
+  await chartSearch.fill('Cloudflare');
+  await expect(timeline.getByText('Scheduled future window')).toBeVisible();
+  await timeline.getByRole('button', { name: 'Reset', exact: true }).click();
+  await expect(chartSearch).toHaveValue('');
+  await expect.poll(candleCount).toBeGreaterThan(24);
+
+  await chartSearch.fill('Oracle');
+  await expect.poll(candleCount).toBeLessThan(live);
+  const duringSearch = await candleCount();
+  await timeline.getByRole('button', { name: 'Clear chart search' }).click();
+  await expect(chartSearch).toHaveValue('');
+  await expect.poll(candleCount).toBeGreaterThan(duringSearch);
+});
+
 test('switches Timeline, Feed, graph modes, and Ledger without overflow', async ({ page }) => {
   const nav = page.getByRole('navigation', { name: 'Primary views' });
 

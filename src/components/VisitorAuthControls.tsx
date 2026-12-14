@@ -6,6 +6,7 @@ import {
   buildSignUpReturnRequest,
   samePageReturnUrl,
 } from '../lib/comment-draft';
+import { showVisitorMutationControls } from '../lib/visitor-mutations';
 import { normalizeVisitorCategory, visitorCategoryOptions } from '../lib/visitor-categories';
 
 const buttonClass =
@@ -19,6 +20,22 @@ const buttonClass =
 export function VisitorAuthControls() {
   if (!isClerkActive()) return null;
   return <ClerkBoundAuthControls />;
+}
+
+/** Reports whether the causal-link form and trash icons should render. */
+export function VisitorMutationBridge({ onChange }: { onChange: (allowed: boolean) => void }) {
+  if (!isClerkActive()) return null;
+  return <VisitorMutationBridgeInner onChange={onChange} />;
+}
+
+function VisitorMutationBridgeInner({ onChange }: { onChange: (allowed: boolean) => void }) {
+  const { isLoaded, isSignedIn } = useAuth();
+
+  useEffect(() => {
+    onChange(showVisitorMutationControls(true, Boolean(isLoaded && isSignedIn)));
+  }, [isLoaded, isSignedIn, onChange]);
+
+  return null;
 }
 
 function ClerkBoundAuthControls() {

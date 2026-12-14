@@ -126,14 +126,15 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
   };
 
   return (
-    <section className="bg-white border border-[#DDE4EC] rounded-xl overflow-hidden">
+    <section className="bg-white border border-[#DDE4EC] rounded-xl overflow-hidden min-w-0 max-w-full">
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-[#E5ECF2] bg-[#FAFBFD]">
         <div>
-          <h2 className="text-sm font-semibold text-[#142130]">
+          <h2 id="ledger-heading" className="text-sm font-semibold text-[#142130]">
             Complete Market Events Ledger ({sortedEvents.length})
           </h2>
           <p className="text-xs text-[#5A6D82]">
-            All spreadsheet columns · timestamps displayed in {timezone} · click any player to open network
+            All spreadsheet columns · timestamps displayed in {timezone} · click any player to open
+            network
           </p>
         </div>
         <button
@@ -146,8 +147,14 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
         </button>
       </div>
 
-      <div className="overflow-x-auto max-h-[680px]">
-        <table className="w-full text-left border-collapse">
+      <div
+        tabIndex={0}
+        role="region"
+        aria-labelledby="ledger-heading"
+        data-testid="ledger-scroll"
+        className="overflow-x-auto overscroll-x-contain max-h-[680px] max-w-full"
+      >
+        <table className="w-full min-w-[720px] text-left border-collapse">
           <thead className="sticky top-0 z-10 bg-[#F8FAFC] border-b border-[#DDE4EC] text-[11px] font-semibold uppercase tracking-wider text-[#526478]">
             <tr>
               <th className="py-2.5 px-3 whitespace-nowrap">

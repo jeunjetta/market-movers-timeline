@@ -9,6 +9,7 @@ import {
   visitorWriteErrorMessage,
 } from '../src/lib/api-auth.js';
 import { normalizeVisitorCategory, visitorCategoryOptions } from '../src/lib/visitor-categories.js';
+import { showVisitorMutationControls } from '../src/lib/visitor-mutations.js';
 
 describe('visitor categories', () => {
   it('lists one option per market category', () => {
@@ -56,8 +57,21 @@ describe('api auth helpers', () => {
 
   it('maps write failures to calm copy', () => {
     assert.equal(visitorWriteErrorMessage(401, 'Unauthorized'), 'Sign in to continue.');
-    assert.equal(visitorWriteErrorMessage(403, 'Forbidden'), 'This action is limited to operator accounts.');
-    assert.equal(visitorWriteErrorMessage(400, 'Both `title` and `date` are required.'), 'Both `title` and `date` are required.');
+    assert.equal(
+      visitorWriteErrorMessage(403, 'Forbidden'),
+      'This action is limited to operator accounts.'
+    );
+    assert.equal(
+      visitorWriteErrorMessage(400, 'Both `title` and `date` are required.'),
+      'Both `title` and `date` are required.'
+    );
+  });
+
+  it('shows graph edits only for a signed-in visitor', () => {
+    assert.equal(showVisitorMutationControls(false, false), false);
+    assert.equal(showVisitorMutationControls(false, true), false);
+    assert.equal(showVisitorMutationControls(true, false), false);
+    assert.equal(showVisitorMutationControls(true, true), true);
   });
 
   it('tracks whether the provider is mounted', () => {

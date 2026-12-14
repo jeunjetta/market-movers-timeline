@@ -53,7 +53,8 @@ describe('auth helpers', () => {
     process.env.NODE_ENV = originalEnv.NODE_ENV;
     if (originalEnv.CLERK_SECRET_KEY === undefined) delete process.env.CLERK_SECRET_KEY;
     else process.env.CLERK_SECRET_KEY = originalEnv.CLERK_SECRET_KEY;
-    if (originalEnv.VITE_CLERK_PUBLISHABLE_KEY === undefined) delete process.env.VITE_CLERK_PUBLISHABLE_KEY;
+    if (originalEnv.VITE_CLERK_PUBLISHABLE_KEY === undefined)
+      delete process.env.VITE_CLERK_PUBLISHABLE_KEY;
     else process.env.VITE_CLERK_PUBLISHABLE_KEY = originalEnv.VITE_CLERK_PUBLISHABLE_KEY;
     if (originalEnv.CLERK_PUBLISHABLE_KEY === undefined) delete process.env.CLERK_PUBLISHABLE_KEY;
     else process.env.CLERK_PUBLISHABLE_KEY = originalEnv.CLERK_PUBLISHABLE_KEY;
@@ -121,7 +122,10 @@ describe('auth helpers', () => {
     process.env.NODE_ENV = 'test';
     delete process.env.AUTH_TEST_STUB;
     assert.equal(await getAuthUser(request('Bearer test.%%%')), null);
-    assert.equal(await getAuthUser(request('Bearer ' + encodeTestAuthToken({ userId: '', role: 'operator' }))), null);
+    assert.equal(
+      await getAuthUser(request('Bearer ' + encodeTestAuthToken({ userId: '', role: 'operator' }))),
+      null
+    );
   });
 
   it('fails closed when the secret is missing and never returns it', async () => {
@@ -241,12 +245,20 @@ describe('visitor submission builder', () => {
       false
     );
     assert.equal(
-      buildVisitorSubmission({ user: visitor, kind: 'event', body: { title: 'Bad', date: 'not-a-date' } }).ok,
+      buildVisitorSubmission({
+        user: visitor,
+        kind: 'event',
+        body: { title: 'Bad', date: 'not-a-date' },
+      }).ok,
       false
     );
-    assert.equal(buildVisitorSubmission({ user: visitor, kind: 'comment', body: { text: '   ' } }).ok, false);
     assert.equal(
-      buildVisitorSubmission({ user: visitor, kind: 'comment', body: { text: 'x'.repeat(4001) } }).ok,
+      buildVisitorSubmission({ user: visitor, kind: 'comment', body: { text: '   ' } }).ok,
+      false
+    );
+    assert.equal(
+      buildVisitorSubmission({ user: visitor, kind: 'comment', body: { text: 'x'.repeat(4001) } })
+        .ok,
       false
     );
     assert.equal(
@@ -299,7 +311,8 @@ describe('visitor auth HTTP API', () => {
     process.env.NODE_ENV = originalEnv.NODE_ENV;
     if (originalEnv.CLERK_SECRET_KEY === undefined) delete process.env.CLERK_SECRET_KEY;
     else process.env.CLERK_SECRET_KEY = originalEnv.CLERK_SECRET_KEY;
-    if (originalEnv.VITE_CLERK_PUBLISHABLE_KEY === undefined) delete process.env.VITE_CLERK_PUBLISHABLE_KEY;
+    if (originalEnv.VITE_CLERK_PUBLISHABLE_KEY === undefined)
+      delete process.env.VITE_CLERK_PUBLISHABLE_KEY;
     else process.env.VITE_CLERK_PUBLISHABLE_KEY = originalEnv.VITE_CLERK_PUBLISHABLE_KEY;
     if (originalEnv.CLERK_PUBLISHABLE_KEY === undefined) delete process.env.CLERK_PUBLISHABLE_KEY;
     else process.env.CLERK_PUBLISHABLE_KEY = originalEnv.CLERK_PUBLISHABLE_KEY;
@@ -335,7 +348,10 @@ describe('visitor auth HTTP API', () => {
       const configRaw = await configRes.text();
       assert.equal(configRes.status, 200);
       assert.equal(configRaw.includes(SECRET_MARKER), false);
-      const config = JSON.parse(configRaw) as { publishableKey: string | null; authConfigured: boolean };
+      const config = JSON.parse(configRaw) as {
+        publishableKey: string | null;
+        authConfigured: boolean;
+      };
       assert.equal(config.publishableKey, 'pk_test_public_key');
       assert.equal(config.authConfigured, true);
 
@@ -346,18 +362,34 @@ describe('visitor auth HTTP API', () => {
       delete process.env.VITE_CLERK_PUBLISHABLE_KEY;
     }
 
-    const closed = (await (await fetch(`${base}/api/health`)).json()) as { authConfigured: boolean };
+    const closed = (await (await fetch(`${base}/api/health`)).json()) as {
+      authConfigured: boolean;
+    };
     assert.equal(closed.authConfigured, false);
-    const config = (await (await fetch(`${base}/api/auth/config`)).json()) as { publishableKey: string | null };
+    const config = (await (await fetch(`${base}/api/auth/config`)).json()) as {
+      publishableKey: string | null;
+    };
     assert.equal(config.publishableKey, null);
   });
 
   it('rejects anonymous and non-operator writes, and stores a verified submission', async () => {
     const graphBefore = await fetch(`${base}/api/market/graph`);
-    const before = (await graphBefore.json()) as { events: Array<{ id: string; title?: string }> };
+    const before = (await graphBefore.json()) as {
+      events: Array<{ id: string; title?: string }>;
+      edges: Array<{ id: string }>;
+      entityRelations: Array<{ id: string }>;
+    };
     const count = before.events.length;
+    const edgeCount = before.edges.length;
+    const relationCount = before.entityRelations.length;
 
-    for (const path of ['/api/market/events', '/api/market/comments', '/api/market/edges', '/api/market/import', '/api/market/reset']) {
+    for (const path of [
+      '/api/market/events',
+      '/api/market/comments',
+      '/api/market/edges',
+      '/api/market/import',
+      '/api/market/reset',
+    ]) {
       const res = await fetch(`${base}${path}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -372,6 +404,18 @@ describe('visitor auth HTTP API', () => {
     assert.equal(patched.status, 401);
     const removed = await fetch(`${base}/api/market/events/evt-1`, { method: 'DELETE' });
     assert.equal(removed.status, 401);
+    const removedEdge = await fetch(
+      `${base}/api/market/edges/${encodeURIComponent(before.edges[0]?.id ?? 'missing-edge')}`,
+      { method: 'DELETE' }
+    );
+    assert.equal(removedEdge.status, 401);
+    const removedEdgeBody = (await removedEdge.json()) as { error: string };
+    assert.equal(removedEdgeBody.error, 'Unauthorized');
+    const removedRelation = await fetch(
+      `${base}/api/market/entity-relations/${encodeURIComponent(before.entityRelations[0]?.id ?? 'missing-relation')}`,
+      { method: 'DELETE' }
+    );
+    assert.equal(removedRelation.status, 401);
 
     const comment = await fetch(`${base}/api/market/comments`, {
       method: 'POST',
@@ -387,7 +431,14 @@ describe('visitor auth HTTP API', () => {
     assert.equal(comment.status, 201);
     const commentBody = (await comment.json()) as {
       queued: boolean;
-      submission: { id: string; email: string; name: string; category: string; kind: string; submitterId: string };
+      submission: {
+        id: string;
+        email: string;
+        name: string;
+        category: string;
+        kind: string;
+        submitterId: string;
+      };
     };
     assert.equal(commentBody.queued, true);
     assert.equal(commentBody.submission.kind, 'comment');
@@ -408,24 +459,40 @@ describe('visitor auth HTTP API', () => {
     assert.equal(row?.status, 'pending');
     assert.equal(row?.payload_json?.includes('spoofed@example.com'), false);
 
-    const after = (await (await fetch(`${base}/api/market/graph`)).json()) as { events: unknown[] };
+    const after = (await (await fetch(`${base}/api/market/graph`)).json()) as {
+      events: unknown[];
+      edges: unknown[];
+      entityRelations: unknown[];
+    };
     assert.equal(after.events.length, count);
+    assert.equal(after.edges.length, edgeCount);
+    assert.equal(after.entityRelations.length, relationCount);
 
-    const edited = await fetch(`${base}/api/market/events/${encodeURIComponent(before.events[0]?.id ?? 'evt-1')}`, {
-      method: 'PATCH',
-      headers: visitorHeaders(),
-      body: JSON.stringify({ summary: 'Correct the published summary.' }),
-    });
+    const edited = await fetch(
+      `${base}/api/market/events/${encodeURIComponent(before.events[0]?.id ?? 'evt-1')}`,
+      {
+        method: 'PATCH',
+        headers: visitorHeaders(),
+        body: JSON.stringify({ summary: 'Correct the published summary.' }),
+      }
+    );
     assert.equal(edited.status, 201);
     const editedBody = (await edited.json()) as { submission: { kind: string } };
     assert.equal(editedBody.submission.kind, 'event_update');
 
-    const blocked = await fetch(`${base}/api/market/reset`, { method: 'POST', headers: visitorHeaders() });
+    const blocked = await fetch(`${base}/api/market/reset`, {
+      method: 'POST',
+      headers: visitorHeaders(),
+    });
     assert.equal(blocked.status, 403);
     const still = (await (await fetch(`${base}/api/market/graph`)).json()) as { events: unknown[] };
     assert.equal(still.events.length, count);
 
-    const v2 = await fetch(`${base}/api/v2/import`, { method: 'POST', headers: visitorHeaders(), body: '{}' });
+    const v2 = await fetch(`${base}/api/v2/import`, {
+      method: 'POST',
+      headers: visitorHeaders(),
+      body: '{}',
+    });
     assert.equal(v2.status, 503);
   });
 

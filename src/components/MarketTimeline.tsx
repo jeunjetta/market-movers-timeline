@@ -33,6 +33,7 @@ import {
   type SignalFilterMode,
   type StorylineLensId,
 } from '../lib/graph-analytics';
+import { searchChartWindow, type ChartTimeWindow } from '../lib/chart-search-window';
 
 export type TimelineOrientation = 'horizontal' | 'vertical';
 
@@ -122,7 +123,15 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   compact = false,
 }) => {
   const [activePresetId, setActivePresetId] = useState<string>('occurred');
-  const [customWindow, setCustomWindow] = useState<{ minMs: number; maxMs: number } | null>(null);
+  const [customWindow, setCustomWindow] = useState<ChartTimeWindow | null>(null);
+  const customWindowRef = useRef<ChartTimeWindow | null>(customWindow);
+  customWindowRef.current = customWindow;
+  const activePresetIdRef = useRef(activePresetId);
+  activePresetIdRef.current = activePresetId;
+  const savedSearchView = useRef<{ window: ChartTimeWindow | null; presetId: string } | undefined>(
+    undefined
+  );
+  const skipSearchRestore = useRef(false);
   const [moveHorizon, setMoveHorizon] = useState<'24h' | '1h'>('24h');
   const [showKeyCallouts, setShowKeyCallouts] = useState<boolean>(true);
   const [showCurveMarkers, setShowCurveMarkers] = useState<boolean>(true);
@@ -161,7 +170,10 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
 
   const timePresets = useMemo<TimePreset[]>(() => {
     const pastWeekStartMs = liveCutoffMs - 7 * 86400 * 1000;
-    const upcomingEndMs = Math.max(parseIsoDateMs('2027-02-20'), upcomingStartMs + 45 * 86400 * 1000);
+    const upcomingEndMs = Math.max(
+      parseIsoDateMs('2027-02-20'),
+      upcomingStartMs + 45 * 86400 * 1000
+    );
     return [
       {
         id: 'occurred',
@@ -207,13 +219,46 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     } else if (lens?.presetWindow) {
       setCustomWindow({
         minMs: parseIsoDateMs(lens.presetWindow.start),
-        maxMs: Math.max(parseIsoDateMs(lens.presetWindow.end), storylineLens === 'crypto-ai-scare' ? liveEndMs : 0),
+        maxMs: Math.max(
+          parseIsoDateMs(lens.presetWindow.end),
+          storylineLens === 'crypto-ai-scare' ? liveEndMs : 0
+        ),
       });
     } else if (storylineLens === 'all') {
       setCustomWindow(null);
       setActivePresetId('occurred');
     }
   }, [storylineLens, upcomingStartMs, liveEndMs]);
+
+  // Move the plotted window onto the matches as soon as the query changes.
+  useEffect(() => {
+    const query = searchQuery.trim();
+    if (!query) {
+      if (skipSearchRestore.current) {
+        skipSearchRestore.current = false;
+        savedSearchView.current = undefined;
+        return;
+      }
+      const saved = savedSearchView.current;
+      if (saved === undefined) return;
+      savedSearchView.current = undefined;
+      setCustomWindow(saved.window);
+      setActivePresetId(saved.presetId);
+      return;
+    }
+
+    const next = searchChartWindow(events, { liveCutoffMs, upcomingStartMs, liveEndMs });
+    if (!next) return;
+    if (savedSearchView.current === undefined) {
+      savedSearchView.current = {
+        window: customWindowRef.current,
+        presetId: activePresetIdRef.current,
+      };
+    }
+    setCustomWindow((prev) =>
+      prev && prev.minMs === next.minMs && prev.maxMs === next.maxMs ? prev : next
+    );
+  }, [searchQuery, events, liveCutoffMs, upcomingStartMs, liveEndMs]);
 
   // If user searches inside the chart and all matching occurred events fall in a tight window (e.g. "cryptography"),
   // let them optionally fit to matches with a 1-click button
@@ -261,6 +306,8 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     storylineLens !== 'all';
 
   const resetChartView = () => {
+    if (searchQuery.trim()) skipSearchRestore.current = true;
+    savedSearchView.current = undefined;
     setCustomWindow(null);
     setActivePresetId('occurred');
     setScrubX(null);
@@ -269,7 +316,8 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   };
 
   const fitToFilteredEvents = () => {
-    if (events.length === 0) return;
+    const next = searchChartWindow(events, { liveCutoffMs, upcomingStartMs, liveEndMs });
+    if (!next) return;
     setScrubX(null);
 
     // Immediately select a matched event so the full-sentence readout card updates right away
@@ -277,26 +325,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
       onSelectEvent(events[0]!.id);
     }
 
-    const minT = Math.min(...events.map((e) => e.timestampMs));
-    const maxT = Math.max(...events.map((e) => e.timestampMs));
-    const allUpcoming = minT > liveCutoffMs;
-    const allOccurred = maxT <= liveCutoffMs;
-
-    const minPadDays = allUpcoming ? 5 : 2;
-    const pad = Math.max(minPadDays * 86400 * 1000, (maxT - minT) * 0.14);
-
-    let nextMin = minT - pad;
-    let nextMax = maxT + pad;
-
-    if (allUpcoming) {
-      // Keep pure upcoming search zooms strictly after liveCutoffMs so a tiny BTC sliver never squishes on the left
-      nextMin = Math.max(upcomingStartMs, nextMin);
-    } else if (allOccurred) {
-      // Keep historical search zooms within the live Coinbase BTC range
-      nextMax = Math.min(liveEndMs, nextMax);
-    }
-
-    setCustomWindow({ minMs: nextMin, maxMs: nextMax });
+    setCustomWindow(next);
   };
 
   // Chart layout geometry
@@ -470,8 +499,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
 
   const eventMap = useMemo(() => new Map(events.map((e) => [e.id, e])), [events]);
 
-  const nowX =
-    liveCutoffMs >= minMs && liveCutoffMs <= maxMs ? xScale(liveCutoffMs) : null;
+  const nowX = liveCutoffMs >= minMs && liveCutoffMs <= maxMs ? xScale(liveCutoffMs) : null;
 
   return (
     <section className="flex flex-col bg-white border border-[#DDE4EC] rounded-xl overflow-hidden">
@@ -483,7 +511,8 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
           </h2>
           <p className="text-xs text-[#5A6D82] tabular-nums">
             Real Coinbase candles ({visiblePrices.length} pts) · showing {visibleEvents.length} of{' '}
-            {totalUnfilteredCount} rows ({signalMode === 'all' ? 'unfiltered' : 'commentary hidden'})
+            {totalUnfilteredCount} rows ({signalMode === 'all' ? 'unfiltered' : 'commentary hidden'}
+            )
           </p>
         </div>
 
@@ -578,13 +607,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                 <button
                   type="button"
                   aria-label="Clear chart search"
-                  onClick={() => {
-                    onChangeSearchQuery('');
-                    if (customWindow) {
-                      setCustomWindow(null);
-                      setActivePresetId('occurred');
-                    }
-                  }}
+                  onClick={() => onChangeSearchQuery('')}
                   className="absolute right-2 top-1/2 -translate-y-1/2 text-[#94A3B8] hover:text-[#142130]"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -779,7 +802,9 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                 <span className="font-mono text-[#334155] font-medium tabular-nums">
                   {formatEventTime(focusedEvent, timezone)}
                 </span>
-                <span className="text-[#CBD5E1]" aria-hidden="true">·</span>
+                <span className="text-[#CBD5E1]" aria-hidden="true">
+                  ·
+                </span>
                 <span
                   className="font-semibold"
                   style={{ color: CATEGORY_META[focusedEvent.category].color }}
@@ -821,7 +846,8 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
           </>
         ) : (
           <span className="text-[#64748B]">
-            Hover or tap along the Coinbase BTC curve or any numbered pin below to read the full event details.
+            Hover or tap along the Coinbase BTC curve or any numbered pin below to read the full
+            event details.
           </span>
         )}
       </div>
@@ -852,7 +878,13 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                 <stop offset="0%" stopColor="#2546A6" stopOpacity="0.14" />
                 <stop offset="100%" stopColor="#2546A6" stopOpacity="0.01" />
               </linearGradient>
-              <pattern id="futureHatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+              <pattern
+                id="futureHatch"
+                width="8"
+                height="8"
+                patternUnits="userSpaceOnUse"
+                patternTransform="rotate(45)"
+              >
                 <line x1="0" y1="0" x2="0" y2="8" stroke="#E2E8F0" strokeWidth="1" />
               </pattern>
             </defs>
@@ -982,7 +1014,8 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
             {/* Clean Architectural Tick Pins (Zero Noisy Circle Clutter!) */}
             {plottedEvents.map(({ event, x, py }) => {
               const isSelected = selectedEventId === event.id;
-              const isHovered = hoveredEventId === event.id || scrubInfo?.nearest?.event.id === event.id;
+              const isHovered =
+                hoveredEventId === event.id || scrubInfo?.nearest?.event.id === event.id;
               const isCompared = compareEventIds.includes(event.id);
               const inChain = activeChain ? activeChain.chainNodeIds.has(event.id) : false;
               const cat = CATEGORY_META[event.category];
@@ -1178,8 +1211,12 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
             {/* Impact Bars per Filtered Event */}
             {plottedEvents.map(({ event, x, movePct }) => {
               const isSelected = selectedEventId === event.id;
-              const isHovered = hoveredEventId === event.id || scrubInfo?.nearest?.event.id === event.id;
-              const barW = Math.max(3, Math.min(8, innerW / Math.max(24, plottedEvents.length * 1.5)));
+              const isHovered =
+                hoveredEventId === event.id || scrubInfo?.nearest?.event.id === event.id;
+              const barW = Math.max(
+                3,
+                Math.min(8, innerW / Math.max(24, plottedEvents.length * 1.5))
+              );
 
               if (movePct === null) {
                 return (
@@ -1255,9 +1292,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                 <text
                   x={t.x}
                   y={histTop + histPanelH + 19}
-                  textAnchor={
-                    idx === 0 ? 'start' : idx === xTicks.length - 1 ? 'end' : 'middle'
-                  }
+                  textAnchor={idx === 0 ? 'start' : idx === xTicks.length - 1 ? 'end' : 'middle'}
                   className="fill-[#64748B] font-mono text-[10.5px] tabular-nums"
                 >
                   {t.label}
@@ -1346,13 +1381,17 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                           <span className="font-semibold text-[#334155]">
                             {formatShortDate(event.date)}
                           </span>
-                          <span className="text-[#CBD5E1]" aria-hidden="true">·</span>
+                          <span className="text-[#CBD5E1]" aria-hidden="true">
+                            ·
+                          </span>
                           <span style={{ color: cat.color }} className="font-sans font-medium">
                             {cat.shortLabel}
                           </span>
                           {event.btcPriceAtTime && (
                             <>
-                              <span className="text-[#CBD5E1]" aria-hidden="true">·</span>
+                              <span className="text-[#CBD5E1]" aria-hidden="true">
+                                ·
+                              </span>
                               <span className="text-[#475569]">
                                 {formatBtcPrice(event.btcPriceAtTime)}
                               </span>
@@ -1360,7 +1399,9 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                           )}
                           {event.btcMove24hPct !== null && (
                             <>
-                              <span className="text-[#CBD5E1]" aria-hidden="true">·</span>
+                              <span className="text-[#CBD5E1]" aria-hidden="true">
+                                ·
+                              </span>
                               <span
                                 className={`font-semibold ${
                                   event.btcMove24hPct < 0 ? 'text-[#BE123C]' : 'text-[#0F766E]'
@@ -1371,9 +1412,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                             </>
                           )}
                         </div>
-                        <p className="text-xs text-[#142130] leading-relaxed">
-                          {event.summary}
-                        </p>
+                        <p className="text-xs text-[#142130] leading-relaxed">{event.summary}</p>
                       </div>
                     </button>
                   );
@@ -1436,7 +1475,9 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                         </div>
                         <div className="flex items-center gap-2 font-mono tabular-nums">
                           {ev.btcPriceAtTime && (
-                            <span className="text-[#334155]">{formatBtcPrice(ev.btcPriceAtTime)}</span>
+                            <span className="text-[#334155]">
+                              {formatBtcPrice(ev.btcPriceAtTime)}
+                            </span>
                           )}
                           {ev.btcMove24hPct !== null && (
                             <span

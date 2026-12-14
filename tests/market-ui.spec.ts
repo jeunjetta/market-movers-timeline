@@ -222,6 +222,8 @@ test('search, Zoom, and Reset restore the live chart', async ({ page }) => {
   await expect(timeline.getByText('Scheduled future window')).toHaveCount(0);
 
   await chartSearch.fill('Cloudflare');
+  // The future match is on the chart before Zoom or a catalyst pin is clicked.
+  await expect(timeline.getByText('Scheduled future window')).toBeVisible();
   const zoom = timeline.getByRole('button', { name: 'Zoom (1)', exact: true });
   await expect(zoom).toBeVisible();
   await zoom.click();
@@ -282,4 +284,89 @@ test('switches Timeline, Feed, graph modes, and Ledger without overflow', async 
   await expect(page.getByRole('table')).toBeVisible();
   await assertNoPageOverflow(page);
   expect(await visibleHeaderOverlaps(page)).toEqual([]);
+});
+
+test('hides causal-link edits and delete icons while signed out', async ({ page }) => {
+  await expect(page.getByText('Add Causal Link')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Delete causal link' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Remove entity link' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Remove added event' })).toHaveCount(0);
+});
+
+test('workspace search reframes the chart before a pin is clicked', async ({ page }) => {
+  const timeline = timelineSection(page);
+  const readout = timeline.locator('p', { hasText: 'pts' });
+  const candleCount = async () => Number((await readout.innerText()).match(/(\d+) pts/)?.[1] ?? 0);
+  const before = await candleCount();
+  expect(before).toBeGreaterThan(24);
+
+  await page
+    .getByPlaceholder('Search cryptography, RSA, AI, Fed, Nvidia, hacks...')
+    .fill('Shkreli');
+  await expect.poll(candleCount).toBeLessThan(before);
+  await expect(timeline.getByText(/Shkreli/i).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Delete causal link' })).toHaveCount(0);
+});
+
+async function visibleFraction(locator: Locator): Promise<{ clipped: boolean }> {
+  return locator.evaluate((el) => {
+    const rect = el.getBoundingClientRect();
+    let left = rect.left;
+    let right = rect.right;
+    let top = rect.top;
+    let bottom = rect.bottom;
+    let parent = el.parentElement;
+    while (parent) {
+      const style = getComputedStyle(parent);
+      const clips =
+        style.overflowX !== 'visible' ||
+        style.overflowY !== 'visible' ||
+        style.overflow !== 'visible';
+      if (clips) {
+        const bounds = parent.getBoundingClientRect();
+        left = Math.max(left, bounds.left);
+        right = Math.min(right, bounds.right);
+        top = Math.max(top, bounds.top);
+        bottom = Math.min(bottom, bounds.bottom);
+      }
+      parent = parent.parentElement;
+    }
+    const visW = Math.max(0, right - left);
+    const visH = Math.max(0, bottom - top);
+    return { clipped: visW < rect.width - 1 || visH < rect.height - 1 };
+  });
+}
+
+test('primary tabs and the ledger stay reachable at 375px', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const nav = page.getByRole('navigation', { name: 'Primary views' });
+  for (const name of ['Compare', 'Timeline', 'Network', 'Ledger']) {
+    const button = nav.getByRole('button', { name, exact: true });
+    await expect(button).toBeVisible();
+    expect(await visibleFraction(button)).toEqual({ clipped: false });
+  }
+  await assertNoPageOverflow(page);
+  expect(await visibleHeaderOverlaps(page)).toEqual([]);
+
+  await nav.getByRole('button', { name: 'Ledger', exact: true }).click();
+  const region = page.getByRole('region', { name: /Complete Market Events Ledger/ });
+  await expect(region).toBeVisible();
+  const metrics = await region.evaluate((el) => ({
+    scrollWidth: el.scrollWidth,
+    clientWidth: el.clientWidth,
+  }));
+  expect(metrics.scrollWidth).toBeGreaterThan(metrics.clientWidth + 8);
+  await region.evaluate((el) => {
+    el.scrollLeft = el.scrollWidth;
+  });
+  const compare = page.getByRole('columnheader', { name: 'Compare' });
+  const compareBox = await compare.boundingBox();
+  const regionBox = await region.boundingBox();
+  expect(compareBox).not.toBeNull();
+  expect(regionBox).not.toBeNull();
+  expect(compareBox!.x).toBeGreaterThanOrEqual(regionBox!.x - 1);
+  expect(compareBox!.x + compareBox!.width).toBeLessThanOrEqual(
+    regionBox!.x + regionBox!.width + 1
+  );
+  await assertNoPageOverflow(page);
 });

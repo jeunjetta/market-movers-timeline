@@ -79,6 +79,7 @@ export interface MarketTimelineProps {
   hoveredEventId: string | null;
   compareEventIds: readonly string[];
   onSelectEvent: (id: string) => void;
+  onClearSelection?: () => void;
   onHoverEvent: (id: string | null) => void;
   onToggleCompare: (id: string) => void;
   orientation: TimelineOrientation;
@@ -116,6 +117,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   hoveredEventId,
   compareEventIds,
   onSelectEvent,
+  onClearSelection,
   onHoverEvent,
   onToggleCompare,
   orientation,
@@ -132,6 +134,17 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     undefined
   );
   const skipSearchRestore = useRef(false);
+  const selectedEventIdRef = useRef(selectedEventId);
+  selectedEventIdRef.current = selectedEventId;
+  const onSelectEventRef = useRef(onSelectEvent);
+  onSelectEventRef.current = onSelectEvent;
+  const onClearSelectionRef = useRef(onClearSelection);
+  onClearSelectionRef.current = onClearSelection;
+  const searchMatchKey = `${searchQuery.trim()}\0${events
+    .map((event) => event.id)
+    .sort()
+    .join('\0')}`;
+  const appliedSearchKey = useRef<string | null>(null);
   const [moveHorizon, setMoveHorizon] = useState<'24h' | '1h'>('24h');
   const [showKeyCallouts, setShowKeyCallouts] = useState<boolean>(true);
   const [showCurveMarkers, setShowCurveMarkers] = useState<boolean>(true);
@@ -234,6 +247,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   useEffect(() => {
     const query = searchQuery.trim();
     if (!query) {
+      appliedSearchKey.current = null;
       if (skipSearchRestore.current) {
         skipSearchRestore.current = false;
         savedSearchView.current = undefined;
@@ -247,6 +261,22 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
       return;
     }
 
+    // A live dataset refresh keeps the same matches. Don't undo a manual zoom or pin choice.
+    if (appliedSearchKey.current === searchMatchKey) return;
+    appliedSearchKey.current = searchMatchKey;
+
+    if (events.length === 0) {
+      if (selectedEventIdRef.current) onClearSelectionRef.current?.();
+      return;
+    }
+    const earliest = events.reduce((best, event) =>
+      event.timestampMs < best.timestampMs ? event : best
+    );
+    const currentId = selectedEventIdRef.current;
+    if (!currentId || !events.some((event) => event.id === currentId)) {
+      onSelectEventRef.current(earliest.id);
+    }
+
     const next = searchChartWindow(events, { liveCutoffMs, upcomingStartMs, liveEndMs });
     if (!next) return;
     if (savedSearchView.current === undefined) {
@@ -258,7 +288,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     setCustomWindow((prev) =>
       prev && prev.minMs === next.minMs && prev.maxMs === next.maxMs ? prev : next
     );
-  }, [searchQuery, events, liveCutoffMs, upcomingStartMs, liveEndMs]);
+  }, [searchQuery, searchMatchKey, events, liveCutoffMs, upcomingStartMs, liveEndMs]);
 
   // If user searches inside the chart and all matching occurred events fall in a tight window (e.g. "cryptography"),
   // let them optionally fit to matches with a 1-click button

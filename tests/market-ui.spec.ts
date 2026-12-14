@@ -286,8 +286,10 @@ test('switches Timeline, Feed, graph modes, and Ledger without overflow', async 
   expect(await visibleHeaderOverlaps(page)).toEqual([]);
 });
 
-test('hides causal-link edits and delete icons while signed out', async ({ page }) => {
+test('hides the Add Causal Link form and trash icons while signed out', async ({ page }) => {
+  await expect(page.getByRole('heading', { name: /Causal Event Chain \([1-9]/ })).toBeVisible();
   await expect(page.getByText('Add Causal Link')).toHaveCount(0);
+  await expect(page.getByText('Select target event...')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Delete causal link' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Remove entity link' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Remove added event' })).toHaveCount(0);
@@ -302,9 +304,10 @@ test('workspace search reframes the chart before a pin is clicked', async ({ pag
 
   await page
     .getByPlaceholder('Search cryptography, RSA, AI, Fed, Nvidia, hacks...')
-    .fill('Shkreli');
+    .fill('Oracle');
   await expect.poll(candleCount).toBeLessThan(before);
-  await expect(timeline.getByText(/Shkreli/i).first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: /NSA\/CISA\/ONCD/ })).toHaveCount(0);
+  await expect(page.locator('aside').getByText(/Oracle/i).first()).toBeVisible();
   await expect(page.getByRole('button', { name: 'Delete causal link' })).toHaveCount(0);
 });
 

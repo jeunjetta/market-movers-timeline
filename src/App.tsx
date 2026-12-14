@@ -157,6 +157,10 @@ export default function App() {
     setSelectedDate(null);
   }, []);
 
+  const handleClearSelection = useCallback(() => {
+    setSelectedEventId(null);
+  }, []);
+
   // Keep the selected event on the URL so a Clerk OAuth return lands on the same event.
   useEffect(() => {
     if (typeof window === 'undefined' || !selectedEventId) return;
@@ -719,6 +723,7 @@ export default function App() {
                       hoveredEventId={hoveredEventId}
                       compareEventIds={compareEventIds}
                       onSelectEvent={handleSelectEvent}
+                      onClearSelection={handleClearSelection}
                       onHoverEvent={setHoveredEventId}
                       onToggleCompare={handleToggleCompare}
                       orientation={timelineOrientation}
@@ -803,6 +808,7 @@ export default function App() {
                       hoveredEventId={hoveredEventId}
                       compareEventIds={compareEventIds}
                       onSelectEvent={handleSelectEvent}
+                      onClearSelection={handleClearSelection}
                       onHoverEvent={setHoveredEventId}
                       onToggleCompare={handleToggleCompare}
                       orientation={timelineOrientation}

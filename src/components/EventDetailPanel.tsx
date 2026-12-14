@@ -379,7 +379,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
               </div>
             )}
 
-            {/* Add Entity Link Form */}
+            {canMutate && (
             <form
               onSubmit={handleAddRel}
               className="mt-3 p-3 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] space-y-2"
@@ -440,6 +440,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
                 </button>
               </div>
             </form>
+            )}
           </div>
 
           {/* Events involving this Entity */}

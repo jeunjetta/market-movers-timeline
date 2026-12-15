@@ -473,3 +473,33 @@ test('signed-in header fits at 320px and the phone targets are 44px', async ({ p
   await assertNoPageOverflow(page);
   expect(await visibleHeaderOverlaps(page)).toEqual([]);
 });
+
+test('serves the sitemap, robots file, and canonical home page', async ({ page }) => {
+  await expect(page).toHaveTitle('MarketMoversTimeline — Coinbase BTC/USD market timeline');
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+    'href',
+    'https://marketmoverstimeline.com/'
+  );
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /Coinbase BTC\/USD/);
+  const jsonLd = await page.locator('script[type="application/ld+json"]').textContent();
+  expect(jsonLd).toContain('"@type": "Dataset"');
+
+  const robots = await page.request.get('/robots.txt');
+  expect(robots.status()).toBe(200);
+  expect(robots.headers()['content-type']).toContain('text/plain');
+  expect(await robots.text()).toContain('Sitemap: https://marketmoverstimeline.com/sitemap.xml');
+
+  const sitemap = await page.request.get('/sitemap.xml');
+  expect(sitemap.status()).toBe(200);
+  const xml = await sitemap.text();
+  expect(xml).toContain('<loc>https://marketmoverstimeline.com/</loc>');
+  expect(xml).not.toContain('/api/');
+
+  const llms = await page.request.get('/llms.txt');
+  expect(llms.status()).toBe(200);
+  expect(await llms.text()).toContain('https://marketmoverstimeline.com/');
+
+  const image = await page.request.get('/og.svg');
+  expect(image.status()).toBe(200);
+  expect(image.headers()['content-type']).toContain('image/svg+xml');
+});

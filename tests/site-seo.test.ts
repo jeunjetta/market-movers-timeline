@@ -14,7 +14,6 @@ import {
   buildLlmsTxt,
   buildRobotsTxt,
   buildSitemapXml,
-  httpsRedirectTarget,
   publicSeoDocument,
 } from '../src/lib/site-seo.js';
 
@@ -65,50 +64,6 @@ describe('public SEO documents', () => {
     assert.deepEqual(
       [...new Set(hexes)],
       ['#F8FAFC', '#0F766E', '#142130', '#2546A6', '#526478']
-    );
-  });
-
-  it('sends public HTTP hosts to HTTPS and leaves local traffic alone', () => {
-    assert.equal(
-      httpsRedirectTarget({
-        forwardedProto: 'http',
-        host: 'marketmoverstimeline.com',
-        url: '/',
-      }),
-      'https://marketmoverstimeline.com/'
-    );
-    assert.equal(
-      httpsRedirectTarget({
-        forwardedProto: 'HTTP, https',
-        host: 'WWW.MarketMoversTimeline.com:80',
-        url: '/sitemap.xml',
-      }),
-      'https://www.marketmoverstimeline.com/sitemap.xml'
-    );
-    assert.equal(
-      httpsRedirectTarget({
-        forwardedProto: 'http',
-        host: 'marketmoverstimeline.ai.studio',
-        url: '/llms.txt',
-      }),
-      null
-    );
-    assert.equal(
-      httpsRedirectTarget({
-        forwardedProto: 'http',
-        host: 'marketmoverstimeline.com',
-        url: 'llms.txt',
-      }),
-      'https://marketmoverstimeline.com/llms.txt'
-    );
-    assert.equal(httpsRedirectTarget({ forwardedProto: 'https', host: 'marketmoverstimeline.com', url: '/' }), null);
-    assert.equal(httpsRedirectTarget({ forwardedProto: null, host: 'marketmoverstimeline.com', url: '/' }), null);
-    assert.equal(httpsRedirectTarget({ forwardedProto: 'http', host: 'localhost:3000', url: '/' }), null);
-    assert.equal(httpsRedirectTarget({ forwardedProto: 'http', host: '127.0.0.1', url: '/' }), null);
-    assert.equal(httpsRedirectTarget({ forwardedProto: 'http', host: '', url: '/' }), null);
-    assert.equal(
-      httpsRedirectTarget({ forwardedProto: 'http', host: 'marketmoverstimeline.com', url: '   ' }),
-      'https://marketmoverstimeline.com/'
     );
   });
 });

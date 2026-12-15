@@ -15,7 +15,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadServerConfig } from './server/config.js';
 import { createApiHandler } from './server/index.js';
-import { httpsRedirectTarget, publicSeoDocument } from './src/lib/site-seo.js';
+import { publicSeoDocument } from './src/lib/site-seo.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -102,19 +102,6 @@ async function startFullStackServer(): Promise<void> {
   const server = http.createServer(async (req, res) => {
     try {
       const requestUrl = req.url ?? '/';
-      const forwardedProto = req.headers['x-forwarded-proto'];
-      const hostHeader = req.headers.host;
-      const redirectTo = httpsRedirectTarget({
-        forwardedProto: Array.isArray(forwardedProto) ? forwardedProto[0] : forwardedProto,
-        host: Array.isArray(hostHeader) ? hostHeader[0] : hostHeader,
-        url: requestUrl,
-      });
-      if (redirectTo) {
-        res.writeHead(301, { Location: redirectTo });
-        res.end();
-        return;
-      }
-
       const seo = publicSeoDocument(new URL(requestUrl, 'http://localhost').pathname);
       if (seo) {
         res.writeHead(200, {

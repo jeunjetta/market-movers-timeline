@@ -15,8 +15,6 @@ export const SITE_IMAGE_ALT = 'MarketMoversTimeline, a Coinbase BTC/USD market t
 export const SITE_IMAGE_WIDTH = 1200;
 export const SITE_IMAGE_HEIGHT = 630;
 
-const PUBLIC_HTTPS_HOSTS = new Set(['marketmoverstimeline.com', 'www.marketmoverstimeline.com']);
-
 export function buildRobotsTxt(): string {
   return `User-agent: *\nAllow: /\n\nSitemap: ${SITE_ORIGIN}/sitemap.xml\n`;
 }
@@ -85,23 +83,4 @@ export function publicSeoDocument(pathname: string): SeoDocument | null {
     return { contentType: 'text/plain; charset=utf-8', body: buildLlmsTxt() };
   }
   return null;
-}
-
-/**
- * When a public host arrives as plain HTTP (via X-Forwarded-Proto), send it to HTTPS.
- * Local hosts and hosts outside the public site are left alone so health checks stay on HTTP.
- */
-export function httpsRedirectTarget(input: {
-  forwardedProto?: string | null;
-  host?: string | null;
-  url?: string | null;
-}): string | null {
-  const proto = (input.forwardedProto ?? '').split(',')[0].trim().toLowerCase();
-  if (proto !== 'http') return null;
-  const hostHeader = (input.host ?? '').split(',')[0].trim().toLowerCase();
-  const hostname = hostHeader.replace(/:\d+$/, '');
-  if (!PUBLIC_HTTPS_HOSTS.has(hostname)) return null;
-  const raw = input.url?.trim() || '/';
-  const path = raw.startsWith('/') ? raw : `/${raw}`;
-  return `https://${hostname}${path}`;
 }

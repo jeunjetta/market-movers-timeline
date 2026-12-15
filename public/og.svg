@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="MarketMoversTimeline, a Coinbase BTC/USD market timeline">
+  <rect width="1200" height="630" fill="#F8FAFC"/>
+  <rect x="0" y="0" width="16" height="630" fill="#0F766E"/>
+  <text x="72" y="250" fill="#142130" font-family="Georgia, serif" font-size="64" font-weight="700">MarketMoversTimeline</text>
+  <text x="72" y="330" fill="#2546A6" font-family="Georgia, serif" font-size="32">Coinbase BTC/USD market timeline</text>
+  <text x="72" y="400" fill="#526478" font-family="Georgia, serif" font-size="24">Public events, US Eastern (ET)</text>
+</svg>

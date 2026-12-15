@@ -6,7 +6,9 @@ import {
   SITE_CANONICAL_URL,
   SITE_DESCRIPTION,
   SITE_IMAGE_ALT,
+  SITE_IMAGE_HEIGHT,
   SITE_IMAGE_URL,
+  SITE_IMAGE_WIDTH,
   SITE_TITLE,
   buildJsonLd,
   buildLlmsTxt,
@@ -45,7 +47,14 @@ describe('public SEO documents', () => {
     assert.equal(html.includes(`content="${SITE_DESCRIPTION}"`), true);
     assert.match(html, /<link rel="canonical" href="https:\/\/marketmoverstimeline\.com\/"\s*\/>/);
     assert.match(html, new RegExp(`property="og:image" content="${SITE_IMAGE_URL}"`));
+    assert.match(html, new RegExp(`property="og:image:width" content="${SITE_IMAGE_WIDTH}"`));
+    assert.match(html, new RegExp(`property="og:image:height" content="${SITE_IMAGE_HEIGHT}"`));
+    assert.match(html, new RegExp(`name="twitter:image" content="${SITE_IMAGE_URL}"`));
     assert.match(html, new RegExp(`property="og:image:alt" content="${SITE_IMAGE_ALT}"`));
+    const png = fs.readFileSync(path.join(root, 'public', 'og.png'));
+    assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+    assert.equal(png.readUInt32BE(16), SITE_IMAGE_WIDTH);
+    assert.equal(png.readUInt32BE(20), SITE_IMAGE_HEIGHT);
     assert.match(html, /name="twitter:card" content="summary_large_image"/);
     assert.match(html, /property="og:url" content="https:\/\/marketmoverstimeline\.com\/"/);
     const ld = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
@@ -80,9 +89,17 @@ describe('public SEO documents', () => {
       httpsRedirectTarget({
         forwardedProto: 'http',
         host: 'marketmoverstimeline.ai.studio',
+        url: '/llms.txt',
+      }),
+      null
+    );
+    assert.equal(
+      httpsRedirectTarget({
+        forwardedProto: 'http',
+        host: 'marketmoverstimeline.com',
         url: 'llms.txt',
       }),
-      'https://marketmoverstimeline.ai.studio/llms.txt'
+      'https://marketmoverstimeline.com/llms.txt'
     );
     assert.equal(httpsRedirectTarget({ forwardedProto: 'https', host: 'marketmoverstimeline.com', url: '/' }), null);
     assert.equal(httpsRedirectTarget({ forwardedProto: null, host: 'marketmoverstimeline.com', url: '/' }), null);

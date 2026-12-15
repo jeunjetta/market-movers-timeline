@@ -499,7 +499,7 @@ test('serves the sitemap, robots file, and canonical home page', async ({ page }
   expect(llms.status()).toBe(200);
   expect(await llms.text()).toContain('https://marketmoverstimeline.com/');
 
-  const image = await page.request.get('/og.svg');
+  const image = await page.request.get('/og.png');
   expect(image.status()).toBe(200);
-  expect(image.headers()['content-type']).toContain('image/svg+xml');
+  expect(image.headers()['content-type']).toContain('image/png');
 });

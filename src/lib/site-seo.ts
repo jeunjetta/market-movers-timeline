@@ -9,15 +9,13 @@ export const SITE_NAME = 'MarketMoversTimeline';
 export const SITE_TITLE = 'MarketMoversTimeline — Coinbase BTC/USD market timeline';
 export const SITE_DESCRIPTION =
   'Public timeline of market-moving events plotted on the Coinbase BTC/USD price, with a causal knowledge graph. Event times are shown in US Eastern (ET).';
-export const SITE_IMAGE_PATH = '/og.svg';
+export const SITE_IMAGE_PATH = '/og.png';
 export const SITE_IMAGE_URL = `${SITE_ORIGIN}${SITE_IMAGE_PATH}`;
 export const SITE_IMAGE_ALT = 'MarketMoversTimeline, a Coinbase BTC/USD market timeline';
+export const SITE_IMAGE_WIDTH = 1200;
+export const SITE_IMAGE_HEIGHT = 630;
 
-const PUBLIC_HTTPS_HOSTS = new Set([
-  'marketmoverstimeline.com',
-  'www.marketmoverstimeline.com',
-  'marketmoverstimeline.ai.studio',
-]);
+const PUBLIC_HTTPS_HOSTS = new Set(['marketmoverstimeline.com', 'www.marketmoverstimeline.com']);
 
 export function buildRobotsTxt(): string {
   return `User-agent: *\nAllow: /\n\nSitemap: ${SITE_ORIGIN}/sitemap.xml\n`;

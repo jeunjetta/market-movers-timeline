@@ -145,7 +145,6 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   const savedSearchView = useRef<{ window: ChartTimeWindow | null; presetId: string } | undefined>(
     undefined
   );
-  const skipSearchRestore = useRef(false);
   const [moveHorizon, setMoveHorizon] = useState<'24h' | '1h'>('24h');
   const [showKeyCallouts, setShowKeyCallouts] = useState<boolean>(true);
   const [showCurveMarkers, setShowCurveMarkers] = useState<boolean>(true);
@@ -243,11 +242,6 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     const query = searchQuery.trim();
     if (!query) {
       appliedSearchKey.current = null;
-      if (skipSearchRestore.current) {
-        skipSearchRestore.current = false;
-        savedSearchView.current = undefined;
-        return;
-      }
       const saved = savedSearchView.current;
       if (saved === undefined) return;
       savedSearchView.current = undefined;
@@ -331,8 +325,8 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     storylineLens !== 'all';
 
   const resetChartView = () => {
-    if (searchQuery.trim()) skipSearchRestore.current = true;
     savedSearchView.current = undefined;
+    appliedSearchKey.current = null;
     setCustomWindow(null);
     setActivePresetId('occurred');
     setScrubX(null);

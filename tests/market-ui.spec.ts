@@ -402,3 +402,15 @@ test('primary tabs and the ledger stay reachable at 375px', async ({ page }) => 
   expect(compareBox!.x).toBeGreaterThanOrEqual(regionBox!.x - 1);
   expect(compareBox!.x + compareBox!.width).toBeLessThanOrEqual(regionBox!.x + regionBox!.width + 1);
 });
+
+test('hides the entity link form while signed out', async ({ page }) => {
+  const players = page.getByRole('heading', { name: 'Players, People & Organisations' });
+  await expect(players).toBeVisible();
+  await players.locator('xpath=following-sibling::div').getByRole('button').first().click();
+  await expect(
+    page.getByRole('heading', { name: /Organisations, Acquaintances & Rivals/ })
+  ).toBeVisible();
+  await expect(page.getByText('Link to Organisation or Acquaintance')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save Network Connection' })).toHaveCount(0);
+  await expect(page.getByPlaceholder('Pick or type person / organisation...')).toHaveCount(0);
+});

@@ -463,11 +463,11 @@ export default function App() {
       {/* Brand and actions stay on the first row. Tabs get a full-width scroll row on phones. */}
       <header className="sticky top-0 z-30 bg-white border-b border-[#DDE4EC]">
         <div className="max-w-[1600px] mx-auto px-4 sm:px-6 sm:h-14 flex flex-col sm:flex-row sm:items-center gap-x-4">
-          <div className="flex w-full items-center justify-between gap-3 py-2 sm:contents">
+          <div className="flex w-full min-w-0 items-center justify-between gap-3 py-2 sm:contents">
             <span className="font-bold text-[15px] tracking-tight text-[#142130] shrink-0 sm:order-1">
               MarketMovers
             </span>
-            <div className="flex items-center gap-2 shrink-0 sm:order-3">
+            <div className="flex min-w-0 items-center gap-2 sm:order-3 sm:shrink-0">
               <LastUpdatedBadge
                 meta={meta}
                 fallbackIso={dataset?.updatedAt}
@@ -480,10 +480,10 @@ export default function App() {
                   setModalTab('research');
                   setModalOpen(true);
                 }}
-                className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors whitespace-nowrap"
+                className="relative shrink-0 inline-flex items-center justify-center gap-1.5 min-h-11 min-w-11 px-3.5 text-xs font-semibold bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors whitespace-nowrap max-[359px]:px-0"
               >
                 <Plus className="w-3.5 h-3.5" />
-                Add Event
+                <span className="max-[359px]:sr-only">Add Event</span>
               </button>
             </div>
           </div>
@@ -506,7 +506,7 @@ export default function App() {
                 type="button"
                 aria-current={view === item.id ? 'page' : undefined}
                 onClick={() => setView(item.id)}
-                className={`relative shrink-0 snap-start py-2 sm:py-4 text-xs sm:text-[13px] font-medium whitespace-nowrap transition-colors ${
+                className={`relative shrink-0 snap-start inline-flex items-center min-h-11 sm:min-h-0 sm:py-4 text-xs sm:text-[13px] font-medium whitespace-nowrap transition-colors ${
                   view === item.id
                     ? 'text-[#142130] font-semibold'
                     : 'text-[#526478] hover:text-[#142130]'

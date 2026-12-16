@@ -1320,6 +1320,60 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
     }
   });
 
+  it('allows a possessive of a named source before a public-company sale (#82)', () => {
+    const row43 =
+      'Checked 14 Dec 2026 against lookonchain.com. Source: "2026.11.10 18:10:58 According to Lookonchain\'s monitoring, as of the reporting date, 14 publicly listed companies have collectively sold 108,247 BTC since the start of 2026, worth approximately $8.08 billion." Event time: Tue 10 Nov 2026, 1:00am ET.';
+    const errors: V2ImportError[] = [];
+    const verified = parseVerifiedTab(
+      [{
+        id_mover: 'mov-20261110-lookonchain-14-public-compan',
+        id_verifier: 'v1',
+        verified_by: 'Analyst',
+        confidence: '90',
+        conclusion: 'confirmed',
+        short_text: 'Confirmed by lookonchain.com',
+        long_text: row43,
+      }],
+      errors
+    );
+    assert.equal(errors.length, 0, errors.map((error) => error.message).join('; '));
+    assert.equal(verified.length, 1);
+
+    const allowed = [
+      'According to Lookonchain\u2019s monitoring, 14 publicly listed companies have collectively sold 108,247 BTC',
+      "According to Glassnode's data, listed companies sold 10 BTC",
+    ];
+    for (const note of allowed) {
+      const ok: V2ImportError[] = [];
+      const movers = parseMoversTab(
+        [{ id: 'm1', start_at: '2026-12-01T10:00:00Z', short_text: 'Public headline', long_text: note, type: 'announcement' }],
+        ok
+      );
+      assert.equal(ok.length, 0, note);
+      assert.equal(movers.length, 1, note);
+    }
+  });
+
+  it('still blocks personal text when a source possessive is present (#82)', () => {
+    const notes = [
+      "Lookonchain's monitoring shows my portfolio",
+      "According to Lookonchain's monitoring, I sold 2 BTC",
+      "Alex's report: Strategy bought 500 BTC",
+      "Alex's monitoring shows Alex sold 50 shares",
+      "Lookonchain's monitoring: Alex's holdings",
+      "According to Lookonchain's monitoring, Alex sold 50 shares",
+    ];
+    for (const note of notes) {
+      const errors: V2ImportError[] = [];
+      const movers = parseMoversTab(
+        [{ id: 'm1', start_at: '2026-12-01T10:00:00Z', short_text: 'Headline', long_text: note, type: 'announcement' }],
+        errors
+      );
+      assert.equal(movers.length, 0, note);
+      assert.match(errors[0]!.message, /personal portfolio\/trading data/);
+    }
+  });
+
   it('rejects bare, first-person, and personal trade quantities', () => {
     const notes = [
       'bought 500 BTC',

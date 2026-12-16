@@ -175,6 +175,21 @@ const BUILTIN_PUBLIC_INSTITUTIONS = new Set([
   'ark',
 ]);
 
+/** Collective company subjects. `have` / `collectively` may sit between the phrase and the verb. */
+const COLLECTIVE_COMPANY_SUBJECTS = new Set([
+  'publicly listed companies',
+  'publicly listed company',
+  'listed companies',
+  'listed company',
+  'public companies',
+  'public company',
+  'public listed companies',
+  'public listed company',
+]);
+for (const subject of COLLECTIVE_COMPANY_SUBJECTS) BUILTIN_PUBLIC_INSTITUTIONS.add(subject);
+
+const COLLECTIVE_FILLER_WORDS = new Set(['have', 'has', 'had', 'collectively']);
+
 const PUBLIC_INSTITUTION_ENTITY_TYPES = new Set(['organization', 'organisation', 'regulator']);
 
 /**
@@ -307,10 +322,26 @@ function commonInstitutionIsCapitalized(words: string[]): boolean {
 function subjectBeforeVerbIsPublicInstitution(textBefore: string, extra?: ReadonlySet<string>): boolean {
   const words = stripTradeSubjectFiller(clauseImmediatelyBefore(textBefore)).match(/[A-Za-z0-9]+/g) ?? [];
   const tail = words.slice(-6);
-  return tail.some((_, start) => {
+  if (tail.some((_, start) => {
     const slice = tail.slice(start);
     return subjectIsPublicInstitution(slice.join(' '), extra) && commonInstitutionIsCapitalized(slice);
-  });
+  })) return true;
+  return collectiveCompanySubject(words);
+}
+
+/**
+ * `publicly listed companies have collectively sold …` keeps the company phrase as the
+ * subject. The filler words are ignored only when what remains is one of those phrases,
+ * so `fans of Tesla have sold` stays blocked.
+ */
+function collectiveCompanySubject(words: string[]): boolean {
+  const rest = [...words];
+  while (rest.length > 0 && COLLECTIVE_FILLER_WORDS.has(rest[rest.length - 1]!.toLowerCase())) {
+    rest.pop();
+  }
+  if (rest.length === words.length) return false;
+  const tail = rest.slice(-6);
+  return tail.some((_, start) => COLLECTIVE_COMPANY_SUBJECTS.has(normalizeInstitutionName(tail.slice(start).join(' '))));
 }
 
 /**
@@ -318,8 +349,10 @@ function subjectBeforeVerbIsPublicInstitution(textBefore: string, extra?: Readon
  * Each `bought`, `sold`, or `holding <N> <asset>` match is personal unless the
  * public institution is the subject of that verb's own clause (split on `;`, `.`,
  * or a newline). Words after the verb, and possessives in an earlier clause, do
- * not count. Filler such as `(MSTR)`, `8-K:`, or `also` may sit between the name
- * and the verb. Calendar and market possessives such as `Monday's` are not personal.
+ * not count. Filler such as `(MSTR)`, `8-K:`, `also`, or `have collectively` may sit
+ * between the name and the verb. Collective subjects such as `publicly listed companies`,
+ * `listed companies`, and `public companies` count. Calendar and market possessives such
+ * as `Monday's` are not personal.
  * `Strategy`, `Circle`, `Ark`, `Riot`, and `Block` must be capitalized.
  * A personal name, a first-person subject, or a personal possessive stays blocked.
  * Comma-grouped quantities such as `1,200` and `10,000` count as one number.

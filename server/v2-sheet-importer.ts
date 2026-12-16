@@ -300,6 +300,32 @@ function stripTradeSubjectFiller(text: string): string {
   return rest;
 }
 
+/**
+ * `according to <Name>'s <reporting noun>` (e.g. "According to Lookonchain's monitoring")
+ * attributes a statement to a named third-party source. It is not a personal possessive (#82).
+ * Without "according to", a possessive such as "Alex's report" stays personal.
+ */
+const SOURCE_ATTRIBUTION_NOUNS = new Set([
+  'monitoring',
+  'data',
+  'report',
+  'reports',
+  'reporting',
+  'analysis',
+  'figures',
+  'tracker',
+  'tracking',
+  'research',
+]);
+
+function possessiveIsSourceAttribution(clause: string, apostropheIndex: number, ownerStart: number): boolean {
+  const lead = clause.slice(0, ownerStart);
+  if (!/\baccording\s+to\s+(?:the\s+)?$/i.test(lead)) return false;
+  const after = clause.slice(apostropheIndex).replace(/^['’]s\b/i, '');
+  const next = after.match(/^\s+([A-Za-z]+)/);
+  return next ? SOURCE_ATTRIBUTION_NOUNS.has(next[1]!.toLowerCase()) : false;
+}
+
 function personalPossessiveBefore(textBefore: string, extra?: ReadonlySet<string>): boolean {
   const clause = clauseImmediatelyBefore(textBefore);
   const pattern = /['’]s\b/gi;
@@ -308,6 +334,9 @@ function personalPossessiveBefore(textBefore: string, extra?: ReadonlySet<string
     const words = before.match(/[A-Za-z0-9]+/g) ?? [];
     const owner = words[words.length - 1]?.toLowerCase() ?? '';
     if (NON_PERSON_POSSESSIVE.has(owner)) continue;
+    const ownerMatch = before.match(/[A-Za-z0-9]+$/);
+    const ownerStart = ownerMatch ? before.length - ownerMatch[0].length : before.length;
+    if (possessiveIsSourceAttribution(clause, match.index ?? 0, ownerStart)) continue;
     if (!tailNamesPublicInstitution(words, extra)) return true;
   }
   return false;

@@ -1261,6 +1261,11 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
       'Circle bought 1000 BTC',
       "Strategy's MSCI exit took effect at Monday's close; Strategy also bought 1,195 BTC for $71.5M",
       "At Monday's close Strategy bought 1,195 BTC",
+      '14 publicly listed companies have collectively sold 108,247 BTC',
+      'Listed companies sold 108,247 BTC',
+      'Public companies have sold 50 BTC',
+      'A publicly listed company sold 10 BTC',
+      'Public listed companies had collectively sold 10 BTC',
     ];
     const errors: V2ImportError[] = [];
     const movers = parseMoversTab(
@@ -1275,6 +1280,44 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
     );
     assert.equal(errors.length, 0, errors.map((error) => `${error.row}: ${error.message}`).join('; '));
     assert.equal(movers.length, notes.length);
+  });
+
+  it('allows the verified publicly listed companies sale and still blocks a personal trade', () => {
+    const sentence = '14 publicly listed companies have collectively sold 108,247 BTC';
+    const errors: V2ImportError[] = [];
+    const verified = parseVerifiedTab(
+      [{
+        id_mover: 'mov-20261110-lookonchain-14-public-compan',
+        id_verifier: 'v1',
+        verified_by: 'Analyst',
+        confidence: '80',
+        conclusion: 'confirmed',
+        short_text: 'Public companies sold BTC',
+        long_text: sentence,
+      }],
+      errors
+    );
+    assert.equal(errors.length, 0, errors.map((error) => error.message).join('; '));
+    assert.equal(verified.length, 1);
+    assert.equal(verified[0]!.long_text, sentence);
+
+    for (const note of ['I sold 2 BTC', 'my stop at 90k']) {
+      const blocked: V2ImportError[] = [];
+      const rows = parseVerifiedTab(
+        [{
+          id_mover: 'm1',
+          id_verifier: 'v1',
+          verified_by: 'Analyst',
+          confidence: '80',
+          conclusion: 'confirmed',
+          short_text: 'Note',
+          long_text: note,
+        }],
+        blocked
+      );
+      assert.equal(rows.length, 0, note);
+      assert.match(blocked[0]!.message, /personal portfolio\/trading data/);
+    }
   });
 
   it('rejects bare, first-person, and personal trade quantities', () => {
@@ -1305,6 +1348,10 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
       'own 10 BTC',
       'Strategy own 500 BTC',
       'own 10,000 BTC',
+      'I sold 2 BTC',
+      'my stop at 90k',
+      'fans of Tesla have sold 10 BTC',
+      'have collectively sold 10 BTC',
     ];
     for (const note of notes) {
       const errors: V2ImportError[] = [];

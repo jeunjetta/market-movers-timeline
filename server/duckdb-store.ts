@@ -1079,7 +1079,8 @@ export class DuckDbStore implements PriceBarStore {
   }
 
   /**
-   * Append-only insert for verified rows. Never updates existing rows.
+   * Replace verified rows for each incoming mover, then insert.
+   * A changed `created_at` must not leave the previous row in place.
    * Returns the number of rows inserted.
    */
   async insertVerified(rows: readonly Verified[]): Promise<number> {
@@ -1089,11 +1090,20 @@ export class DuckDbStore implements PriceBarStore {
     const run = async (): Promise<number> => {
       await this.#beginTxnIfNeeded(write);
       try {
+        const moverIds: string[] = [];
+        const seen = new Set<string>();
+        for (const row of rows) {
+          if (seen.has(row.id_mover)) continue;
+          seen.add(row.id_mover);
+          moverIds.push(row.id_mover);
+        }
+        for (const idMover of moverIds) {
+          await write.run('DELETE FROM verified WHERE id_mover = $1', [idMover]);
+        }
         for (const v of rows) {
           await write.run(
             `INSERT INTO verified (id_mover, id_verifier, created_at, verified_by, confidence, conclusion, short_text, long_text, other_motive)
-             VALUES ($1, $2, COALESCE($3, now()), $4, $5, $6, $7, $8, $9)
-             ON CONFLICT DO NOTHING`,
+             VALUES ($1, $2, COALESCE($3, now()), $4, $5, $6, $7, $8, $9)`,
             [
               v.id_mover, v.id_verifier, v.created_at?.toISOString() ?? null, v.verified_by,
               v.confidence, v.conclusion, v.short_text, v.long_text, v.other_motive ?? null,
@@ -1496,7 +1506,8 @@ export class DuckDbStore implements PriceBarStore {
   /** Counts for the seven v2 tables. Throws if the store is not connected. */
   async getV2TableCounts(): Promise<V2TableCounts> {
     const read = this.#requireRead();
-    const result = await read.runAndReadAll(
+    const conn = this.#inTransaction && this.#write ? this.#write : read;
+    const result = await conn.runAndReadAll(
       `SELECT
          (SELECT count(*) FROM movers) AS movers,
          (SELECT count(*) FROM verified) AS verified,

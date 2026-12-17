@@ -46,6 +46,8 @@ export interface V2ImportSummary {
     links: number;
     sources: number;
   };
+  /** True when `counts` are rows in the tables after the write, not rows read. */
+  tableCounts?: boolean;
 }
 
 export interface V2TabData {
@@ -1402,25 +1404,32 @@ export async function importV2Tabs(
     };
   }
 
-  const moversCount = await store.upsertMovers(movers);
-  const verifiedCount = await store.insertVerified(verified);
-  const priceMoveCount = await store.upsertPriceMoves(priceMoves);
-  const eventGroupsCount = await store.upsertEventGroups(eventGroups);
-  const actorsCount = await store.upsertActors(actors);
-  const linksCount = await store.upsertLinks(links);
-  const sourcesCount = await store.upsertSources(sources);
+  await store.upsertMovers(movers);
+  await store.insertVerified(verified);
+  await store.upsertPriceMoves(priceMoves);
+  await store.upsertEventGroups(eventGroups);
+  await store.upsertActors(actors);
+  await store.upsertLinks(links);
+  await store.upsertSources(sources);
+
+  const counts = await store.getV2TableCounts();
+  if (data.verified !== undefined && counts.verified !== verified.length) {
+    return {
+      success: false,
+      errors: [{
+        tab: 'verified',
+        row: 0,
+        message: `verified table has ${counts.verified} rows; input has ${verified.length}`,
+      }],
+      counts,
+      tableCounts: true,
+    };
+  }
 
   return {
     success: true,
     errors: [],
-    counts: {
-      movers: moversCount,
-      verified: verifiedCount,
-      price_move: priceMoveCount,
-      event_groups: eventGroupsCount,
-      actors: actorsCount,
-      links: linksCount,
-      sources: sourcesCount,
-    },
+    counts,
+    tableCounts: true,
   };
 }

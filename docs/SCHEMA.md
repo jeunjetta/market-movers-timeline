@@ -112,7 +112,7 @@ CREATE INDEX IF NOT EXISTS idx_movers_type ON movers (type);
 
 ### `verified`
 
-Append-only fact-check history. Each verification is immutable; updates create new rows.
+Fact-check rows for a mover. A v2 reload deletes the existing `verified` rows for each incoming `id_mover`, then inserts the sheet rows in the same transaction. The primary key still includes `created_at`, so the delete is what keeps a corrected timestamp from duplicating the row.
 
 ```sql
 CREATE TABLE IF NOT EXISTS verified (

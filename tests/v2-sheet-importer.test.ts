@@ -838,6 +838,104 @@ describe('end-to-end importV2Tabs', () => {
     assert.equal(result.success, false);
     assert.ok(result.errors.some((e) => e.message.includes('personal trading data')));
   });
+
+  it('reloads verified rows in place when the same data or a new created_at arrives', async () => {
+    const store = await memoryStore();
+    const base = {
+      movers: [{
+        id: 'm1',
+        start_at: '2026-12-01T10:00:00Z',
+        short_text: 'Public filing',
+        long_text: 'A public market event',
+        type: 'announcement',
+      }],
+      actors: [{
+        id: 'a1',
+        name: 'Desk',
+        entity_type: 'organisation',
+      }],
+    };
+    const original = {
+      ...base,
+      verified: [{
+        id_mover: 'm1',
+        id_verifier: 'a1',
+        created_at: '2026-12-01T12:00:00Z',
+        verified_by: 'Desk',
+        confidence: '80',
+        conclusion: 'confirmed',
+        short_text: 'First note',
+        long_text: 'Original verification',
+      }],
+    };
+    const first = await importV2Tabs(store, original);
+    const second = await importV2Tabs(store, original);
+    assert.equal(first.success, true, JSON.stringify(first.errors));
+    assert.equal(second.success, true, JSON.stringify(second.errors));
+    assert.equal(second.tableCounts, true);
+    assert.equal(second.counts.verified, 1);
+    assert.equal(await store.getTableCount('verified'), 1);
+
+    const replaced = await importV2Tabs(store, {
+      ...base,
+      verified: [{
+        id_mover: 'm1',
+        id_verifier: 'a1',
+        created_at: '2026-12-03T15:00:00Z',
+        verified_by: 'Desk',
+        confidence: '90',
+        conclusion: 'confirmed',
+        short_text: 'Corrected note',
+        long_text: 'Replacement verification',
+      }],
+    });
+    assert.equal(replaced.success, true, JSON.stringify(replaced.errors));
+    assert.equal(replaced.counts.verified, 1);
+    assert.equal(await store.getTableCount('verified'), 1);
+    const latest = await store.getLatestVerifications();
+    assert.equal(latest.length, 1);
+    assert.equal(latest[0]?.short_text, 'Corrected note');
+    assert.equal(latest[0]?.created_at?.toISOString(), '2026-12-03T15:00:00.000Z');
+  });
+
+  it('fails the import when verified rows for other movers remain', async () => {
+    const store = await memoryStore();
+    await store.insertVerified([{
+      id_mover: 'm-other',
+      id_verifier: 'a1',
+      created_at: new Date('2026-12-01T10:00:00Z'),
+      verified_by: 'Desk',
+      confidence: 50,
+      conclusion: 'pending',
+      short_text: 'Other mover',
+      long_text: 'Left in the table',
+    }]);
+    const result = await importV2Tabs(store, {
+      movers: [{
+        id: 'm1',
+        start_at: '2026-12-01T10:00:00Z',
+        short_text: 'Public filing',
+        long_text: 'A public market event',
+        type: 'announcement',
+      }],
+      actors: [{ id: 'a1', name: 'Desk', entity_type: 'organisation' }],
+      verified: [{
+        id_mover: 'm1',
+        id_verifier: 'a1',
+        created_at: '2026-12-02T12:00:00Z',
+        verified_by: 'Desk',
+        confidence: '70',
+        conclusion: 'confirmed',
+        short_text: 'Incoming note',
+        long_text: 'One incoming row',
+      }],
+    });
+    assert.equal(result.success, false);
+    assert.equal(result.tableCounts, true);
+    assert.match(result.errors[0]!.message, /verified table has 2 rows; input has 1/);
+    assert.equal(result.counts.verified, 2);
+    assert.equal(await store.getTableCount('verified'), 2);
+  });
 });
 
 describe('QUALIFY ROW_NUMBER and WITH RECURSIVE integration', () => {

@@ -698,7 +698,7 @@ describe('batch upsert helpers', () => {
     assert.equal(await store.getTableCount('movers'), 2);
   });
 
-  it('inserts verified rows append-only and skips duplicates', async () => {
+  it('replaces verified rows for each mover instead of appending', async () => {
     const store = await memoryStore();
     const verifications = [
       {
@@ -724,8 +724,17 @@ describe('batch upsert helpers', () => {
     ];
     await store.insertVerified(verifications);
     assert.equal(await store.getTableCount('verified'), 2);
-    await store.insertVerified([verifications[0]!]);
-    assert.equal(await store.getTableCount('verified'), 2, 'should not duplicate on conflict');
+    await store.insertVerified([{
+      ...verifications[0]!,
+      created_at: new Date('2026-12-03T10:00:00Z'),
+      short_text: 'Corrected verification',
+    }]);
+    assert.equal(await store.getTableCount('verified'), 1);
+    const latest = await store.getLatestVerifications();
+    assert.equal(latest.length, 1);
+    assert.equal(latest[0]?.id_verifier, 'analyst-1');
+    assert.equal(latest[0]?.short_text, 'Corrected verification');
+    assert.equal(latest[0]?.created_at?.toISOString(), '2026-12-03T10:00:00.000Z');
   });
 
   it('upserts price_move rows', async () => {

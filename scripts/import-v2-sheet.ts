@@ -124,8 +124,9 @@ export function formatV2ImportSummary(summary: V2ImportSummary, dryRun: boolean)
       : 'V2 import succeeded.'
     : 'V2 import failed.';
   const lines = [headline];
+  const prefix = !dryRun && summary.tableCounts ? 'table ' : '';
   for (const [tab, count] of Object.entries(summary.counts)) {
-    lines.push(`  ${tab}: ${count}`);
+    lines.push(`  ${prefix}${tab}: ${count}`);
   }
   for (const err of summary.errors) {
     const field = err.field ? ` ${err.field}` : '';

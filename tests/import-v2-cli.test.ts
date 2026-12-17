@@ -113,6 +113,8 @@ describe('directory import', () => {
       assert.equal(written.success, true);
       assert.equal(await store.getTableCount('movers'), 1);
       assert.match(formatV2ImportSummary(written, false), /V2 import succeeded/);
+      assert.match(formatV2ImportSummary(written, false), /table movers: 1/);
+      assert.match(formatV2ImportSummary(written, false), /table verified: 0/);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

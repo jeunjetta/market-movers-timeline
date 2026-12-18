@@ -46,4 +46,4 @@ Five triage states (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-
 
 ### Domain docs
 
-Single-context. Glossary: `docs/GLOSSARY.md`. Architecture decisions: ADR-001…ADR-007 in `docs/DESIGN_CHOICES.md`. See `docs/agents/domain.md`.
+Single-context. Glossary: `docs/GLOSSARY.md`. Architecture decisions: ADR-001…ADR-009 in `docs/DESIGN_CHOICES.md`. Every future data-definition or calculation decision is recorded there the same way, as an ADR. See `docs/agents/domain.md`.

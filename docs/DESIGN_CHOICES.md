@@ -23,6 +23,8 @@ Node Full-Stack Server (server.ts → server/index.ts)
 
 ## Architecture Decision Records
 
+**Recording rule.** Every data-definition or calculation decision is recorded in this file as an ADR, the same way as the records below.
+
 ### ADR-001: Calm Institutional Visual Palette (Zero Orange / Yellow)
 - **Context**: The finance timeline template used loud orange/yellow styling; user wanted a cleaner, calmer, trustworthy aesthetic that isn't overly stiff.
 - **Decision**: Cool neutral slate canvas (`#F7F9FB` / `#FFFFFF`), hairline borders (`#DDE4EC`), deep teal primary (`#0F766E`), steel indigo price curve (`#2546A6`), muted rose crimson negative shocks (`#BE123C`). Strictly zero orange/yellow accents, zero hand-drawn/cartoon aesthetics, and `tabular-nums` on all prices, percentages, and dates.
@@ -72,3 +74,14 @@ Node Full-Stack Server (server.ts → server/index.ts)
   6. **Cloud-supported extensions**: Leverage `fts` (full-text search on `short_text`/`long_text`), `json` (structured metadata), `parquet` (bulk export/import), and `excel` (spreadsheet ingestion) which are available on MotherDuck Cloud.
   7. **Delta-fetch for `price_bars`**: Subsequent fetches only request bars newer than the latest stored timestamp per ticker, falling back gracefully to full fetch if the DB is empty or disconnected.
 - **Consequences**: Historical price bars are durable and queryable without hitting upstream APIs. The schema supports future features (community submissions after Clerk auth #48, multi-ticker correlation analysis) while remaining compatible with local DuckPGQ graph algorithms. See `docs/SCHEMA.md` for full DDL, environment variable reference, and example queries.
+
+### ADR-009: How `price_move` Columns Are Calculated
+- **Context**: `price_move` stores a measured move in a ticker (see `docs/SCHEMA.md`), but the docs did not fix how its price columns are derived, how a point-in-time row sets its bounds, how timestamps are written in the source Google Sheet, or how a row is withdrawn. Karin approved the rules below on 19 Dec 2026. This record does not replace ADR-002. ADR-002 still governs the live chart's Coinbase `6h` and `1h` candles.
+- **Decision**:
+  1. **`price_before` and `price_after`.** `price_before` is the price at `start_at`. `price_after` is the price at `end_at`. Crypto (BTC) uses the Coinbase 1-minute candle at that timestamp. Where `price_before` was taken from an hourly candle, the hourly open is used for `price_after` too, so the two stay consistent. Equities (for example NVDA) use Yahoo Finance 5-minute candles.
+  2. **Deltas.** `price_delta = price_after - price_before`. `price_delta_pct = price_delta / price_before * 100`.
+  3. **`bounce_back`.** Values are `'yes'`, `'partial'`, or `'no'`. Look at the same length of time as the move (`end_at - start_at`) immediately after `end_at`, and measure how much of the move was retraced. `'yes'` means at least 50% retraced. `'partial'` means 25% to under 50%. `'no'` means under 25%.
+  4. **Point-in-time rows.** A point-in-time event (a trigger, or a market close price) uses the same timestamp for `start_at` and `end_at`. `start_at` is required. `end_at` may be null.
+  5. **Sheet timestamps.** Timestamps in the source Google Sheet are kept as plain ISO 8601 UTC text ending in `Z`, not spreadsheet datetime serials, because the CSV importer expects text.
+  6. **Rows to remove.** Rows to remove are marked in a `mark_for_delete` column rather than deleted, so they can also be dropped from MotherDuck.
+- **Consequences**: Sheet authors and later calculations use this ADR for those columns. `docs/SCHEMA.md` still comments `price_after` as "Price at end_at (or latest)" and does not list `mark_for_delete`; those lines were left as written. The retrace rule fixes the window and the 50% / 25% thresholds. It does not say which print inside that window is the retrace, what to do when `end_at` is null or the move has zero length, or what to do when `price_before` is 0.

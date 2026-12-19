@@ -203,7 +203,9 @@ CREATE TABLE edges (
 -- current INSERT/SELECT keeps working. The audit block is appended; created_at moves into it.
 -- submitter_id stays the Clerk user id (text). It is not an FK: the actors row for a new user
 -- may not exist yet. Join it with actors.clerk_user_id. created_by may hold that actor id.
--- reviewed_by / reviewed_at stay as the moderation record.
+-- created_by DEFAULT 'act-system-import' so the current visitor INSERT (which omits
+-- created_by) still succeeds after the v3 rebuild. reviewed_by / reviewed_at stay as
+-- the moderation record.
 CREATE TABLE pending_submissions (
   id                 VARCHAR PRIMARY KEY,
   submitter_id       VARCHAR NOT NULL,           -- Clerk user id
@@ -227,7 +229,9 @@ CREATE TABLE pending_submissions (
   payload_json       VARCHAR,
   staging      VARCHAR CHECK (staging IS NULL OR staging IN ('new','review','edit','delete','archive')),  -- NULL = live
   staging_note VARCHAR,
-  created_by VARCHAR NOT NULL, updated_by VARCHAR, verified_by VARCHAR,
+  -- DEFAULT keeps the current visitor INSERT working after rebuild: that statement
+  -- does not name created_by. The loader seeds act-system-import before any restore.
+  created_by VARCHAR NOT NULL DEFAULT 'act-system-import', updated_by VARCHAR, verified_by VARCHAR,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ, verified_at TIMESTAMPTZ
 );
 

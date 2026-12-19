@@ -187,12 +187,26 @@ test('tapping a marker docks the detail card in view and the chevron expands it'
   await host.scrollIntoViewIfNeeded();
   let markers = await isolatedMarkers(page, host);
   for (let i = 0; markers.length === 0 && i < 3; i += 1) {
+    const before = await windowRange(page);
+    const beforePixels = await page.getByTestId('chart-v2-marker').evaluateAll((els) =>
+      els.map((el) => `${el.getAttribute('data-event-id')}:${el.getAttribute('data-x')}`).join('|')
+    );
     await page.getByTestId('chart-v2-zoom-in').click();
-    await page.waitForTimeout(250);
+    await expect.poll(async () => (await windowRange(page)).start).not.toBe(before.start);
+    await expect
+      .poll(async () =>
+        page.getByTestId('chart-v2-marker').evaluateAll((els) =>
+          els.map((el) => `${el.getAttribute('data-event-id')}:${el.getAttribute('data-x')}`).join('|')
+        )
+      )
+      .not.toBe(beforePixels);
     markers = await isolatedMarkers(page, host);
   }
   expect(markers.length, 'no isolated marker to tap').toBeGreaterThan(0);
-  const target = markers[0];
+  const target = markers[0]!;
+  const mirror = page.locator(`[data-testid="chart-v2-marker"][data-event-id="${target.id}"]`);
+  await expect(mirror).toHaveAttribute('data-x', String(target.x));
+  await expect(mirror).toHaveAttribute('data-y', String(target.y));
 
   await host.click({ position: { x: target.x, y: target.y } });
   const card = page.getByTestId('chart-v2-detail-card');

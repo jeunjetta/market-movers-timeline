@@ -58,6 +58,7 @@ import {
   laneIndex,
   markerSize,
   markerSymbol,
+  nearestMarkerId,
   pickVisibleMarkers,
   zoomWindow,
   type TimeWindow,
@@ -146,6 +147,8 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
   const [cardEventId, setCardEventId] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<boolean>(false);
   const [pixels, setPixels] = useState<Record<string, MarkerPixel>>({});
+  const pixelsRef = useRef(pixels);
+  pixelsRef.current = pixels;
   const [renderMs, setRenderMs] = useState<number | null>(null);
   const [chartEpoch, setChartEpoch] = useState<number>(0);
 
@@ -237,6 +240,7 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
           label: {
             show: visible.labelledIds.has(ev.id),
             formatter: ev.shortLabel || ev.title,
+            silent: true,
           },
         };
       }),
@@ -504,6 +508,7 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
           data: [],
           label: {
             show: false,
+            silent: true,
             width: narrow ? 96 : 140,
             overflow: 'truncate',
             position: 'top',
@@ -513,7 +518,7 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
             fontWeight: 500,
           },
           labelLayout: { hideOverlap: true, moveOverlap: 'shiftX' },
-          emphasis: { scale: 1.25, label: { show: true } },
+          emphasis: { scale: 1.25, label: { show: true, silent: true } },
         },
       ],
     };
@@ -567,7 +572,12 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
       };
       const onClick = (params: ECElementEvent) => {
         if (params.seriesId !== 'events') return;
-        const id = (params.data as { id?: string } | undefined)?.id;
+        const raw = params.event?.event as { offsetX?: number; offsetY?: number } | undefined;
+        const fromPixel =
+          raw && Number.isFinite(raw.offsetX) && Number.isFinite(raw.offsetY)
+            ? nearestMarkerId(pixelsRef.current, Number(raw.offsetX), Number(raw.offsetY))
+            : null;
+        const id = fromPixel ?? (params.data as { id?: string } | undefined)?.id;
         if (!id) return;
         setCardEventId(id);
         setExpanded(false);

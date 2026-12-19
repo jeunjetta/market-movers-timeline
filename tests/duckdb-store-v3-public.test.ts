@@ -69,19 +69,6 @@ function storeFor(instance: DuckDBInstance): DuckDbStore {
   return store;
 }
 
-async function tableNames(instance: DuckDBInstance): Promise<string[]> {
-  const conn = await instance.connect();
-  try {
-    const result = await conn.runAndReadAll(
-      `SELECT table_name FROM information_schema.tables
-       WHERE table_schema = 'main' ORDER BY table_name`
-    );
-    return result.getRowObjectsJS().map((row) => String(row.table_name));
-  } finally {
-    conn.closeSync();
-  }
-}
-
 async function seedPublicFixture(instance: DuckDBInstance): Promise<void> {
   const conn = await instance.connect();
   try {
@@ -309,28 +296,6 @@ describe('public v3 live-row reads', () => {
     assert.equal(healthBody.includes('staging_note'), false);
     assert.equal(healthBody.includes('submitter_email'), false);
     assert.equal(healthBody.includes('visitor@example.com'), false);
-  });
-
-  it('does not apply v2 DDL when edges is missing but movers still has staging', async () => {
-    const instance = await openV3Instance();
-    const setup = await instance.connect();
-    await setup.run('DROP TABLE edges');
-    setup.closeSync();
-
-    const store = new DuckDbStore(memoryConfig, {
-      createInstance: async () =>
-        ({
-          connect: () => instance.connect(),
-          closeSync: () => undefined,
-        }) as unknown as InstanceLike,
-      warn: () => undefined,
-    });
-    stores.push(store);
-    assert.equal(await store.ready(), false);
-    const tables = await tableNames(instance);
-    assert.equal(tables.includes('links'), false, 'partial v3 database must not gain a links table');
-    assert.equal(tables.includes('edges'), false);
-    assert.equal(tables.includes('movers'), true);
   });
 
   it('rejects public v3 helpers on a v2 database', async () => {

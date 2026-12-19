@@ -467,6 +467,73 @@ export interface Source {
   created_at?: Date;
 }
 
+/** Public v3 rows omit `staging`, `staging_note`, and Clerk ids. */
+export interface PublicVerified {
+  id: string;
+  id_mover: string;
+  confidence: number;
+  conclusion: 'confirmed' | 'refuted' | 'inconclusive' | 'pending';
+  short_text: string;
+  long_text: string;
+  other_motive: string | null;
+  verified_by: string;
+  verified_at: Date;
+}
+
+export interface PublicPriceMove {
+  id: string;
+  ticker: string;
+  start_at: Date;
+  start_variance: number | null;
+  end_at: Date | null;
+  end_variance: number | null;
+  price_before: number | null;
+  price_after: number | null;
+  price_delta: number | null;
+  price_delta_pct: number | null;
+  bounce_back: 'yes' | 'partial' | 'no' | null;
+}
+
+export interface PublicEventGroup {
+  id: string;
+  short_text: string;
+  long_text: string | null;
+  group_type: string | null;
+  start_at: Date;
+  end_at: Date;
+}
+
+export interface PublicActor {
+  id: string;
+  name: string;
+  entity_type: string;
+  tags: string[];
+  credibility: string | null;
+  bio: string | null;
+}
+
+export interface PublicEdge {
+  id: string;
+  from_id: string;
+  from_type: string;
+  to_id: string;
+  to_type: string;
+  type: string;
+  skew: string | null;
+  confidence: number | null;
+  context_title: string | null;
+  context_at: Date | null;
+}
+
+export interface PublicSource {
+  id: string;
+  url: string;
+  publisher: string | null;
+  source_type: string | null;
+  title: string | null;
+  published_at: Date | null;
+}
+
 export interface PendingSubmission {
   id: string;
   submitter_id: string;
@@ -572,6 +639,26 @@ function clampMoversLimit(limit: number): number {
   if (!Number.isFinite(limit)) return 100;
   return Math.min(500, Math.max(1, Math.trunc(limit)));
 }
+
+/** An edge endpoint is public only when that node exists and `staging IS NULL`. */
+function liveEndpointSql(idExpr: string, typeExpr: string): string {
+  return `(
+    (${typeExpr} = 'mover' AND EXISTS (SELECT 1 FROM movers n WHERE n.id = ${idExpr} AND n.staging IS NULL))
+    OR (${typeExpr} = 'price_move' AND EXISTS (SELECT 1 FROM price_move n WHERE n.id = ${idExpr} AND n.staging IS NULL))
+    OR (${typeExpr} = 'event_group' AND EXISTS (SELECT 1 FROM event_groups n WHERE n.id = ${idExpr} AND n.staging IS NULL))
+    OR (${typeExpr} = 'actor' AND EXISTS (SELECT 1 FROM actors n WHERE n.id = ${idExpr} AND n.staging IS NULL))
+    OR (${typeExpr} = 'verified' AND EXISTS (SELECT 1 FROM verified n WHERE n.id = ${idExpr} AND n.staging IS NULL))
+    OR (${typeExpr} = 'source' AND EXISTS (SELECT 1 FROM sources n WHERE n.id = ${idExpr} AND n.staging IS NULL))
+  )`;
+}
+
+const PUBLIC_EDGE_WHERE = `e.staging IS NULL
+  AND ${liveEndpointSql('e.from_id', 'e.from_type')}
+  AND ${liveEndpointSql('e.to_id', 'e.to_type')}`;
+
+/** A verification is public only when it is live and its mover exists and is live. */
+const PUBLIC_VERIFIED_WHERE = `v.staging IS NULL
+  AND EXISTS (SELECT 1 FROM movers m WHERE m.id = v.id_mover AND m.staging IS NULL)`;
 
 const V3_EDITORIAL_TABLES = [
   'actors',
@@ -778,6 +865,10 @@ export class DuckDbStore implements PriceBarStore {
     if (!(await this.#columnExists('movers', 'staging'))) {
       throw new Error('incomplete v3 schema');
     }
+  }
+
+  #requireV3(): void {
+    if (this.#schema !== 'v3') throw new Error('public v3 reads require a v3 database');
   }
 
   /**
@@ -1599,17 +1690,25 @@ export class DuckDbStore implements PriceBarStore {
   async getV2TableCounts(): Promise<V2TableCounts> {
     const read = this.#requireRead();
     const conn = this.#inTransaction && this.#write ? this.#write : read;
-    const edgeTable = this.#schema === 'v3' ? 'edges' : 'links';
-    const result = await conn.runAndReadAll(
-      `SELECT
-         (SELECT count(*) FROM movers) AS movers,
-         (SELECT count(*) FROM verified) AS verified,
-         (SELECT count(*) FROM price_move) AS price_move,
-         (SELECT count(*) FROM event_groups) AS event_groups,
-         (SELECT count(*) FROM actors) AS actors,
-         (SELECT count(*) FROM ${edgeTable}) AS edge_count,
-         (SELECT count(*) FROM sources) AS sources`
-    );
+    const sql =
+      this.#schema === 'v3'
+        ? `SELECT
+             (SELECT count(*) FROM movers WHERE staging IS NULL) AS movers,
+             (SELECT count(*) FROM verified v WHERE ${PUBLIC_VERIFIED_WHERE}) AS verified,
+             (SELECT count(*) FROM price_move WHERE staging IS NULL) AS price_move,
+             (SELECT count(*) FROM event_groups WHERE staging IS NULL) AS event_groups,
+             (SELECT count(*) FROM actors WHERE staging IS NULL) AS actors,
+             (SELECT count(*) FROM edges e WHERE ${PUBLIC_EDGE_WHERE}) AS edge_count,
+             (SELECT count(*) FROM sources WHERE staging IS NULL) AS sources`
+        : `SELECT
+             (SELECT count(*) FROM movers) AS movers,
+             (SELECT count(*) FROM verified) AS verified,
+             (SELECT count(*) FROM price_move) AS price_move,
+             (SELECT count(*) FROM event_groups) AS event_groups,
+             (SELECT count(*) FROM actors) AS actors,
+             (SELECT count(*) FROM links) AS edge_count,
+             (SELECT count(*) FROM sources) AS sources`;
+    const result = await conn.runAndReadAll(sql);
     const row = result.getRowObjectsJS()[0] ?? {};
     const counts: V2TableCounts = {
       movers: toNumber(row.movers ?? 0),
@@ -1631,11 +1730,13 @@ export class DuckDbStore implements PriceBarStore {
   async getMovers(limit = 100): Promise<Mover[]> {
     const read = this.#requireRead();
     const capped = clampMoversLimit(limit);
+    const liveOnly = this.#schema === 'v3' ? 'WHERE staging IS NULL' : '';
     const result = await read.runAndReadAll(
       `SELECT id, content_hash, start_at, start_variance, end_at, end_variance,
               short_text, long_text, type, num_views, potential_impact, perceived_impact_pathway,
               created_at, updated_at
        FROM movers
+       ${liveOnly}
        ORDER BY start_at DESC, id ASC
        LIMIT $1`,
       [capped]
@@ -1655,6 +1756,148 @@ export class DuckDbStore implements PriceBarStore {
       perceived_impact_pathway: toOptionalString(row.perceived_impact_pathway),
       created_at: toDate(row.created_at) ?? undefined,
       updated_at: toDate(row.updated_at) ?? undefined,
+    }));
+  }
+
+  /**
+   * Live v3 verification rows whose mover is also live.
+   * A live verification of a staged or missing mover is hidden.
+   * `staging_note` is never selected.
+   */
+  async getPublicVerified(): Promise<PublicVerified[]> {
+    const read = this.#requireRead();
+    this.#requireV3();
+    const result = await read.runAndReadAll(
+      `SELECT v.id, v.id_mover, v.confidence, v.conclusion, v.short_text, v.long_text, v.other_motive,
+              v.verified_by, v.verified_at
+       FROM verified v
+       WHERE ${PUBLIC_VERIFIED_WHERE}
+       ORDER BY v.verified_at DESC, v.id ASC`
+    );
+    return result.getRowObjectsJS().map((row) => ({
+      id: String(row.id),
+      id_mover: String(row.id_mover),
+      confidence: toNumber(row.confidence),
+      conclusion: String(row.conclusion) as PublicVerified['conclusion'],
+      short_text: String(row.short_text ?? ''),
+      long_text: String(row.long_text ?? ''),
+      other_motive: toOptionalString(row.other_motive),
+      verified_by: String(row.verified_by ?? ''),
+      verified_at: toDate(row.verified_at) ?? new Date(0),
+    }));
+  }
+
+  /** Live v3 price-move rows. These annotate events; they are not timeline events. */
+  async getPublicPriceMoves(): Promise<PublicPriceMove[]> {
+    const read = this.#requireRead();
+    this.#requireV3();
+    const result = await read.runAndReadAll(
+      `SELECT id, ticker, start_at, start_variance, end_at, end_variance,
+              price_before, price_after, price_delta, price_delta_pct, bounce_back
+       FROM price_move
+       WHERE staging IS NULL
+       ORDER BY start_at DESC, id ASC`
+    );
+    return result.getRowObjectsJS().map((row) => ({
+      id: String(row.id),
+      ticker: String(row.ticker ?? ''),
+      start_at: toDate(row.start_at) ?? new Date(0),
+      start_variance: toOptionalNumber(row.start_variance),
+      end_at: toDate(row.end_at),
+      end_variance: toOptionalNumber(row.end_variance),
+      price_before: toOptionalNumber(row.price_before),
+      price_after: toOptionalNumber(row.price_after),
+      price_delta: toOptionalNumber(row.price_delta),
+      price_delta_pct: toOptionalNumber(row.price_delta_pct),
+      bounce_back: toOptionalString(row.bounce_back) as PublicPriceMove['bounce_back'],
+    }));
+  }
+
+  /** Live v3 event-group rows. */
+  async getPublicEventGroups(): Promise<PublicEventGroup[]> {
+    const read = this.#requireRead();
+    this.#requireV3();
+    const result = await read.runAndReadAll(
+      `SELECT id, short_text, long_text, group_type, start_at, end_at
+       FROM event_groups
+       WHERE staging IS NULL
+       ORDER BY start_at DESC, id ASC`
+    );
+    return result.getRowObjectsJS().map((row) => ({
+      id: String(row.id),
+      short_text: String(row.short_text ?? ''),
+      long_text: toOptionalString(row.long_text),
+      group_type: toOptionalString(row.group_type),
+      start_at: toDate(row.start_at) ?? new Date(0),
+      end_at: toDate(row.end_at) ?? new Date(0),
+    }));
+  }
+
+  /** Live v3 actor rows. Clerk ids stay off the public read. */
+  async getPublicActors(): Promise<PublicActor[]> {
+    const read = this.#requireRead();
+    this.#requireV3();
+    const result = await read.runAndReadAll(
+      `SELECT id, name, entity_type, tags, credibility, bio
+       FROM actors
+       WHERE staging IS NULL
+       ORDER BY id ASC`
+    );
+    return result.getRowObjectsJS().map((row) => ({
+      id: String(row.id),
+      name: String(row.name ?? ''),
+      entity_type: String(row.entity_type ?? ''),
+      tags: toStringList(row.tags) ?? [],
+      credibility: toOptionalString(row.credibility),
+      bio: toOptionalString(row.bio),
+    }));
+  }
+
+  /**
+   * Live v3 edges whose both ends are live.
+   * A live edge pointing at a staged or missing node is hidden.
+   */
+  async getPublicEdges(): Promise<PublicEdge[]> {
+    const read = this.#requireRead();
+    this.#requireV3();
+    const result = await read.runAndReadAll(
+      `SELECT e.id, e.from_id, e.from_type, e.to_id, e.to_type, e.type,
+              e.skew, e.confidence, e.context_title, e.context_at
+       FROM edges e
+       WHERE ${PUBLIC_EDGE_WHERE}
+       ORDER BY e.id ASC`
+    );
+    return result.getRowObjectsJS().map((row) => ({
+      id: String(row.id),
+      from_id: String(row.from_id),
+      from_type: String(row.from_type),
+      to_id: String(row.to_id),
+      to_type: String(row.to_type),
+      type: String(row.type),
+      skew: toOptionalString(row.skew),
+      confidence: toOptionalNumber(row.confidence),
+      context_title: toOptionalString(row.context_title),
+      context_at: toDate(row.context_at),
+    }));
+  }
+
+  /** Live v3 source rows. */
+  async getPublicSources(): Promise<PublicSource[]> {
+    const read = this.#requireRead();
+    this.#requireV3();
+    const result = await read.runAndReadAll(
+      `SELECT id, url, publisher, source_type, title, published_at
+       FROM sources
+       WHERE staging IS NULL
+       ORDER BY id ASC`
+    );
+    return result.getRowObjectsJS().map((row) => ({
+      id: String(row.id),
+      url: String(row.url ?? ''),
+      publisher: toOptionalString(row.publisher),
+      source_type: toOptionalString(row.source_type),
+      title: toOptionalString(row.title),
+      published_at: toDate(row.published_at),
     }));
   }
 

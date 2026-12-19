@@ -227,6 +227,76 @@ describe('v3 public display names', () => {
     }
   });
 
+  it('hides names of staged, missing and email-like actors', async () => {
+    const instance = await DuckDBInstance.create(':memory:');
+    instances.push(instance);
+    const setup = await instance.connect();
+    await setup.run(SCHEMA_SQL);
+    const loaded = await loadV3Sheet(setup, { tabs: FIXTURE_TABS });
+    setup.closeSync();
+    assert.equal(loaded.success, true, loaded.errors.map((error) => error.message).join(' | '));
+
+    const extra = await instance.connect();
+    await extra.run(`
+      INSERT INTO actors (id, name, entity_type, tags, created_by, staging, staging_note)
+      VALUES
+        ('act-deleted', 'Deleted Person', 'person', [], 'act-system-import', 'delete', 'gone'),
+        ('act-review', 'Review Person', 'person', [], 'act-system-import', 'review', 'hold'),
+        ('act-email', 'someone@example.com', 'person', ['registered_user'], 'act-system-import', NULL, NULL)
+    `);
+    await extra.run(`
+      INSERT INTO movers (id, start_at, short_text, long_text, type, created_by, updated_by, verified_by, staging)
+      VALUES
+        ('m-staged-names', '2026-12-04T10:00:00Z', 'Staged names', 'Body', 'announcement', 'act-karin', 'act-deleted', 'act-review', NULL),
+        ('m-missing-name', '2026-12-05T10:00:00Z', 'Missing name', 'Body', 'announcement', 'act-ghost', NULL, NULL, NULL),
+        ('m-email-name', '2026-12-06T10:00:00Z', 'Email name', 'Body', 'announcement', 'act-email', NULL, NULL, NULL)
+    `);
+    await extra.run(`
+      INSERT INTO verified (id, id_mover, confidence, conclusion, short_text, long_text, created_by, verified_by, verified_at, staging)
+      VALUES
+        ('ver-deleted', 'm-staged-names', 70, 'confirmed', 'Deleted verifier', 'Details', 'act-karin', 'act-deleted', '2026-12-04T12:00:00Z', NULL),
+        ('ver-review-actor', 'm-staged-names', 60, 'pending', 'Review verifier', 'Details', 'act-karin', 'act-review', '2026-12-04T11:00:00Z', NULL)
+    `);
+    extra.closeSync();
+
+    const store = new DuckDbStore(memoryConfig, {
+      createInstance: async () => instance as unknown as InstanceLike,
+      warn: () => undefined,
+    });
+    stores.push(store);
+    assert.equal(await store.ready(), true);
+
+    const movers = await store.getPublicMovers(50);
+    const stagedNames = movers.find((row) => row.id === 'm-staged-names');
+    assert.equal(stagedNames?.created_by_name, 'Karin');
+    assert.equal(stagedNames?.updated_by_name, null);
+    assert.equal(stagedNames?.verified_by_name, null);
+    assert.equal(movers.find((row) => row.id === 'm-missing-name')?.created_by_name, null);
+    assert.equal(movers.find((row) => row.id === 'm-email-name')?.created_by_name, null);
+
+    const verified = await store.getPublicVerified();
+    assert.equal(verified.find((row) => row.id === 'ver-deleted')?.verified_by_name, null);
+    assert.equal(verified.find((row) => row.id === 'ver-review-actor')?.verified_by_name, null);
+
+    const lookup = await store.getPublicVerificationLookup('m-staged-names');
+    assert.equal(lookup.latest?.verified_by_name, null);
+    assert.deepEqual(
+      lookup.history.map((row) => row.verified_by_name),
+      [null, null]
+    );
+
+    const actors = await store.getPublicActors();
+    assert.equal(actors.some((row) => row.id === 'act-deleted'), false);
+    assert.equal(actors.some((row) => row.id === 'act-review'), false);
+    assert.equal(actors.find((row) => row.id === 'act-email')?.name, null);
+
+    const raw = JSON.stringify({ movers, verified, lookup, actors });
+    assert.equal(raw.includes('Deleted Person'), false);
+    assert.equal(raw.includes('Review Person'), false);
+    assert.equal(raw.includes('someone@example.com'), false);
+    assert.equal(raw.includes('act-ghost'), false);
+  });
+
   it('rejects display-name helpers on a v2 database', async () => {
     const store = new DuckDbStore(memoryConfig, { warn: () => undefined });
     stores.push(store);

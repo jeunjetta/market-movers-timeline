@@ -534,7 +534,7 @@ export interface PublicEventGroup extends PublicAuditNames {
 
 export interface PublicActor extends PublicAuditNames {
   id: string;
-  name: string;
+  name: string | null;
   entity_type: string;
   tags: string[];
   credibility: string | null;
@@ -689,23 +689,36 @@ const PUBLIC_EDGE_WHERE = `e.staging IS NULL
 const PUBLIC_VERIFIED_WHERE = `v.staging IS NULL
   AND EXISTS (SELECT 1 FROM movers m WHERE m.id = v.id_mover AND m.staging IS NULL)`;
 
-/** Resolve audit actor ids to display names. Missing actors become null, never the raw id. */
+/** Resolve audit actor ids to display names. Missing or staged actors become null, never the raw id. */
 function auditNameJoins(alias: string): string {
   return `
-    LEFT JOIN actors creator ON creator.id = ${alias}.created_by
-    LEFT JOIN actors updater ON updater.id = ${alias}.updated_by
-    LEFT JOIN actors verifier ON verifier.id = ${alias}.verified_by`;
+    LEFT JOIN actors creator ON creator.id = ${alias}.created_by AND creator.staging IS NULL
+    LEFT JOIN actors updater ON updater.id = ${alias}.updated_by AND updater.staging IS NULL
+    LEFT JOIN actors verifier ON verifier.id = ${alias}.verified_by AND verifier.staging IS NULL`;
 }
 
 const AUDIT_NAME_SELECT = `creator.name AS created_by_name,
               updater.name AS updated_by_name,
               verifier.name AS verified_by_name`;
 
+/** True when a public name looks like an email address and must stay hidden. */
+function looksLikeEmail(value: string): boolean {
+  const at = value.indexOf('@');
+  return at > 0 && value.indexOf('.', at + 1) > at + 1 && !/\s/.test(value);
+}
+
+/** Public display name, or null when the actor is missing, staged, or named like an email. */
+function publicDisplayName(value: unknown): string | null {
+  const name = toOptionalString(value);
+  if (name === null || looksLikeEmail(name)) return null;
+  return name;
+}
+
 function auditNames(row: Record<string, unknown>): PublicAuditNames {
   return {
-    created_by_name: toOptionalString(row.created_by_name),
-    updated_by_name: toOptionalString(row.updated_by_name),
-    verified_by_name: toOptionalString(row.verified_by_name),
+    created_by_name: publicDisplayName(row.created_by_name),
+    updated_by_name: publicDisplayName(row.updated_by_name),
+    verified_by_name: publicDisplayName(row.verified_by_name),
   };
 }
 
@@ -1966,7 +1979,7 @@ export class DuckDbStore implements PriceBarStore {
     );
     return result.getRowObjectsJS().map((row) => ({
       id: String(row.id),
-      name: String(row.name ?? ''),
+      name: publicDisplayName(row.name),
       entity_type: String(row.entity_type ?? ''),
       tags: toStringList(row.tags) ?? [],
       credibility: toOptionalString(row.credibility),

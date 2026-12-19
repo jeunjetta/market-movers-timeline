@@ -403,7 +403,7 @@ function tradeQuantityIsPersonal(text: string, extra?: ReadonlySet<string>): boo
   return false;
 }
 
-function isPrivacyViolatingFieldName(key: string): string | null {
+export function isPrivacyViolatingFieldName(key: string): string | null {
   const lowerKey = key.toLowerCase().replace(/[_\-\s]/g, '');
   for (const blocked of PRIVACY_BLOCKLIST_FIELDS) {
     const normalizedBlocked = blocked.replace(/[_\-\s]/g, '');
@@ -414,7 +414,7 @@ function isPrivacyViolatingFieldName(key: string): string | null {
   return null;
 }
 
-function isPrivacyViolatingContent(text: string, options?: PrivacyCheckOptions): string | null {
+export function isPrivacyViolatingContent(text: string, options?: PrivacyCheckOptions): string | null {
   const institutions = options?.publicInstitutions;
   if (possessiveHoldingIsPersonal(text, institutions) || tradeQuantityIsPersonal(text, institutions)) {
     return `Content appears to contain personal portfolio/trading data`;
@@ -427,7 +427,7 @@ function isPrivacyViolatingContent(text: string, options?: PrivacyCheckOptions):
   return null;
 }
 
-function isPrivacyViolatingRow(row: Record<string, unknown>, options?: PrivacyCheckOptions): string | null {
+export function isPrivacyViolatingRow(row: Record<string, unknown>, options?: PrivacyCheckOptions): string | null {
   for (const [key, value] of Object.entries(row)) {
     const fieldViolation = isPrivacyViolatingFieldName(key);
     if (fieldViolation) return fieldViolation;
@@ -440,7 +440,7 @@ function isPrivacyViolatingRow(row: Record<string, unknown>, options?: PrivacyCh
   return null;
 }
 
-function isPrivacyViolatingHeaders(headers: string[]): string | null {
+export function isPrivacyViolatingHeaders(headers: string[]): string | null {
   for (const header of headers) {
     const violation = isPrivacyViolatingFieldName(header);
     if (violation) return violation;

@@ -701,10 +701,9 @@ const AUDIT_NAME_SELECT = `creator.name AS created_by_name,
               updater.name AS updated_by_name,
               verifier.name AS verified_by_name`;
 
-/** True when a public name looks like an email address and must stay hidden. */
+/** True when a public name contains `@` or full-width `＠` and must stay hidden. */
 function looksLikeEmail(value: string): boolean {
-  const at = value.indexOf('@');
-  return at > 0 && value.indexOf('.', at + 1) > at + 1 && !/\s/.test(value);
+  return value.includes('@') || value.includes('＠');
 }
 
 /** Public display name, or null when the actor is missing, staged, or named like an email. */

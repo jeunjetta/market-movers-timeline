@@ -242,14 +242,18 @@ describe('v3 public display names', () => {
       VALUES
         ('act-deleted', 'Deleted Person', 'person', [], 'act-system-import', 'delete', 'gone'),
         ('act-review', 'Review Person', 'person', [], 'act-system-import', 'review', 'hold'),
-        ('act-email', 'someone@example.com', 'person', ['registered_user'], 'act-system-import', NULL, NULL)
+        ('act-email', 'someone@example.com', 'person', ['registered_user'], 'act-system-import', NULL, NULL),
+        ('act-localhost', 'user@localhost', 'person', ['registered_user'], 'act-system-import', NULL, NULL),
+        ('act-fullwidth', 'x＠y.com', 'person', ['registered_user'], 'act-system-import', NULL, NULL)
     `);
     await extra.run(`
       INSERT INTO movers (id, start_at, short_text, long_text, type, created_by, updated_by, verified_by, staging)
       VALUES
         ('m-staged-names', '2026-12-04T10:00:00Z', 'Staged names', 'Body', 'announcement', 'act-karin', 'act-deleted', 'act-review', NULL),
         ('m-missing-name', '2026-12-05T10:00:00Z', 'Missing name', 'Body', 'announcement', 'act-ghost', NULL, NULL, NULL),
-        ('m-email-name', '2026-12-06T10:00:00Z', 'Email name', 'Body', 'announcement', 'act-email', NULL, NULL, NULL)
+        ('m-email-name', '2026-12-06T10:00:00Z', 'Email name', 'Body', 'announcement', 'act-email', NULL, NULL, NULL),
+        ('m-localhost-name', '2026-12-07T10:00:00Z', 'Localhost name', 'Body', 'announcement', 'act-localhost', NULL, NULL, NULL),
+        ('m-fullwidth-name', '2026-12-08T10:00:00Z', 'Fullwidth name', 'Body', 'announcement', 'act-fullwidth', NULL, NULL, NULL)
     `);
     await extra.run(`
       INSERT INTO verified (id, id_mover, confidence, conclusion, short_text, long_text, created_by, verified_by, verified_at, staging)
@@ -273,6 +277,8 @@ describe('v3 public display names', () => {
     assert.equal(stagedNames?.verified_by_name, null);
     assert.equal(movers.find((row) => row.id === 'm-missing-name')?.created_by_name, null);
     assert.equal(movers.find((row) => row.id === 'm-email-name')?.created_by_name, null);
+    assert.equal(movers.find((row) => row.id === 'm-localhost-name')?.created_by_name, null);
+    assert.equal(movers.find((row) => row.id === 'm-fullwidth-name')?.created_by_name, null);
 
     const verified = await store.getPublicVerified();
     assert.equal(verified.find((row) => row.id === 'ver-deleted')?.verified_by_name, null);
@@ -289,11 +295,15 @@ describe('v3 public display names', () => {
     assert.equal(actors.some((row) => row.id === 'act-deleted'), false);
     assert.equal(actors.some((row) => row.id === 'act-review'), false);
     assert.equal(actors.find((row) => row.id === 'act-email')?.name, null);
+    assert.equal(actors.find((row) => row.id === 'act-localhost')?.name, null);
+    assert.equal(actors.find((row) => row.id === 'act-fullwidth')?.name, null);
 
     const raw = JSON.stringify({ movers, verified, lookup, actors });
     assert.equal(raw.includes('Deleted Person'), false);
     assert.equal(raw.includes('Review Person'), false);
     assert.equal(raw.includes('someone@example.com'), false);
+    assert.equal(raw.includes('user@localhost'), false);
+    assert.equal(raw.includes('x＠y.com'), false);
     assert.equal(raw.includes('act-ghost'), false);
   });
 

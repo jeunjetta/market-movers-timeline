@@ -24,6 +24,7 @@ import {
   type PricePoint,
 } from '../types/market-graph';
 import {
+  eventEasternDate,
   formatBtcPrice,
   formatEventTime,
   formatPct,
@@ -457,7 +458,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
                   className="w-full text-left p-2.5 rounded-lg border border-[#E5ECF2] hover:border-[#0F766E] bg-white transition-colors"
                 >
                   <div className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-[#526478] mb-0.5">
-                    <span>{formatShortDate(ev.date)}</span>
+                    <span>{formatShortDate(eventEasternDate(ev))}</span>
                     <span
                       className={
                         (ev.btcMove24hPct ?? 0) < 0
@@ -490,7 +491,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
   // 3. DATE NODE INSPECTOR
   if (selectedDate) {
     const dayEvents = allEvents
-      .filter((e) => e.date === selectedDate)
+      .filter((e) => eventEasternDate(e) === selectedDate)
       .sort((a, b) => a.timestampMs - b.timestampMs);
 
     return (
@@ -502,8 +503,8 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
           </div>
           <h2 className="text-base font-bold text-[#142130]">{formatShortDate(selectedDate)}</h2>
           <p className="text-xs text-[#526478]">
-            {dayEvents.length} {dayEvents.length === 1 ? 'event' : 'events'} recorded on this UTC
-            date
+            {dayEvents.length} {dayEvents.length === 1 ? 'event' : 'events'} recorded on this US
+            Eastern date
           </p>
         </div>
 
@@ -629,7 +630,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1.5 text-[11px] font-mono text-[#526478] tabular-nums">
           <button
             type="button"
-            onClick={() => onSelectDate(selectedEvent.date)}
+            onClick={() => onSelectDate(eventEasternDate(selectedEvent))}
             className="inline-flex items-center gap-1 hover:text-[#2546A6] underline decoration-[#CBD5E1] underline-offset-2"
           >
             <Calendar className="w-3 h-3" />
@@ -787,7 +788,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
                       className="text-left min-w-0 flex-1"
                     >
                       <span className="block text-[10.5px] font-mono text-[#526478]">
-                        {formatShortDate(src.date)} · {RELATION_LABELS[ed.type]}
+                        {formatShortDate(eventEasternDate(src))} · {RELATION_LABELS[ed.type]}
                       </span>
                       <span
                         className="block text-xs font-semibold text-[#142130] hover:text-[#0F766E] truncate"
@@ -831,7 +832,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
                       className="text-left min-w-0 flex-1"
                     >
                       <span className="block text-[10.5px] font-mono text-[#BE123C]">
-                        {RELATION_LABELS[ed.type]} → {formatShortDate(tgt.date)}
+                        {RELATION_LABELS[ed.type]} → {formatShortDate(eventEasternDate(tgt))}
                       </span>
                       <span
                         className="block text-xs font-semibold text-[#142130] hover:text-[#0F766E] truncate"
@@ -945,7 +946,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
                 .filter((e) => e.id !== selectedEvent.id)
                 .map((e) => (
                   <option key={e.id} value={e.id} title={eventTitleTooltip(e.shortLabel, e)}>
-                    {e.date} — {e.shortLabel}
+                    {eventEasternDate(e)} — {e.shortLabel}
                   </option>
                 ))}
             </select>

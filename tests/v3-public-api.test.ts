@@ -322,7 +322,14 @@ describe('public /api/v3 routes', () => {
 
     const posted = await fetch(`${base}/api/v3/movers`, { method: 'POST' });
     assert.equal(posted.status, 405);
-    assert.equal(posted.headers.get('allow'), 'GET');
+    assert.equal(posted.headers.get('allow'), 'GET, HEAD');
+
+    const headed = await fetch(`${base}/api/v3/movers`, { method: 'HEAD' });
+    assert.equal(headed.status, 200);
+    assert.equal(await headed.text(), '');
+    const headedLookup = await fetch(`${base}/api/v3/movers/m-bot/verification`, { method: 'HEAD' });
+    assert.equal(headedLookup.status, 200);
+    assert.equal(await headedLookup.text(), '');
 
     const badLimit = await fetch(`${base}/api/v3/movers?limit=abc`);
     assert.equal(badLimit.status, 400);
@@ -339,6 +346,19 @@ describe('public /api/v3 routes', () => {
 
     const blank = await fetch(`${base}/api/v3/movers/%20/verification`);
     assert.equal(blank.status, 400);
+
+    const malformed = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+      const req = http.get(`${base}/api/v3/movers/%E0%A4%A/verification`, (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk) => chunks.push(chunk as Buffer));
+        res.on('end', () =>
+          resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') })
+        );
+      });
+      req.on('error', reject);
+    });
+    assert.equal(malformed.status, 400);
+    assert.match(malformed.body, /malformed/);
 
     const v2Store = new DuckDbStore(memoryConfig, { warn: () => undefined });
     stores.push(v2Store);

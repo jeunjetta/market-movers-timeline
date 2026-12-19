@@ -134,7 +134,7 @@ function buildCorsHeaders(req?: http.IncomingMessage): Record<string, string> {
         return {
           'Access-Control-Allow-Origin': origin,
           'Vary': 'Origin',
-          'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
+          'Access-Control-Allow-Methods': 'GET, HEAD, POST, PATCH, DELETE, OPTIONS',
           'Access-Control-Allow-Headers': 'Content-Type, Authorization',
         };
       }
@@ -152,6 +152,10 @@ export function sendJson(res: http.ServerResponse, statusCode: number, body: unk
     ...buildCorsHeaders(req),
     'Cache-Control': 'no-store',
   });
+  if ((req?.method ?? 'GET') === 'HEAD') {
+    res.end();
+    return;
+  }
   res.end(payload);
 }
 
@@ -573,11 +577,11 @@ export function createApiHandler(
     }
 
     if (pathname.startsWith('/api/v3')) {
-      if (method !== 'GET') {
+      if (method !== 'GET' && method !== 'HEAD') {
         res.writeHead(405, {
           'Content-Type': 'application/json; charset=utf-8',
           ...buildCorsHeaders(req),
-          Allow: 'GET',
+          Allow: 'GET, HEAD',
           'Cache-Control': 'no-store',
         });
         res.end(JSON.stringify({ ok: false, error: 'Method not allowed' }));
@@ -640,7 +644,13 @@ export function createApiHandler(
           sendJson(res, 200, { ok: true, verified, count: verified.length }, req);
           return true;
         }
-        const idMover = decodeURIComponent(verificationMatch?.[1] ?? '').trim();
+        let idMover = '';
+        try {
+          idMover = decodeURIComponent(verificationMatch?.[1] ?? '').trim();
+        } catch {
+          sendJson(res, 400, { ok: false, error: 'mover id is malformed' }, req);
+          return true;
+        }
         if (!idMover) {
           sendJson(res, 400, { ok: false, error: 'mover id is required' }, req);
           return true;

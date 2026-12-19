@@ -12,6 +12,7 @@ import type {
   MarketGraphEdge,
   PricePoint,
 } from '../types/market-graph';
+import { easternParts, ET_ZONE } from './et-ticks';
 
 export function parseIsoDateMs(dateStr: string): number {
   const parts = dateStr.split('-').map(Number);
@@ -32,17 +33,31 @@ export function formatShortDate(dateStr: string): string {
   }).format(new Date(ms));
 }
 
+/** US Eastern calendar date (`YYYY-MM-DD`) for an instant, or `''` when the instant is invalid. */
+export function easternDateKey(ms: number): string {
+  const parts = easternParts(ms);
+  if (!parts) return '';
+  return `${parts.year}-${String(parts.month).padStart(2, '0')}-${String(parts.day).padStart(2, '0')}`;
+}
+
+/** Date-node / feed key for an event: the US Eastern calendar day of `timestampMs`. */
+export function eventEasternDate(ev: Pick<MarketEventNode, 'timestampMs' | 'date'>): string {
+  return easternDateKey(ev.timestampMs) || ev.date;
+}
+
 export function formatAxisDate(ms: number, spanDays: number): string {
+  const parts = easternParts(ms);
+  if (!parts) return '';
   const d = new Date(ms);
-  const yr = d.getUTCFullYear();
+  const yr = parts.year;
   const monthDay = new Intl.DateTimeFormat('en-US', {
     month: 'short',
     day: 'numeric',
-    timeZone: 'UTC',
+    timeZone: ET_ZONE,
   }).format(d);
 
   if (spanDays <= 4) {
-    const hh = String(d.getUTCHours()).padStart(2, '0');
+    const hh = String(parts.hour).padStart(2, '0');
     return `${monthDay} ${hh}:00`;
   }
   if (spanDays <= 180) {
@@ -50,12 +65,29 @@ export function formatAxisDate(ms: number, spanDays: number): string {
   }
   const month = new Intl.DateTimeFormat('en-US', {
     month: 'short',
-    timeZone: 'UTC',
+    timeZone: ET_ZONE,
   }).format(d);
   return `${month} '${String(yr).slice(-2)}`;
 }
 
-export function formatEventTime(ev: MarketEventNode, tz: DisplayTimezone): string {
+/** Ledger CSV time columns: the site's selected zone, then UTC alongside. */
+export function ledgerCsvTimes(
+  ev: Pick<MarketEventNode, 'displayTimeUtc' | 'displayTimeAedt' | 'displayTimeEt'>,
+  tz: DisplayTimezone
+): { selectedHeader: string; selected: string; utc: string } {
+  const selectedHeader =
+    tz === 'UTC' ? 'Date/time (UTC)' : tz === 'AEDT' ? 'Date/time (AEDT, UTC+11)' : 'Date/time (US Eastern)';
+  return {
+    selectedHeader,
+    selected: formatEventTime(ev, tz),
+    utc: ev.displayTimeUtc,
+  };
+}
+
+export function formatEventTime(
+  ev: Pick<MarketEventNode, 'displayTimeUtc' | 'displayTimeAedt' | 'displayTimeEt'>,
+  tz: DisplayTimezone
+): string {
   if (tz === 'AEDT') return ev.displayTimeAedt || ev.displayTimeUtc;
   if (tz === 'ET') return ev.displayTimeEt || ev.displayTimeUtc;
   return ev.displayTimeUtc;
@@ -155,9 +187,10 @@ export function buildFullNetworkGraph(
   // 1. Date Nodes
   const byDate = new Map<string, MarketEventNode[]>();
   for (const ev of events) {
-    const list = byDate.get(ev.date) ?? [];
+    const day = eventEasternDate(ev);
+    const list = byDate.get(day) ?? [];
     list.push(ev);
-    byDate.set(ev.date, list);
+    byDate.set(day, list);
   }
   const dateNodes: DateGraphNode[] = [];
   for (const [d, evs] of Array.from(byDate.entries()).sort((a, b) => a[0].localeCompare(b[0]))) {
@@ -388,7 +421,7 @@ export function getDatasetSummaryStats(dataset: MarketGraphDataset): {
   uniqueEntities: number;
   entityRelationsCount: number;
 } {
-  const uniqueDates = new Set(dataset.events.map((e) => e.date)).size;
+  const uniqueDates = new Set(dataset.events.map((e) => eventEasternDate(e))).size;
   const uniqueEntities = new Set([
     ...dataset.events.flatMap((e) => e.entities),
     ...dataset.entityProfiles.map((p) => p.name),

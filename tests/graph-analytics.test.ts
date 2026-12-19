@@ -3,11 +3,14 @@ import { describe, it } from 'node:test';
 import {
   buildFullNetworkGraph,
   discoverPotentialRelationships,
+  easternDateKey,
+  eventEasternDate,
   formatAxisDate,
   formatBtcPrice,
   formatEventTime,
   formatPct,
   formatShortDate,
+  ledgerCsvTimes,
   getDatasetSummaryStats,
   getEventPriceWindow,
   interpolateBtcPrice,
@@ -48,14 +51,27 @@ describe('formatAxisDate', () => {
       assert.doesNotMatch(label, AMBIGUOUS_AXIS);
       assert.equal(label.includes(', 21'), false);
     }
-    assert.equal(formatAxisDate(Date.UTC(2026, 1, 7, 8, 30), 4), 'Feb 7 08:00');
+    assert.equal(formatAxisDate(Date.UTC(2026, 1, 7, 8, 30), 4), 'Feb 7 03:00');
     assert.equal(formatAxisDate(Date.UTC(2026, 1, 7, 8, 30), 5), 'Feb 7');
-    assert.equal(formatAxisDate(Date.UTC(2026, 1, 7), 180), 'Feb 7');
-    assert.equal(formatAxisDate(Date.UTC(2026, 8, 1), 181), "Sep '26");
+    assert.equal(formatAxisDate(Date.UTC(2026, 1, 7), 180), 'Feb 6');
+    assert.equal(formatAxisDate(Date.UTC(2026, 8, 1), 181), "Aug '26");
     assert.equal(formatAxisDate(Date.UTC(2021, 1, 7, 15), 10), "Feb 7 '21");
     assert.equal(formatAxisDate(Date.UTC(2021, 1, 7), 400), "Feb '21");
-    assert.equal(formatAxisDate(Date.UTC(2027, 1, 7), 90), "Feb 7 '27");
-    assert.equal(formatAxisDate(Date.UTC(2100, 1, 7), 30), "Feb 7 '00");
+    assert.equal(formatAxisDate(Date.UTC(2027, 1, 7), 90), "Feb 6 '27");
+    assert.equal(formatAxisDate(Date.UTC(2100, 1, 7), 30), "Feb 6 '00");
+    assert.equal(formatAxisDate(Number.NaN, 4), '');
+  });
+
+  it('formats axis labels in US Eastern across DST boundaries', () => {
+    // 2026-03-08 spring forward: 01:30 EST, then 03:30 EDT (02:30 does not exist).
+    assert.equal(formatAxisDate(Date.parse('2026-03-08T06:30:00.000Z'), 2), 'Mar 8 01:00');
+    assert.equal(formatAxisDate(Date.parse('2026-03-08T07:30:00.000Z'), 2), 'Mar 8 03:00');
+    // 2026-11-01 fall back: 01:30 occurs twice, first as EDT then as EST.
+    assert.equal(formatAxisDate(Date.parse('2026-11-01T05:30:00.000Z'), 2), 'Nov 1 01:00');
+    assert.equal(formatAxisDate(Date.parse('2026-11-01T06:30:00.000Z'), 2), 'Nov 1 01:00');
+    assert.equal(easternDateKey(Date.parse('2026-03-08T04:30:00.000Z')), '2026-03-07');
+    assert.equal(easternDateKey(Date.parse('2026-11-01T04:30:00.000Z')), '2026-11-01');
+    assert.equal(easternDateKey(Number.NaN), '');
   });
 });
 
@@ -70,6 +86,24 @@ describe('price and date formatting', () => {
     assert.equal(formatEventTime(sample, 'ET'), 'shown ET');
     assert.equal(formatEventTime(sample, 'AEDT'), sample.displayTimeUtc);
     assert.equal(formatEventTime({ ...sample, displayTimeUtc: 'shown UTC' }, 'UTC'), 'shown UTC');
+
+    const timed = event({
+      id: 'csv',
+      displayTimeUtc: '2026-12-04 12:00 UTC',
+      displayTimeAedt: '2026-12-04 23:00 AEDT',
+      displayTimeEt: '2026-12-04 07:00 EST',
+    });
+    assert.deepEqual(ledgerCsvTimes(timed, 'ET'), {
+      selectedHeader: 'Date/time (US Eastern)',
+      selected: '2026-12-04 07:00 EST',
+      utc: '2026-12-04 12:00 UTC',
+    });
+    assert.equal(ledgerCsvTimes(timed, 'UTC').selectedHeader, 'Date/time (UTC)');
+    assert.equal(ledgerCsvTimes(timed, 'UTC').selected, '2026-12-04 12:00 UTC');
+    assert.equal(ledgerCsvTimes(timed, 'AEDT').selectedHeader, 'Date/time (AEDT, UTC+11)');
+    assert.equal(ledgerCsvTimes(timed, 'AEDT').selected, '2026-12-04 23:00 AEDT');
+    assert.equal(eventEasternDate({ timestampMs: Date.parse('2026-12-04T02:00:00.000Z'), date: '2026-12-04' }), '2026-12-03');
+    assert.equal(eventEasternDate({ timestampMs: Number.NaN, date: '2026-12-04' }), '2026-12-04');
 
     assert.equal(formatBtcPrice(null), '—');
     assert.equal(formatBtcPrice(0), '—');
@@ -414,6 +448,16 @@ describe('buildFullNetworkGraph', () => {
     assert.equal(graph.dateNodes.length, 1);
     assert.equal(graph.dateNodes[0]?.eventCount, 2);
     assert.equal(graph.dateNodes[0]?.id, 'date:2026-12-03');
+
+    const lateUtc = event({
+      id: 'late',
+      date: '2026-12-04',
+      timestampMs: Date.parse('2026-12-04T02:00:00.000Z'),
+      title: 'Late UTC evening',
+    });
+    const etGraph = buildFullNetworkGraph([lateUtc], [], [], []);
+    assert.equal(etGraph.dateNodes[0]?.id, 'date:2026-12-03');
+    assert.equal(etGraph.dateNodes[0]?.date, '2026-12-03');
     assert.equal(graph.edges.some((edge) => edge.id === 'drop'), false);
     assert.equal(graph.edges.some((edge) => edge.id === 'keep'), true);
     assert.equal(graph.edges.filter((edge) => edge.type === 'occurred_on').length, 2);

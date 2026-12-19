@@ -26,6 +26,7 @@ import {
   formatBtcPrice,
   formatEventTime,
   formatPct,
+  eventEasternDate,
   formatShortDate,
   interpolateBtcPrice,
   parseIsoDateMs,
@@ -33,6 +34,8 @@ import {
   type SignalFilterMode,
   type StorylineLensId,
 } from '../lib/graph-analytics';
+import { ET_ZONE } from '../lib/et-ticks';
+import { formatEasternClock } from '../lib/time-format';
 import { searchChartWindow, type ChartTimeWindow } from '../lib/chart-search-window';
 import { eventTitleTooltip, fullEventTitle } from '../lib/event-title';
 
@@ -47,20 +50,21 @@ interface TimePreset {
 
 const FALLBACK_CUTOFF_MS = Date.UTC(2026, 11, 7, 16, 0, 0);
 
-function formatCompactUtcDate(ms: number): string {
+function formatCompactEtDate(ms: number): string {
   return new Intl.DateTimeFormat('en-US', {
     month: 'short',
     day: 'numeric',
-    timeZone: 'UTC',
+    timeZone: ET_ZONE,
   }).format(new Date(ms));
 }
 
-function formatFullUtcDate(ms: number): string {
+function formatFullEtDate(ms: number): string {
   return new Intl.DateTimeFormat('en-US', {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
-    timeZone: 'UTC',
+    timeZone: ET_ZONE,
+    timeZoneName: 'short',
   }).format(new Date(ms));
 }
 
@@ -178,8 +182,8 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1, 0, 0, 0);
   }, [liveCutoffMs]);
 
-  const liveShortLabel = useMemo(() => formatCompactUtcDate(liveCutoffMs), [liveCutoffMs]);
-  const liveFullLabel = useMemo(() => formatFullUtcDate(liveCutoffMs), [liveCutoffMs]);
+  const liveShortLabel = useMemo(() => formatCompactEtDate(liveCutoffMs), [liveCutoffMs]);
+  const liveFullLabel = useMemo(() => formatFullEtDate(liveCutoffMs), [liveCutoffMs]);
 
   const timePresets = useMemo<TimePreset[]>(() => {
     const pastWeekStartMs = liveCutoffMs - 7 * 86400 * 1000;
@@ -193,7 +197,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
       },
       {
         id: 'past-week',
-        label: `Past 7 Days (${formatCompactUtcDate(pastWeekStartMs)}–${liveShortLabel})`,
+        label: `Past 7 Days (${formatCompactEtDate(pastWeekStartMs)}–${liveShortLabel})`,
         minMs: pastWeekStartMs,
         maxMs: liveEndMs,
       },
@@ -205,7 +209,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
       },
       {
         id: 'upcoming',
-        label: `Upcoming (${formatCompactUtcDate(upcomingStartMs)}–Feb '27)`,
+        label: `Upcoming (${formatCompactEtDate(upcomingStartMs)}–Feb '27)`,
         minMs: upcomingStartMs,
         maxMs: upcomingEndMs,
       },
@@ -411,10 +415,10 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
 
   const xTicks = useMemo(() => {
     const count = Math.max(4, Math.min(8, Math.floor(innerW / 110)));
-    const list: { x: number; label: string }[] = [];
+    const list: { x: number; ms: number; label: string }[] = [];
     for (let i = 0; i <= count; i++) {
       const ms = minMs + (i / count) * (maxMs - minMs);
-      list.push({ x: xScale(ms), label: formatAxisDate(ms, spanDays) });
+      list.push({ x: xScale(ms), ms, label: formatAxisDate(ms, spanDays) });
     }
     return list;
   }, [minMs, maxMs, innerW, spanDays]);
@@ -509,9 +513,10 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     const map = new Map<string, MarketEventNode[]>();
     const sorted = [...visibleEvents].sort((a, b) => b.timestampMs - a.timestampMs);
     for (const ev of sorted) {
-      const list = map.get(ev.date) ?? [];
+      const day = eventEasternDate(ev);
+      const list = map.get(day) ?? [];
       list.push(ev);
-      map.set(ev.date, list);
+      map.set(day, list);
     }
     return Array.from(map.entries());
   }, [visibleEvents]);
@@ -794,18 +799,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
       <div className="px-4 py-2.5 bg-[#F8FAFC] border-b border-[#EDF1F5] text-xs space-y-1">
         {scrubInfo && !scrubInfo.nearest && scrubInfo.btc !== null ? (
           <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] tabular-nums">
-            <span className="text-[#526478]">
-              {new Intl.DateTimeFormat('en-US', {
-                month: 'short',
-                day: 'numeric',
-                year: 'numeric',
-                hour: '2-digit',
-                minute: '2-digit',
-                hour12: false,
-                timeZone: 'UTC',
-              }).format(new Date(scrubInfo.ms))}{' '}
-              UTC
-            </span>
+            <span className="text-[#526478]">{formatEasternClock(scrubInfo.ms)}</span>
             <span className="font-semibold text-[#2546A6]">
               Coinbase BTC/USD: {formatBtcPrice(scrubInfo.btc)}
             </span>
@@ -874,6 +868,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
             width={width}
             height={totalH}
             className="block w-full"
+            data-span-days={spanDays}
             onMouseMove={(e) => {
               const rect = e.currentTarget.getBoundingClientRect();
               const mx = e.clientX - rect.left;
@@ -1302,6 +1297,8 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                     idx === 0 ? 'start' : idx === xTicks.length - 1 ? 'end' : 'middle'
                   }
                   className="fill-[#64748B] font-mono text-[10.5px] tabular-nums"
+                  data-testid="chart-axis-tick"
+                  data-ms={t.ms}
                 >
                   {t.label}
                 </text>
@@ -1387,7 +1384,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                       <div className="min-w-0 flex-1 space-y-0.5">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono tabular-nums">
                           <span className="font-semibold text-[#334155]">
-                            {formatShortDate(event.date)}
+                            {formatShortDate(eventEasternDate(event))}
                           </span>
                           <span className="text-[#CBD5E1]" aria-hidden="true">·</span>
                           <span style={{ color: cat.color }} className="font-sans font-medium">

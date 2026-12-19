@@ -6,7 +6,7 @@ import {
   type MarketEventNode,
   type MarketGraphEdge,
 } from '../types/market-graph';
-import { formatBtcPrice, formatEventTime, formatPct } from '../lib/graph-analytics';
+import { formatBtcPrice, formatEventTime, formatPct, ledgerCsvTimes } from '../lib/graph-analytics';
 import { eventTitleTooltip } from '../lib/event-title';
 
 export interface EventsLedgerViewProps {
@@ -72,10 +72,13 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
   };
 
   const exportCsv = () => {
+    const selectedHeader = ledgerCsvTimes(
+      sortedEvents[0] ?? { displayTimeUtc: '', displayTimeAedt: '', displayTimeEt: '' },
+      timezone
+    ).selectedHeader;
     const headers = [
-      'Date/time (AEDT, UTC+11)',
+      selectedHeader,
       'Date/time (UTC)',
-      'Date/time (US Eastern)',
       'Event',
       'Category',
       'Actor / player',
@@ -88,11 +91,11 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
       'Source link',
     ];
     const escape = (val: string) => `"${val.replace(/"/g, '""')}"`;
-    const rows = sortedEvents.map((e) =>
-      [
-        e.displayTimeAedt,
-        e.displayTimeUtc,
-        e.displayTimeEt,
+    const rows = sortedEvents.map((e) => {
+      const times = ledgerCsvTimes(e, timezone);
+      return [
+        times.selected,
+        times.utc,
         e.summary,
         e.rawCategory,
         e.actorRaw || e.entities.join('; '),
@@ -105,8 +108,8 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
         e.sources[0]?.url ?? '',
       ]
         .map(escape)
-        .join(',')
-    );
+        .join(',');
+    });
     const csv = [headers.map(escape).join(','), ...rows].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);

@@ -1,7 +1,7 @@
 /**
  * CLI for the v3 reset-and-rebuild (#91).
  *
- *   npm run reset:v3 -- --dir <folder> [--db PATH|:memory:|md:NAME]
+ *   npm run reset:v3 -- --dir <folder> [--db PATH|:memory:|md:NAME|motherduck:NAME]
  *   npm run reset:v3 -- --sheet-id <id>
  *
  * Default --db is :memory:. A MotherDuck target is refused unless

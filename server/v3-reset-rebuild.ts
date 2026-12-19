@@ -1,14 +1,15 @@
 /**
  * V3 reset-and-rebuild (`server/v3-reset-rebuild.ts`)
  *
- * Wipes a local DuckDB file (or in-memory database), recreates `db/schema-v3.sql`,
+ * Rebuilds a local DuckDB file (or in-memory database) from `db/schema-v3.sql`,
  * loads the seven sheet tabs with the #90 loader, restores `price_bars` and
  * `pending_submissions`, then runs the loader's post-load checks (#91, D13, D14).
  *
- * MotherDuck (`md:…`) is refused unless `--i-really-mean-prod` is passed.
- * The token is read only from `MOTHERDUCK_TOKEN` and is never printed.
- * Plain DuckDB has no DROP DATABASE; the MotherDuck path switches away,
- * drops and recreates the named database, then rebuilds.
+ * MotherDuck (`md:…` or `motherduck:…`) is refused unless `--i-really-mean-prod`
+ * is passed. The token is read only from `MOTHERDUCK_TOKEN` and is never printed.
+ * MotherDuck rebuilds clone prod to a timestamped backup, load a temp database,
+ * and swap only after post-load checks pass. A local file is built beside the
+ * original and replaced only after those checks pass.
  */
 
 import fs from 'node:fs';
@@ -30,7 +31,6 @@ import {
 
 export const DEFAULT_RESET_DB = ':memory:';
 export const PROD_MOTHERDUCK_DB = 'market-movers-db';
-export const RESET_SCRATCH_DB = 'mmt_reset_scratch';
 
 export const V3_RESET_TABLES = [
   'actors',
@@ -108,6 +108,8 @@ export interface ResetRebuildSummary {
   counts: ResetTableCounts;
   restoredPriceBars: number;
   restoredPending: number;
+  backupDatabase?: string;
+  buildDatabase?: string;
 }
 
 export interface ResetSqlConnection {
@@ -147,15 +149,28 @@ const EMPTY_COUNTS: ResetTableCounts = {
 };
 
 export function isMotherDuckTarget(db: string): boolean {
-  return db.trim().toLowerCase().startsWith('md:');
+  const normalized = db.trim().toLowerCase();
+  return normalized.startsWith('md:') || normalized.startsWith('motherduck:');
 }
 
 export function motherDuckDatabaseName(db: string): string {
-  const name = db.trim().replace(/^md:/i, '');
+  const name = db.trim().replace(/^(md:|motherduck:)/i, '');
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(name)) {
     throw new ResetRebuildError('MotherDuck database name must be letters, digits, "-" or "_"');
   }
   return name;
+}
+
+export function resetTimestamp(at: Date = new Date()): string {
+  return at.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+}
+
+export function motherDuckBackupName(database: string, at: Date = new Date()): string {
+  return `${database}_backup_${resetTimestamp(at)}`;
+}
+
+export function motherDuckBuildName(database: string, at: Date = new Date()): string {
+  return `${database}_build_${resetTimestamp(at)}`;
 }
 
 export function quoteIdent(name: string): string {
@@ -236,10 +251,10 @@ export function parseResetCliArgs(
 
 export function resetUsageText(): string {
   return [
-    'Usage: npm run reset:v3 -- --dir <folder> [--db PATH|:memory:|md:NAME]',
-    '       npm run reset:v3 -- --sheet-id <id> [--db PATH|:memory:|md:NAME]',
+    'Usage: npm run reset:v3 -- --dir <folder> [--db PATH|:memory:|md:NAME|motherduck:NAME]',
+    '       npm run reset:v3 -- --sheet-id <id> [--db PATH|:memory:|md:NAME|motherduck:NAME]',
     'Flags: --pending-csv FILE  --no-price-bars  --dry-run  --i-really-mean-prod',
-    'Default --db is :memory:. MotherDuck targets require --i-really-mean-prod.',
+    'Default --db is :memory:. MotherDuck targets (md: or motherduck:) require --i-really-mean-prod.',
   ].join('\n');
 }
 
@@ -299,9 +314,13 @@ async function defaultOpenLocal(target: string): Promise<OpenedResetDb> {
 }
 
 async function defaultOpenMotherDuck(database: string, token: string): Promise<OpenedResetDb> {
-  const instance = await DuckDBInstance.create(`md:${database}`, { motherduck_token: token });
+  // Connect to the account, not the named database, so DROP DATABASE cannot
+  // detach the session that still has to restore or swap.
+  const instance = await DuckDBInstance.create('md:', { motherduck_token: token });
   const conn = await instance.connect();
   await conn.run("SET TimeZone='UTC'");
+  await conn.run(`CREATE DATABASE IF NOT EXISTS ${quoteIdent(database)}`);
+  await conn.run(`USE ${quoteIdent(database)}`);
   return {
     conn: wrapConnection(conn),
     close() {
@@ -507,16 +526,34 @@ function formatLoadError(error: V3LoadError): string {
   return `${error.tab} row ${error.row}${field}: ${error.message}`;
 }
 
-export async function dropAndRecreateMotherDuckDatabase(
+export async function cloneMotherDuckDatabase(
   conn: ResetSqlConnection,
-  database: string
+  dest: string,
+  source: string
 ): Promise<void> {
-  const quoted = quoteIdent(database);
-  await conn.run(`ATTACH ':memory:' AS ${quoteIdent(RESET_SCRATCH_DB)}`);
-  await conn.run(`USE ${quoteIdent(RESET_SCRATCH_DB)}`);
-  await conn.run(`DROP DATABASE IF EXISTS ${quoted}`);
-  await conn.run(`CREATE DATABASE ${quoted}`);
-  await conn.run(`USE ${quoted}`);
+  await conn.run(`CREATE DATABASE ${quoteIdent(dest)} FROM ${quoteIdent(source)}`);
+}
+
+export async function restoreMotherDuckDatabaseFromBackup(
+  conn: ResetSqlConnection,
+  database: string,
+  backupDatabase: string
+): Promise<void> {
+  await conn.run(`USE ${quoteIdent(backupDatabase)}`);
+  await conn.run(`DROP DATABASE IF EXISTS ${quoteIdent(database)}`);
+  await conn.run(`CREATE DATABASE ${quoteIdent(database)} FROM ${quoteIdent(backupDatabase)}`);
+  await conn.run(`USE ${quoteIdent(database)}`);
+}
+
+export async function swapMotherDuckDatabaseFromBuild(
+  conn: ResetSqlConnection,
+  database: string,
+  buildDatabase: string
+): Promise<void> {
+  await conn.run(`USE ${quoteIdent(buildDatabase)}`);
+  await conn.run(`DROP DATABASE IF EXISTS ${quoteIdent(database)}`);
+  await conn.run(`CREATE DATABASE ${quoteIdent(database)} FROM ${quoteIdent(buildDatabase)}`);
+  await conn.run(`USE ${quoteIdent(database)}`);
 }
 
 function deleteLocalDatabaseFiles(dbPath: string): void {
@@ -524,6 +561,22 @@ function deleteLocalDatabaseFiles(dbPath: string): void {
     const file = dbPath + suffix;
     if (fs.existsSync(file)) fs.unlinkSync(file);
   }
+}
+
+function replaceLocalDatabaseFile(tempPath: string, destPath: string): void {
+  for (const suffix of ['.wal', '.tmp']) {
+    const leftover = destPath + suffix;
+    if (fs.existsSync(leftover)) fs.unlinkSync(leftover);
+  }
+  fs.renameSync(tempPath, destPath);
+  for (const suffix of ['.wal', '.tmp']) {
+    const leftover = tempPath + suffix;
+    if (fs.existsSync(leftover)) fs.unlinkSync(leftover);
+  }
+}
+
+function localTempDatabasePath(dbPath: string, at: Date): string {
+  return `${dbPath}.rebuild-${resetTimestamp(at)}`;
 }
 
 async function loadTabs(
@@ -627,35 +680,158 @@ async function backupFromLocalFile(
   }
 }
 
+async function restoreMotherDuckOrThrow(
+  conn: ResetSqlConnection,
+  database: string,
+  backupDatabase: string,
+  token: string,
+  cause: string
+): Promise<never> {
+  try {
+    await restoreMotherDuckDatabaseFromBackup(conn, database, backupDatabase);
+  } catch (restoreErr) {
+    throw new ResetRebuildError(
+      `${cause}; restore of ${database} from backup database ${backupDatabase} also failed: ${redactResetError(restoreErr, token)}. Restore manually from ${backupDatabase}.`
+    );
+  }
+  throw new ResetRebuildError(
+    `${cause}; restored ${database} from backup database ${backupDatabase}. Backup database ${backupDatabase} was kept for manual removal.`
+  );
+}
+
+async function runMotherDuckReset(
+  options: ResetCliOptions,
+  deps: ResetRebuildDeps,
+  openMotherDuck: (database: string, token: string) => Promise<OpenedResetDb>
+): Promise<ResetRebuildSummary> {
+  const env = deps.env ?? process.env;
+  const log = deps.log ?? (() => undefined);
+  const database = motherDuckDatabaseName(options.db);
+  const token = readMotherDuckToken(env);
+  const opened = await openMotherDuck(database, token);
+  const at = deps.loadedAt ?? new Date();
+  let backupDatabase: string | undefined;
+  let buildDatabase: string | undefined;
+  try {
+    await opened.conn.run(`CREATE DATABASE IF NOT EXISTS ${quoteIdent(database)}`);
+    await opened.conn.run(`USE ${quoteIdent(database)}`);
+    const backup = await backupPreservedTables(opened.conn);
+    if (options.dryRun) {
+      return await rebuildOnConnection(opened.conn, options, backup, deps);
+    }
+
+    const plannedBackup = motherDuckBackupName(database, at);
+    buildDatabase = motherDuckBuildName(database, at);
+    log(`  backup database: ${plannedBackup}`);
+    log(`  build database: ${buildDatabase}`);
+    await cloneMotherDuckDatabase(opened.conn, plannedBackup, database);
+    backupDatabase = plannedBackup;
+    await opened.conn.run(`CREATE DATABASE ${quoteIdent(buildDatabase)}`);
+    await opened.conn.run(`USE ${quoteIdent(buildDatabase)}`);
+
+    const built = await rebuildOnConnection(opened.conn, options, backup, deps);
+    if (!built.success) {
+      await restoreMotherDuckOrThrow(
+        opened.conn,
+        database,
+        backupDatabase,
+        token,
+        `MotherDuck rebuild failed before swap: ${built.errors.join('; ') || 'post-load checks failed'}`
+      );
+    }
+
+    try {
+      await swapMotherDuckDatabaseFromBuild(opened.conn, database, buildDatabase);
+      const prodErrors = await validateResetDatabase(opened.conn, { requirePriceBars: !options.noPriceBars });
+      if (prodErrors.length > 0) {
+        await restoreMotherDuckOrThrow(
+          opened.conn,
+          database,
+          backupDatabase,
+          token,
+          `MotherDuck prod checks failed after swap: ${prodErrors.join('; ')}`
+        );
+      }
+    } catch (err) {
+      if (err instanceof ResetRebuildError) throw err;
+      await restoreMotherDuckOrThrow(
+        opened.conn,
+        database,
+        backupDatabase,
+        token,
+        `MotherDuck swap failed: ${redactResetError(err, token)}`
+      );
+    }
+
+    return { ...built, backupDatabase, buildDatabase };
+  } catch (err) {
+    if (err instanceof ResetRebuildError) throw err;
+    if (backupDatabase) {
+      await restoreMotherDuckOrThrow(
+        opened.conn,
+        database,
+        backupDatabase,
+        token,
+        redactResetError(err, token)
+      );
+    }
+    throw new ResetRebuildError(redactResetError(err, token));
+  } finally {
+    opened.close();
+  }
+}
+
+async function runLocalFileReset(
+  options: ResetCliOptions,
+  deps: ResetRebuildDeps,
+  openLocal: (target: string) => Promise<OpenedResetDb>
+): Promise<ResetRebuildSummary> {
+  const resolved = path.resolve(options.db);
+  const backup = await backupFromLocalFile(resolved, openLocal);
+  const tempPath = localTempDatabasePath(resolved, deps.loadedAt ?? new Date());
+  deleteLocalDatabaseFiles(tempPath);
+  let opened: OpenedResetDb | undefined;
+  try {
+    opened = await openLocal(tempPath);
+    const summary = await rebuildOnConnection(opened.conn, options, backup, deps);
+    opened.close();
+    opened = undefined;
+    if (!summary.success) {
+      deleteLocalDatabaseFiles(tempPath);
+      return summary;
+    }
+    replaceLocalDatabaseFile(tempPath, resolved);
+    return summary;
+  } catch (err) {
+    try {
+      opened?.close();
+    } catch {
+      // The connection may already be closed after a successful rebuild.
+    }
+    deleteLocalDatabaseFiles(tempPath);
+    throw new ResetRebuildError(
+      `${redactResetError(err)}; original database ${resolved} was left unchanged`
+    );
+  }
+}
+
 export async function runResetRebuild(
   options: ResetCliOptions,
   deps: ResetRebuildDeps = {}
 ): Promise<ResetRebuildSummary> {
-  const env = deps.env ?? process.env;
   const openLocal = deps.openLocal ?? defaultOpenLocal;
   const openMotherDuck = deps.openMotherDuck ?? defaultOpenMotherDuck;
   assertResetTargetAllowed(options.db, options.iReallyMeanProd);
 
   if (isMotherDuckTarget(options.db)) {
-    const database = motherDuckDatabaseName(options.db);
-    const token = readMotherDuckToken(env);
-    const opened = await openMotherDuck(database, token);
-    try {
-      const backup = await backupPreservedTables(opened.conn);
-      if (!options.dryRun) {
-        await dropAndRecreateMotherDuckDatabase(opened.conn, database);
-      }
-      return await rebuildOnConnection(opened.conn, options, backup, deps);
-    } catch (err) {
-      throw new ResetRebuildError(redactResetError(err, token));
-    } finally {
-      opened.close();
-    }
+    return runMotherDuckReset(options, deps, openMotherDuck);
   }
 
-  const backup = await backupFromLocalFile(options.db, openLocal);
-  if (options.dryRun) {
-    const opened = await openLocal(':memory:');
+  if (options.dryRun || options.db === ':memory:') {
+    const backup = options.db === ':memory:'
+      ? { priceBars: [], pending: [] }
+      : await backupFromLocalFile(path.resolve(options.db), openLocal);
+    const opened = await openLocal(options.dryRun ? ':memory:' : options.db);
     try {
       return await rebuildOnConnection(opened.conn, options, backup, deps);
     } catch (err) {
@@ -664,17 +840,8 @@ export async function runResetRebuild(
       opened.close();
     }
   }
-  if (options.db !== ':memory:') {
-    deleteLocalDatabaseFiles(path.resolve(options.db));
-  }
-  const opened = await openLocal(options.db);
-  try {
-    return await rebuildOnConnection(opened.conn, options, backup, deps);
-  } catch (err) {
-    throw new ResetRebuildError(redactResetError(err));
-  } finally {
-    opened.close();
-  }
+
+  return runLocalFileReset(options, deps, openLocal);
 }
 
 export function formatResetSummary(summary: ResetRebuildSummary): string {
@@ -691,6 +858,12 @@ export function formatResetSummary(summary: ResetRebuildSummary): string {
   if (!summary.dryRun) {
     lines.push(`  restored price_bars: ${summary.restoredPriceBars}`);
     lines.push(`  restored pending_submissions: ${summary.restoredPending}`);
+  }
+  if (summary.backupDatabase) {
+    lines.push(`  backup database: ${summary.backupDatabase}`);
+  }
+  if (summary.buildDatabase) {
+    lines.push(`  build database: ${summary.buildDatabase}`);
   }
   for (const error of summary.errors) {
     lines.push(`  error ${error}`);

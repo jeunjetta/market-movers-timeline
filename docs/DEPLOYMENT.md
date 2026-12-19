@@ -71,7 +71,7 @@ npm run import:v2 -- --dir <folder>
 
 ### Option A5 — v3 reset-and-rebuild (`npm run reset:v3`)
 
-Wipes a DuckDB database, applies `db/schema-v3.sql`, loads the seven v2 tabs with the v3 loader, restores `price_bars` and `pending_submissions`, and fails if post-load checks fail. Default target is `:memory:`. A local file is deleted and rebuilt. MotherDuck (`md:market-movers-db`) is refused unless `--i-really-mean-prod` is passed; the token is read only from `MOTHERDUCK_TOKEN`. Do not run the prod rebuild until Karin says go (#92).
+Applies `db/schema-v3.sql`, loads the seven v2 tabs with the v3 loader, restores `price_bars` and `pending_submissions`, and fails if post-load checks fail. Default target is `:memory:`. A local file is rebuilt into a temp file and replaced only after those checks pass; a failed run leaves the original file unchanged. MotherDuck (`md:market-movers-db` or `motherduck:market-movers-db`) is refused unless `--i-really-mean-prod` is passed; the token is read only from `MOTHERDUCK_TOKEN`. The MotherDuck path clones prod to a timestamped backup database, builds a temp database, swaps only after checks pass, and restores prod from the backup if any step fails. The backup database is kept and its name is printed; remove it manually later. Do not run the prod rebuild until Karin says go (#92).
 
 ```bash
 npm run reset:v3 -- --dir <folder> --dry-run

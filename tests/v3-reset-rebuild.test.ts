@@ -15,15 +15,19 @@ import {
 } from '../server/v3-sheet-loader.js';
 import {
   assertResetTargetAllowed,
-  dropAndRecreateMotherDuckDatabase,
+  cloneMotherDuckDatabase,
   formatResetSummary,
   hardDeleteWithCascade,
   isMotherDuckTarget,
+  motherDuckBackupName,
+  motherDuckBuildName,
   parseResetCliArgs,
   readV3TabDirectory,
   ResetRebuildError,
+  restoreMotherDuckDatabaseFromBackup,
   runResetCli,
   runResetRebuild,
+  swapMotherDuckDatabaseFromBuild,
   validateResetDatabase,
   type OpenedResetDb,
   type ResetSqlConnection,
@@ -130,17 +134,29 @@ describe('parseResetCliArgs', () => {
 });
 
 describe('MotherDuck prod guard', () => {
-  it('refuses md: targets unless --i-really-mean-prod is passed', async () => {
-    assert.equal(isMotherDuckTarget('md:market-movers-db'), true);
-    assert.throws(
-      () => assertResetTargetAllowed('md:market-movers-db', false),
-      /refusing MotherDuck target/
-    );
+  it('refuses md: and motherduck: targets unless --i-really-mean-prod is passed', async () => {
+    const variants = [
+      'md:market-movers-db',
+      'MD:market-movers-db',
+      '  md:market-movers-db',
+      'motherduck:market-movers-db',
+      'MOTHERDUCK:market-movers-db',
+      '  MotherDuck:qc97_guard_probe',
+      'motherduck:qc97_guard_probe',
+    ];
     const dir = tempDir('mmt-reset-guard-');
     writeTabs(dir);
-    const refused = await runResetCli(['--dir', dir, '--db', 'md:market-movers-db'], {});
-    assert.equal(refused.code, 1);
-    assert.match(refused.stderr, /refusing MotherDuck target/);
+    for (const target of variants) {
+      assert.equal(isMotherDuckTarget(target), true, target);
+      assert.throws(
+        () => assertResetTargetAllowed(target, false),
+        /refusing MotherDuck target/,
+        target
+      );
+      const refused = await runResetCli(['--dir', dir, '--db', target, '--dry-run'], {});
+      assert.equal(refused.code, 1, target);
+      assert.match(refused.stderr, /refusing MotherDuck target/);
+    }
     const missing = await runResetCli(
       ['--dir', dir, '--db', 'md:market-movers-db', '--i-really-mean-prod'],
       {}
@@ -198,7 +214,7 @@ describe('local reset and rebuild', () => {
     assert.match(text, /movers: 1/);
   });
 
-  it('deletes a local file, restores price_bars, and honors --no-price-bars', async () => {
+  it('rebuilds a local file, restores price_bars, and honors --no-price-bars', async () => {
     const dir = tempDir('mmt-reset-file-');
     writeTabs(dir);
     const dbPath = path.join(dir, 'market.duckdb');
@@ -243,6 +259,89 @@ describe('local reset and rebuild', () => {
     });
     assert.equal(skipped.success, true, skipped.errors.join(' | '));
     assert.equal(skipped.counts.price_bars, null);
+  });
+
+  it('leaves the original local file unchanged when the sheet load fails', async () => {
+    const dir = tempDir('mmt-reset-local-fail-');
+    writeTabs(dir);
+    const dbPath = path.join(dir, 'market.duckdb');
+    const seed = await DuckDBInstance.create(dbPath);
+    const seedConn = await seed.connect();
+    await seedConn.run(`CREATE TABLE legacy_keep (id VARCHAR)`);
+    await seedConn.run(`INSERT INTO legacy_keep VALUES ('keep-me')`);
+    seedConn.closeSync();
+    seed.closeSync();
+
+    fs.writeFileSync(
+      path.join(dir, 'movers.csv'),
+      'id,start_at,short_text,long_text,type,created_by,staging,staging_note\n'
+    );
+    const failed = await runResetRebuild({
+      db: dbPath,
+      dir,
+      noPriceBars: false,
+      dryRun: false,
+      iReallyMeanProd: false,
+    });
+    assert.equal(failed.success, false);
+
+    const check = await DuckDBInstance.create(dbPath);
+    const checkConn = await check.connect();
+    const kept = await checkConn.runAndReadAll(`SELECT id FROM legacy_keep`);
+    assert.equal(kept.getRowObjectsJS()[0]?.id, 'keep-me');
+    checkConn.closeSync();
+    check.closeSync();
+    const leftovers = fs.readdirSync(dir).filter((name) => name.includes('.rebuild-'));
+    assert.deepEqual(leftovers, []);
+  });
+
+  it('leaves the original local file unchanged when the temp rebuild throws', async () => {
+    const dir = tempDir('mmt-reset-local-throw-');
+    writeTabs(dir);
+    const dbPath = path.join(dir, 'market.duckdb');
+    const seed = await DuckDBInstance.create(dbPath);
+    const seedConn = await seed.connect();
+    await seedConn.run(`CREATE TABLE legacy_keep (id VARCHAR)`);
+    await seedConn.run(`INSERT INTO legacy_keep VALUES ('keep-me')`);
+    seedConn.closeSync();
+    seed.closeSync();
+
+    await assert.rejects(
+      () => runResetRebuild(
+        {
+          db: dbPath,
+          dir,
+          noPriceBars: false,
+          dryRun: false,
+          iReallyMeanProd: false,
+        },
+        {
+          openLocal: async (target) => {
+            if (target.includes('.rebuild-')) throw new Error('injected local rebuild failure');
+            const instance = await DuckDBInstance.create(target);
+            const conn = await instance.connect();
+            return {
+              conn: {
+                run: (sql, values, types) => conn.run(sql, values as never, types as never),
+                runAndReadAll: async (sql, values, types) => conn.runAndReadAll(sql, values as never, types as never),
+              },
+              close() {
+                conn.closeSync();
+                instance.closeSync();
+              },
+            };
+          },
+        }
+      ),
+      /original database .* was left unchanged/
+    );
+
+    const check = await DuckDBInstance.create(dbPath);
+    const checkConn = await check.connect();
+    const kept = await checkConn.runAndReadAll(`SELECT id FROM legacy_keep`);
+    assert.equal(kept.getRowObjectsJS()[0]?.id, 'keep-me');
+    checkConn.closeSync();
+    check.closeSync();
   });
 
   it('dry-run parses without writing the local file', async () => {
@@ -309,41 +408,146 @@ describe('local reset and rebuild', () => {
   });
 });
 
-describe('MotherDuck rebuild path without contacting MotherDuck', () => {
-  it('backs up, switches database, drops, recreates, loads, and restores', async () => {
-    const dir = tempDir('mmt-reset-md-');
-    writeTabs(dir);
-    const memory = await openMemory();
-    const statements: string[] = [];
-    const wrapped: ResetSqlConnection = {
-      async run(sql: string, values?: unknown[], types?: unknown[]) {
-        statements.push(sql);
-        if (/^\s*DROP DATABASE\b/i.test(sql)) {
-          const tables = await memory.conn.runAndReadAll(
-            `SELECT table_name FROM information_schema.tables WHERE table_schema = 'main'`
-          );
-          for (const row of tables.getRowObjectsJS()) {
-            await memory.conn.run(`DROP TABLE IF EXISTS "${String(row.table_name)}"`);
-          }
+interface MockMotherDuck {
+  opened: OpenedResetDb;
+  statements: string[];
+  current(): string;
+  has(name: string): boolean;
+  query(database: string, sql: string): Promise<Record<string, unknown>[]>;
+  close(): void;
+}
+
+async function createMockMotherDuck(options?: {
+  failOn?: (sql: string) => boolean;
+  corruptSwap?: boolean;
+}): Promise<MockMotherDuck> {
+  const dir = tempDir('mmt-reset-mdmock-');
+  const dbs = new Map<string, { instance: DuckDBInstance; conn: DuckDBConnection }>();
+  const statements: string[] = [];
+  let current = 'market-movers-db';
+
+  const fileFor = (name: string) => path.join(dir, `${name}.duckdb`);
+
+  async function openDb(name: string): Promise<{ instance: DuckDBInstance; conn: DuckDBConnection }> {
+    const existing = dbs.get(name);
+    if (existing) return existing;
+    const instance = await DuckDBInstance.create(fileFor(name));
+    const conn = await instance.connect();
+    await conn.run("SET TimeZone='UTC'");
+    const opened = { instance, conn };
+    dbs.set(name, opened);
+    return opened;
+  }
+
+  function closeDb(name: string): void {
+    const existing = dbs.get(name);
+    if (!existing) return;
+    existing.conn.closeSync();
+    existing.instance.closeSync();
+    dbs.delete(name);
+  }
+
+  await openDb(current);
+
+  function quotedName(sql: string, pattern: RegExp): string | undefined {
+    return pattern.exec(sql)?.[1];
+  }
+
+  const wrapped: ResetSqlConnection = {
+    async run(sql: string, values?: unknown[], types?: unknown[]) {
+      statements.push(sql);
+      if (options?.failOn?.(sql)) throw new Error(`injected failure: ${sql}`);
+      const createFrom = quotedName(sql, /^\s*CREATE DATABASE\s+"([^"]+)"\s+FROM\s+"([^"]+)"/i);
+      if (createFrom) {
+        const source = /^\s*CREATE DATABASE\s+"[^"]+"\s+FROM\s+"([^"]+)"/i.exec(sql)![1]!;
+        closeDb(source);
+        closeDb(createFrom);
+        if (options?.corruptSwap && createFrom === 'market-movers-db' && source.includes('_build_')) {
+          if (fs.existsSync(fileFor(createFrom))) fs.unlinkSync(fileFor(createFrom));
+          await openDb(createFrom);
+          await openDb(source);
           return;
         }
-        if (/^\s*(ATTACH|USE|CREATE DATABASE)\b/i.test(sql)) return;
-        return memory.conn.run(sql, values as never, types as never);
+        fs.copyFileSync(fileFor(source), fileFor(createFrom));
+        await openDb(source);
+        await openDb(createFrom);
+        return;
+      }
+      const createIf = quotedName(sql, /^\s*CREATE DATABASE IF NOT EXISTS\s+"([^"]+)"/i);
+      if (createIf) {
+        if (!fs.existsSync(fileFor(createIf))) await openDb(createIf);
+        return;
+      }
+      const create = quotedName(sql, /^\s*CREATE DATABASE\s+"([^"]+)"\s*$/i);
+      if (create) {
+        await openDb(create);
+        return;
+      }
+      const drop = quotedName(sql, /^\s*DROP DATABASE(?: IF EXISTS)?\s+"([^"]+)"/i);
+      if (drop) {
+        closeDb(drop);
+        for (const suffix of ['', '.wal', '.tmp']) {
+          const file = fileFor(drop) + suffix;
+          if (fs.existsSync(file)) fs.unlinkSync(file);
+        }
+        return;
+      }
+      const use = quotedName(sql, /^\s*USE(?: DATABASE)?\s+"([^"]+)"/i);
+      if (use) {
+        if (!fs.existsSync(fileFor(use)) && !dbs.has(use)) {
+          throw new Error(`database ${use} does not exist`);
+        }
+        current = use;
+        await openDb(use);
+        return;
+      }
+      const db = await openDb(current);
+      return db.conn.run(sql, values as never, types as never);
+    },
+    async runAndReadAll(sql: string, values?: unknown[], types?: unknown[]) {
+      statements.push(sql);
+      const db = await openDb(current);
+      return db.conn.runAndReadAll(sql, values as never, types as never);
+    },
+  };
+
+  return {
+    opened: {
+      conn: wrapped,
+      close() {
+        for (const name of [...dbs.keys()]) closeDb(name);
       },
-      async runAndReadAll(sql: string, values?: unknown[], types?: unknown[]) {
-        statements.push(sql);
-        return memory.conn.runAndReadAll(sql, values as never, types as never);
-      },
-    };
-    const opened: OpenedResetDb = { conn: wrapped, close() { memory.close(); } };
+    },
+    statements,
+    current: () => current,
+    has: (name: string) => fs.existsSync(fileFor(name)),
+    async query(database: string, sql: string) {
+      const db = await openDb(database);
+      return (await db.conn.runAndReadAll(sql)).getRowObjectsJS();
+    },
+    close() {
+      for (const name of [...dbs.keys()]) closeDb(name);
+    },
+  };
+}
+
+describe('MotherDuck rebuild path without contacting MotherDuck', () => {
+  const loadedAt = new Date('2026-12-19T07:30:00.000Z');
+
+  it('clones a backup, builds a temp database, swaps, and restores price_bars', async () => {
+    const dir = tempDir('mmt-reset-md-');
+    writeTabs(dir);
+    const mock = await createMockMotherDuck();
     try {
-      await memory.conn.run(`CREATE TABLE price_bars (
+      await mock.opened.conn.run(`CREATE TABLE price_bars (
         ticker VARCHAR NOT NULL, "interval" VARCHAR NOT NULL, ts_ms BIGINT NOT NULL,
         close DOUBLE NOT NULL, source VARCHAR NOT NULL, fetched_at BIGINT NOT NULL,
         PRIMARY KEY (ticker, "interval", ts_ms))`);
-      await memory.conn.run(
+      await mock.opened.conn.run(
         `INSERT INTO price_bars VALUES ('BTC-USD', '1d', 1700000000000, 51000, 'coinbase', 1700000001000)`
       );
+      await mock.opened.conn.run(`CREATE TABLE legacy_keep (id VARCHAR)`);
+      await mock.opened.conn.run(`INSERT INTO legacy_keep VALUES ('keep-me')`);
       const summary = await runResetRebuild(
         {
           db: 'md:market-movers-db',
@@ -354,20 +558,232 @@ describe('MotherDuck rebuild path without contacting MotherDuck', () => {
         },
         {
           env: { MOTHERDUCK_TOKEN: 'test-token-not-a-real-secret' },
-          openMotherDuck: async () => opened,
+          loadedAt,
+          openMotherDuck: async () => mock.opened,
         }
       );
+      const backup = motherDuckBackupName('market-movers-db', loadedAt);
+      const build = motherDuckBuildName('market-movers-db', loadedAt);
       assert.equal(summary.success, true, summary.errors.join(' | '));
       assert.equal(summary.restoredPriceBars, 1);
-      assert.ok(statements.some((sql) => /DROP DATABASE IF EXISTS "market-movers-db"/.test(sql)));
-      assert.ok(statements.some((sql) => /CREATE DATABASE "market-movers-db"/.test(sql)));
-      assert.ok(statements.some((sql) => /USE "mmt_reset_scratch"/.test(sql)));
+      assert.equal(summary.backupDatabase, backup);
+      assert.equal(summary.buildDatabase, build);
+      assert.equal(mock.has(backup), true);
+      assert.ok(mock.statements.some((sql) => sql.includes(`CREATE DATABASE "${backup}" FROM "market-movers-db"`)));
+      assert.ok(mock.statements.some((sql) => sql.includes(`CREATE DATABASE "market-movers-db" FROM "${build}"`)));
+      const movers = await mock.query('market-movers-db', 'SELECT count(*) AS n FROM movers');
+      assert.equal(Number(movers[0]?.n), 1);
+      const kept = await mock.query(backup, 'SELECT id FROM legacy_keep');
+      assert.equal(kept[0]?.id, 'keep-me');
+      const text = formatResetSummary(summary);
+      assert.match(text, new RegExp(`backup database: ${backup}`));
     } finally {
-      memory.close();
+      mock.close();
     }
   });
 
-  it('records the drop-and-recreate sequence', async () => {
+  it('restores prod from the backup when the sheet load fails', async () => {
+    const dir = tempDir('mmt-reset-md-fail-');
+    writeTabs(dir);
+    fs.writeFileSync(
+      path.join(dir, 'movers.csv'),
+      'id,start_at,short_text,long_text,type,created_by,staging,staging_note\n'
+    );
+    const mock = await createMockMotherDuck();
+    try {
+      await mock.opened.conn.run(`CREATE TABLE legacy_keep (id VARCHAR)`);
+      await mock.opened.conn.run(`INSERT INTO legacy_keep VALUES ('keep-me')`);
+      await assert.rejects(
+        () => runResetRebuild(
+          {
+            db: 'motherduck:market-movers-db',
+            dir,
+            noPriceBars: false,
+            dryRun: false,
+            iReallyMeanProd: true,
+          },
+          {
+            env: { MOTHERDUCK_TOKEN: 'test-token-not-a-real-secret' },
+            loadedAt,
+            openMotherDuck: async () => mock.opened,
+          }
+        ),
+        /restored market-movers-db from backup database/
+      );
+      const backup = motherDuckBackupName('market-movers-db', loadedAt);
+      assert.equal(mock.has(backup), true);
+      const kept = await mock.query('market-movers-db', 'SELECT id FROM legacy_keep');
+      assert.equal(kept[0]?.id, 'keep-me');
+    } finally {
+      mock.close();
+    }
+  });
+
+  it('restores prod from the backup when the swap fails', async () => {
+    const dir = tempDir('mmt-reset-md-swap-');
+    writeTabs(dir);
+    const mock = await createMockMotherDuck({
+      failOn: (sql) => /CREATE DATABASE "market-movers-db" FROM "market-movers-db_build_/.test(sql),
+    });
+    try {
+      await mock.opened.conn.run(`CREATE TABLE legacy_keep (id VARCHAR)`);
+      await mock.opened.conn.run(`INSERT INTO legacy_keep VALUES ('keep-me')`);
+      await assert.rejects(
+        () => runResetRebuild(
+          {
+            db: 'md:market-movers-db',
+            dir,
+            noPriceBars: false,
+            dryRun: false,
+            iReallyMeanProd: true,
+          },
+          {
+            env: { MOTHERDUCK_TOKEN: 'test-token-not-a-real-secret' },
+            loadedAt,
+            openMotherDuck: async () => mock.opened,
+          }
+        ),
+        /MotherDuck swap failed/
+      );
+      const kept = await mock.query('market-movers-db', 'SELECT id FROM legacy_keep');
+      assert.equal(kept[0]?.id, 'keep-me');
+      assert.equal(mock.has(motherDuckBackupName('market-movers-db', loadedAt)), true);
+    } finally {
+      mock.close();
+    }
+  });
+
+  it('restores prod when post-swap checks fail and keeps the backup', async () => {
+    const dir = tempDir('mmt-reset-md-prodcheck-');
+    writeTabs(dir);
+    const mock = await createMockMotherDuck({ corruptSwap: true });
+    try {
+      await mock.opened.conn.run(`CREATE TABLE legacy_keep (id VARCHAR)`);
+      await mock.opened.conn.run(`INSERT INTO legacy_keep VALUES ('keep-me')`);
+      await assert.rejects(
+        () => runResetRebuild(
+          {
+            db: 'md:market-movers-db',
+            dir,
+            noPriceBars: false,
+            dryRun: false,
+            iReallyMeanProd: true,
+          },
+          {
+            env: { MOTHERDUCK_TOKEN: 'test-token-not-a-real-secret' },
+            loadedAt,
+            openMotherDuck: async () => mock.opened,
+          }
+        ),
+        /prod checks failed after swap/
+      );
+      const kept = await mock.query('market-movers-db', 'SELECT id FROM legacy_keep');
+      assert.equal(kept[0]?.id, 'keep-me');
+      assert.equal(mock.has(motherDuckBackupName('market-movers-db', loadedAt)), true);
+    } finally {
+      mock.close();
+    }
+  });
+
+  it('tells the operator to restore manually when backup restore also fails', async () => {
+    const dir = tempDir('mmt-reset-md-restore-fail-');
+    writeTabs(dir);
+    const mock = await createMockMotherDuck({
+      failOn: (sql) =>
+        /CREATE DATABASE "market-movers-db" FROM "market-movers-db_build_/.test(sql) ||
+        /CREATE DATABASE "market-movers-db" FROM "market-movers-db_backup_/.test(sql),
+    });
+    try {
+      await mock.opened.conn.run(`CREATE TABLE legacy_keep (id VARCHAR)`);
+      await mock.opened.conn.run(`INSERT INTO legacy_keep VALUES ('keep-me')`);
+      await assert.rejects(
+        () => runResetRebuild(
+          {
+            db: 'md:market-movers-db',
+            dir,
+            noPriceBars: false,
+            dryRun: false,
+            iReallyMeanProd: true,
+          },
+          {
+            env: { MOTHERDUCK_TOKEN: 'test-token-not-a-real-secret' },
+            loadedAt,
+            openMotherDuck: async () => mock.opened,
+          }
+        ),
+        /Restore manually from market-movers-db_backup_/
+      );
+      assert.equal(mock.has(motherDuckBackupName('market-movers-db', loadedAt)), true);
+    } finally {
+      mock.close();
+    }
+  });
+
+  it('restores prod when the temp build database cannot be created', async () => {
+    const dir = tempDir('mmt-reset-md-build-fail-');
+    writeTabs(dir);
+    const mock = await createMockMotherDuck({
+      failOn: (sql) => /^\s*CREATE DATABASE "market-movers-db_build_/.test(sql),
+    });
+    try {
+      await mock.opened.conn.run(`CREATE TABLE legacy_keep (id VARCHAR)`);
+      await mock.opened.conn.run(`INSERT INTO legacy_keep VALUES ('keep-me')`);
+      await assert.rejects(
+        () => runResetRebuild(
+          {
+            db: 'md:market-movers-db',
+            dir,
+            noPriceBars: false,
+            dryRun: false,
+            iReallyMeanProd: true,
+          },
+          {
+            env: { MOTHERDUCK_TOKEN: 'test-token-not-a-real-secret' },
+            loadedAt,
+            openMotherDuck: async () => mock.opened,
+          }
+        ),
+        /restored market-movers-db from backup database/
+      );
+      const kept = await mock.query('market-movers-db', 'SELECT id FROM legacy_keep');
+      assert.equal(kept[0]?.id, 'keep-me');
+    } finally {
+      mock.close();
+    }
+  });
+
+  it('dry-runs MotherDuck without cloning or swapping', async () => {
+    const dir = tempDir('mmt-reset-md-dry-');
+    writeTabs(dir);
+    const mock = await createMockMotherDuck();
+    try {
+      await mock.opened.conn.run(`CREATE TABLE legacy_keep (id VARCHAR)`);
+      await mock.opened.conn.run(`INSERT INTO legacy_keep VALUES ('keep-me')`);
+      const summary = await runResetRebuild(
+        {
+          db: 'md:market-movers-db',
+          dir,
+          noPriceBars: false,
+          dryRun: true,
+          iReallyMeanProd: true,
+        },
+        {
+          env: { MOTHERDUCK_TOKEN: 'test-token-not-a-real-secret' },
+          loadedAt,
+          openMotherDuck: async () => mock.opened,
+        }
+      );
+      assert.equal(summary.success, true, summary.errors.join(' | '));
+      assert.equal(summary.dryRun, true);
+      assert.equal(mock.has(motherDuckBackupName('market-movers-db', loadedAt)), false);
+      const kept = await mock.query('market-movers-db', 'SELECT id FROM legacy_keep');
+      assert.equal(kept[0]?.id, 'keep-me');
+    } finally {
+      mock.close();
+    }
+  });
+
+  it('records clone, restore, and swap SQL', async () => {
     const statements: string[] = [];
     const conn: ResetSqlConnection = {
       async run(sql: string) {
@@ -377,12 +793,18 @@ describe('MotherDuck rebuild path without contacting MotherDuck', () => {
         return { getRowObjectsJS: () => [] };
       },
     };
-    await dropAndRecreateMotherDuckDatabase(conn, 'market-movers-db');
+    await cloneMotherDuckDatabase(conn, 'market-movers-db_backup_20261219T073000Z', 'market-movers-db');
+    await restoreMotherDuckDatabaseFromBackup(conn, 'market-movers-db', 'market-movers-db_backup_20261219T073000Z');
+    await swapMotherDuckDatabaseFromBuild(conn, 'market-movers-db', 'market-movers-db_build_20261219T073000Z');
     assert.deepEqual(statements, [
-      `ATTACH ':memory:' AS "mmt_reset_scratch"`,
-      `USE "mmt_reset_scratch"`,
+      `CREATE DATABASE "market-movers-db_backup_20261219T073000Z" FROM "market-movers-db"`,
+      `USE "market-movers-db_backup_20261219T073000Z"`,
       `DROP DATABASE IF EXISTS "market-movers-db"`,
-      `CREATE DATABASE "market-movers-db"`,
+      `CREATE DATABASE "market-movers-db" FROM "market-movers-db_backup_20261219T073000Z"`,
+      `USE "market-movers-db"`,
+      `USE "market-movers-db_build_20261219T073000Z"`,
+      `DROP DATABASE IF EXISTS "market-movers-db"`,
+      `CREATE DATABASE "market-movers-db" FROM "market-movers-db_build_20261219T073000Z"`,
       `USE "market-movers-db"`,
     ]);
   });
@@ -423,8 +845,32 @@ describe('Metsuke QC: visitor INSERT and submitter_email', () => {
 
   it('does not serve submitter_email on public routes or static files', async () => {
     process.env.NODE_ENV = 'test';
+    delete process.env.MOTHERDUCK_TOKEN;
+    delete process.env.DUCKDB_PATH;
     const { createAskHttpServer } = await import('../server/index.js');
+    const { DuckDbStore } = await import('../server/duckdb-store.js');
+    const seededEmail = 'seeded-visitor@example.com';
+    const store = new DuckDbStore(
+      { backend: 'duckdb-memory', database: ':memory:', target: ':memory:' },
+      { warn: () => undefined }
+    );
+    await store.ready();
+    await store.upsertPendingSubmissions([{
+      id: 'sub-seeded',
+      submitter_id: 'user_ada',
+      status: 'pending',
+      short_text: 'Queued note',
+      long_text: 'Visitor proposal',
+      type: 'event',
+      start_at: new Date('2026-12-01T10:00:00Z'),
+      submitter_email: seededEmail,
+      submitter_name: 'Ada Analyst',
+    }]);
+    const stored = await store.getPendingSubmission('sub-seeded');
+    assert.equal(stored?.submitter_email, seededEmail);
+
     const server = createAskHttpServer({
+      dbStore: store,
       config: {
         port: 0,
         host: '127.0.0.1',
@@ -452,10 +898,27 @@ describe('Metsuke QC: visitor INSERT and submitter_email', () => {
         const response = await fetch(`${base}${route}`);
         const body = await response.text();
         assert.equal(body.includes('submitter_email'), false, `${route} leaked submitter_email`);
+        assert.equal(body.includes(seededEmail), false, `${route} leaked a submitter email`);
         assert.equal(body.includes('ada@example.com'), false, `${route} leaked a submitter email`);
       }
+
+      const controller = new AbortController();
+      const stream = await fetch(`${base}/api/market/stream`, { signal: controller.signal });
+      const reader = stream.body?.getReader();
+      assert.ok(reader);
+      const decoder = new TextDecoder();
+      let sse = '';
+      while (!sse.includes('\n\n')) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        sse += decoder.decode(chunk.value, { stream: true });
+      }
+      controller.abort();
+      assert.equal(sse.includes('submitter_email'), false, '/api/market/stream leaked submitter_email');
+      assert.equal(sse.includes(seededEmail), false, '/api/market/stream leaked a submitter email');
     } finally {
       await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+      await store.close();
     }
 
     const publicRoot = path.join(repoRoot, 'public');

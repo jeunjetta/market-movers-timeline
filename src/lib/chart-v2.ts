@@ -228,6 +228,36 @@ export function markerSize(severity: number): number {
   return 10 + s * 2;
 }
 
+/**
+ * Hit radius for a tap on a marker centre. Covers the largest selected +
+ * emphasis symbol (severity 5 → 20px, +6 selected, ×1.25 emphasis).
+ */
+export const MARKER_HIT_RADIUS_PX = 18;
+
+/**
+ * Id of the marker whose pixel centre is nearest to `(x, y)`, or null when
+ * none lie within `maxDistancePx`. Ties keep the first id in object order.
+ */
+export function nearestMarkerId(
+  pixels: Record<string, { x: number; y: number }>,
+  x: number,
+  y: number,
+  maxDistancePx = MARKER_HIT_RADIUS_PX
+): string | null {
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(maxDistancePx)) return null;
+  let bestId: string | null = null;
+  let best = maxDistancePx;
+  for (const [id, pt] of Object.entries(pixels)) {
+    if (!id || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) continue;
+    const d = Math.hypot(pt.x - x, pt.y - y);
+    if (d < best || (d === best && bestId === null)) {
+      best = d;
+      bestId = id;
+    }
+  }
+  return bestId;
+}
+
 /** Shape encodes impact direction so meaning never depends on colour alone. */
 export function markerSymbol(
   direction: MarketEventNode['impactDirection']

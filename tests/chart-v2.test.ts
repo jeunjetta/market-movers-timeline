@@ -16,6 +16,7 @@ import {
   markerBudget,
   markerSize,
   markerSymbol,
+  nearestMarkerId,
   percentToWindow,
   pickVisibleMarkers,
   zoomWindow,
@@ -199,6 +200,18 @@ describe('marker encoding and escaping', () => {
     assert.equal(markerSymbol('negative'), 'diamond');
     assert.equal(markerSymbol('positive'), 'triangle');
     assert.equal(markerSymbol('mixed'), 'circle');
+  });
+
+  it('resolves a tap to the nearest marker centre within the hit radius', () => {
+    const pixels = {
+      'evt-20261203-145': { x: 124, y: 252 },
+      'evt-20261203-156': { x: 162, y: 228 },
+    };
+    assert.equal(nearestMarkerId(pixels, 162, 228), 'evt-20261203-156');
+    assert.equal(nearestMarkerId(pixels, 124, 252), 'evt-20261203-145');
+    assert.equal(nearestMarkerId(pixels, 162, 200), null);
+    assert.equal(nearestMarkerId(pixels, Number.NaN, 228), null);
+    assert.equal(nearestMarkerId({ bad: { x: Number.NaN, y: 1 } }, 0, 1), null);
   });
 
   it('escapes HTML for tooltips', () => {

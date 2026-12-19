@@ -656,6 +656,10 @@ const PUBLIC_EDGE_WHERE = `e.staging IS NULL
   AND ${liveEndpointSql('e.from_id', 'e.from_type')}
   AND ${liveEndpointSql('e.to_id', 'e.to_type')}`;
 
+/** A verification is public only when it is live and its mover exists and is live. */
+const PUBLIC_VERIFIED_WHERE = `v.staging IS NULL
+  AND EXISTS (SELECT 1 FROM movers m WHERE m.id = v.id_mover AND m.staging IS NULL)`;
+
 /** Convert a DuckDB timestamp value to ISO string format for re-insertion. */
 function toIsoTimestamp(v: unknown): string | null {
   if (v === null || v === undefined) return null;
@@ -1646,7 +1650,7 @@ export class DuckDbStore implements PriceBarStore {
       this.#schema === 'v3'
         ? `SELECT
              (SELECT count(*) FROM movers WHERE staging IS NULL) AS movers,
-             (SELECT count(*) FROM verified WHERE staging IS NULL) AS verified,
+             (SELECT count(*) FROM verified v WHERE ${PUBLIC_VERIFIED_WHERE}) AS verified,
              (SELECT count(*) FROM price_move WHERE staging IS NULL) AS price_move,
              (SELECT count(*) FROM event_groups WHERE staging IS NULL) AS event_groups,
              (SELECT count(*) FROM actors WHERE staging IS NULL) AS actors,
@@ -1711,16 +1715,20 @@ export class DuckDbStore implements PriceBarStore {
     }));
   }
 
-  /** Live v3 verification rows. `staging_note` is never selected. */
+  /**
+   * Live v3 verification rows whose mover is also live.
+   * A live verification of a staged or missing mover is hidden.
+   * `staging_note` is never selected.
+   */
   async getPublicVerified(): Promise<PublicVerified[]> {
     const read = this.#requireRead();
     this.#requireV3();
     const result = await read.runAndReadAll(
-      `SELECT id, id_mover, confidence, conclusion, short_text, long_text, other_motive,
-              verified_by, verified_at
-       FROM verified
-       WHERE staging IS NULL
-       ORDER BY verified_at DESC, id ASC`
+      `SELECT v.id, v.id_mover, v.confidence, v.conclusion, v.short_text, v.long_text, v.other_motive,
+              v.verified_by, v.verified_at
+       FROM verified v
+       WHERE ${PUBLIC_VERIFIED_WHERE}
+       ORDER BY v.verified_at DESC, v.id ASC`
     );
     return result.getRowObjectsJS().map((row) => ({
       id: String(row.id),

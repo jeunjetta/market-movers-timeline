@@ -288,14 +288,42 @@ describe('public v3 live-row reads', () => {
 
     const healthBody = await (await fetch(`${base}/api/health`)).text();
     const health = JSON.parse(healthBody) as {
-      db: { v2Counts?: { movers?: number; edges?: number; links?: number } };
+      db: { v2Counts?: { movers?: number; verified?: number; edges?: number; links?: number } };
     };
     assert.equal(health.db.v2Counts?.movers, 1);
+    assert.equal(health.db.v2Counts?.verified, 1);
     assert.equal(health.db.v2Counts?.edges, 1);
     assert.equal(health.db.v2Counts?.links, undefined);
     assert.equal(healthBody.includes('staging_note'), false);
     assert.equal(healthBody.includes('submitter_email'), false);
     assert.equal(healthBody.includes('visitor@example.com'), false);
+  });
+
+  it('hides a live verification whose mover is staged or missing', async () => {
+    const instance = await openV3Instance();
+    const store = storeFor(instance);
+    assert.equal(await store.ready(), true);
+    await seedPublicFixture(instance);
+
+    const conn = await instance.connect();
+    try {
+      await conn.run(`
+        INSERT INTO verified (id, id_mover, confidence, conclusion, short_text, long_text, created_by, verified_by, verified_at, staging)
+        VALUES
+          ('ver-m-del', 'm-delete', 90, 'confirmed', 'On deleted mover', 'Should stay hidden', '${CREATED_BY}', '${CREATED_BY}', '2026-12-08T00:00:00Z', NULL),
+          ('ver-m-missing', 'm-missing', 70, 'pending', 'On missing mover', 'Should stay hidden', '${CREATED_BY}', '${CREATED_BY}', '2026-12-09T00:00:00Z', NULL)
+      `);
+    } finally {
+      conn.closeSync();
+    }
+
+    assert.deepEqual(
+      (await store.getPublicVerified()).map((row) => row.id),
+      ['ver-live']
+    );
+    const counts = await store.getV2TableCounts();
+    assert.equal(counts.verified, 1);
+    assert.equal(counts.movers, 1);
   });
 
   it('rejects public v3 helpers on a v2 database', async () => {

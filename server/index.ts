@@ -4,6 +4,13 @@
  * Serves:
  * - `GET    /api/health`                      -> Server & model health check, market event count, `meta`, `db` (DuckDB / MotherDuck status, `v2Counts` when connected)
  * - `GET    /api/v2/movers`                   -> Public v2 mover rows (`?limit=` clamped 1..500, default 100)
+ * - `GET    /api/v3/movers`                   -> Public live v3 movers with display names (`?limit=` clamped 1..500, default 100)
+ * - `GET    /api/v3/event-groups`             -> Public live v3 event groups
+ * - `GET    /api/v3/edges`                    -> Public live v3 edges whose both ends are live
+ * - `GET    /api/v3/sources`                  -> Public live v3 sources
+ * - `GET    /api/v3/price-moves`              -> Public live v3 price_move rows (`/api/v3/price_move` is an alias)
+ * - `GET    /api/v3/verified`                 -> Public live v3 verification rows
+ * - `GET    /api/v3/movers/:id/verification`  -> Latest live check plus full history for one mover
  * - `POST   /api/v2/import`                   -> Fail-closed admin import of the 7 v2 sheet tabs
  * - `GET    /api/market/graph`                -> Full market graph dataset (+ `meta`: sync times, schema & build version)
  * - `GET    /api/market/tickers`              -> Curated multi-ticker registry (strict allowlist)
@@ -52,6 +59,13 @@ import {
   closeDefaultDuckDbStore,
   type DbHealth,
   type Mover,
+  type PublicEdge,
+  type PublicEventGroup,
+  type PublicMover,
+  type PublicPriceMove,
+  type PublicSource,
+  type PublicVerificationLookup,
+  type PublicVerified,
   type V2TableCounts,
 } from './duckdb-store.js';
 import {
@@ -289,6 +303,129 @@ function serializeMover(mover: Mover): Record<string, unknown> {
   };
 }
 
+/** UTC ISO-8601 (`...Z`). The public site converts these times to US Eastern. */
+function isoUtc(value: Date | null | undefined): string | null {
+  return value ? value.toISOString() : null;
+}
+
+function serializePublicMover(row: PublicMover): Record<string, unknown> {
+  return {
+    id: row.id,
+    content_hash: row.content_hash,
+    start_at: isoUtc(row.start_at),
+    start_variance: row.start_variance,
+    end_at: isoUtc(row.end_at),
+    end_variance: row.end_variance,
+    short_text: row.short_text,
+    long_text: row.long_text,
+    type: row.type,
+    num_views: row.num_views,
+    potential_impact: row.potential_impact ?? null,
+    perceived_impact_pathway: row.perceived_impact_pathway,
+    created_at: isoUtc(row.created_at),
+    updated_at: isoUtc(row.updated_at),
+    created_by_name: row.created_by_name,
+    updated_by_name: row.updated_by_name,
+    verified_by_name: row.verified_by_name,
+  };
+}
+
+function serializePublicVerified(row: PublicVerified): Record<string, unknown> {
+  return {
+    id: row.id,
+    id_mover: row.id_mover,
+    confidence: row.confidence,
+    conclusion: row.conclusion,
+    short_text: row.short_text,
+    long_text: row.long_text,
+    other_motive: row.other_motive,
+    verified_at: isoUtc(row.verified_at),
+    created_by_name: row.created_by_name,
+    updated_by_name: row.updated_by_name,
+    verified_by_name: row.verified_by_name,
+  };
+}
+
+function serializePublicVerificationLookup(lookup: PublicVerificationLookup): Record<string, unknown> {
+  return {
+    latest: lookup.latest ? serializePublicVerified(lookup.latest) : null,
+    history: lookup.history.map(serializePublicVerified),
+  };
+}
+
+function serializePublicPriceMove(row: PublicPriceMove): Record<string, unknown> {
+  return {
+    id: row.id,
+    ticker: row.ticker,
+    start_at: isoUtc(row.start_at),
+    start_variance: row.start_variance,
+    end_at: isoUtc(row.end_at),
+    end_variance: row.end_variance,
+    price_before: row.price_before,
+    price_after: row.price_after,
+    price_delta: row.price_delta,
+    price_delta_pct: row.price_delta_pct,
+    bounce_back: row.bounce_back,
+    created_by_name: row.created_by_name,
+    updated_by_name: row.updated_by_name,
+    verified_by_name: row.verified_by_name,
+  };
+}
+
+function serializePublicEventGroup(row: PublicEventGroup): Record<string, unknown> {
+  return {
+    id: row.id,
+    short_text: row.short_text,
+    long_text: row.long_text,
+    group_type: row.group_type,
+    start_at: isoUtc(row.start_at),
+    end_at: isoUtc(row.end_at),
+    created_by_name: row.created_by_name,
+    updated_by_name: row.updated_by_name,
+    verified_by_name: row.verified_by_name,
+  };
+}
+
+function serializePublicEdge(row: PublicEdge): Record<string, unknown> {
+  return {
+    id: row.id,
+    from_id: row.from_id,
+    from_type: row.from_type,
+    to_id: row.to_id,
+    to_type: row.to_type,
+    type: row.type,
+    skew: row.skew,
+    confidence: row.confidence,
+    context_title: row.context_title,
+    context_at: isoUtc(row.context_at),
+    created_by_name: row.created_by_name,
+    updated_by_name: row.updated_by_name,
+    verified_by_name: row.verified_by_name,
+  };
+}
+
+function serializePublicSource(row: PublicSource): Record<string, unknown> {
+  return {
+    id: row.id,
+    url: row.url,
+    publisher: row.publisher,
+    source_type: row.source_type,
+    title: row.title,
+    published_at: isoUtc(row.published_at),
+    created_by_name: row.created_by_name,
+    updated_by_name: row.updated_by_name,
+    verified_by_name: row.verified_by_name,
+  };
+}
+
+function v3ReadFailure(err: unknown, fallback: string): { status: 503 | 500; error: string } {
+  const message = err instanceof Error ? err.message : '';
+  if (message.includes('public v3 reads require a v3 database')) {
+    return { status: 503, error: 'v3 database required' };
+  }
+  return { status: 500, error: fallback };
+}
+
 function parseImportTabs(
   value: unknown
 ): { ok: true; tabs?: Partial<Record<V2TabName, string>> } | { ok: false; error: string } {
@@ -433,6 +570,89 @@ export function createApiHandler(
         sendJson(res, 500, { ok: false, error: 'Failed to read movers' }, req);
       }
       return true;
+    }
+
+    if (pathname.startsWith('/api/v3')) {
+      if (method !== 'GET') {
+        res.writeHead(405, {
+          'Content-Type': 'application/json; charset=utf-8',
+          ...buildCorsHeaders(req),
+          Allow: 'GET',
+          'Cache-Control': 'no-store',
+        });
+        res.end(JSON.stringify({ ok: false, error: 'Method not allowed' }));
+        return true;
+      }
+
+      const verificationMatch = /^\/api\/v3\/movers\/([^/]+)\/verification$/.exec(pathname);
+      const isV3Read =
+        pathname === '/api/v3/movers' ||
+        pathname === '/api/v3/event-groups' ||
+        pathname === '/api/v3/edges' ||
+        pathname === '/api/v3/sources' ||
+        pathname === '/api/v3/price-moves' ||
+        pathname === '/api/v3/price_move' ||
+        pathname === '/api/v3/verified' ||
+        verificationMatch !== null;
+      if (!isV3Read) {
+        sendJson(res, 404, { error: `Unknown API endpoint: ${pathname}` }, req);
+        return true;
+      }
+
+      if (!(dbStore instanceof DuckDbStore) || !(await dbStore.ready())) {
+        sendJson(res, 503, { ok: false, error: 'DuckDB store unavailable' }, req);
+        return true;
+      }
+
+      try {
+        if (pathname === '/api/v3/movers') {
+          const limit = parseMoversLimit(parsedUrl.searchParams.get('limit'));
+          if (!limit.ok) {
+            sendJson(res, 400, { ok: false, error: limit.error }, req);
+            return true;
+          }
+          const movers = (await dbStore.getPublicMovers(limit.limit)).map(serializePublicMover);
+          sendJson(res, 200, { ok: true, movers, count: movers.length }, req);
+          return true;
+        }
+        if (pathname === '/api/v3/event-groups') {
+          const eventGroups = (await dbStore.getPublicEventGroups()).map(serializePublicEventGroup);
+          sendJson(res, 200, { ok: true, eventGroups, count: eventGroups.length }, req);
+          return true;
+        }
+        if (pathname === '/api/v3/edges') {
+          const edges = (await dbStore.getPublicEdges()).map(serializePublicEdge);
+          sendJson(res, 200, { ok: true, edges, count: edges.length }, req);
+          return true;
+        }
+        if (pathname === '/api/v3/sources') {
+          const sources = (await dbStore.getPublicSources()).map(serializePublicSource);
+          sendJson(res, 200, { ok: true, sources, count: sources.length }, req);
+          return true;
+        }
+        if (pathname === '/api/v3/price-moves' || pathname === '/api/v3/price_move') {
+          const priceMoves = (await dbStore.getPublicPriceMoves()).map(serializePublicPriceMove);
+          sendJson(res, 200, { ok: true, priceMoves, count: priceMoves.length }, req);
+          return true;
+        }
+        if (pathname === '/api/v3/verified') {
+          const verified = (await dbStore.getPublicVerified()).map(serializePublicVerified);
+          sendJson(res, 200, { ok: true, verified, count: verified.length }, req);
+          return true;
+        }
+        const idMover = decodeURIComponent(verificationMatch?.[1] ?? '').trim();
+        if (!idMover) {
+          sendJson(res, 400, { ok: false, error: 'mover id is required' }, req);
+          return true;
+        }
+        const lookup = serializePublicVerificationLookup(await dbStore.getPublicVerificationLookup(idMover));
+        sendJson(res, 200, { ok: true, id_mover: idMover, ...lookup }, req);
+        return true;
+      } catch (err) {
+        const failure = v3ReadFailure(err, 'Failed to read v3 data');
+        sendJson(res, failure.status, { ok: false, error: failure.error }, req);
+        return true;
+      }
     }
 
     if (pathname === '/api/v2/import' && method === 'POST') {

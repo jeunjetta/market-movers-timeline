@@ -1,12 +1,12 @@
 -- r5 (19 Dec 2026, Karin): ZERO foreign keys in the whole database.
 -- Referential integrity is enforced by loader/validation script checks, not by FKs:
---   * every created_by / edited_by / verified_by value exists in actors.id
+--   * every created_by / updated_by / verified_by value exists in actors.id
 --   * every verified.id_mover exists in movers.id
 --   * every edges.from_id / to_id exists in the table named by its *_type
 -- (r4 had removed the audit-column FKs; r5 also removes verified.id_mover -> movers(id), and adds
 --  idx_movers_start_at and idx_movers_end_at on movers, which are safe now that movers is not an FK parent.)
 -- actors.created_by is NOT NULL.
--- Market Movers Timeline: DRAFT r3 schema for the wipe-and-rebuild (19 Dec 2026). NOT APPLIED.
+-- Market Movers Timeline: DRAFT r5 schema for the wipe-and-rebuild (19 Dec 2026). NOT APPLIED.
 -- Starts from r2 and applies Karin's decisions of 19 Dec (see v3-decisions.md):
 --   D1  every name is public, bots and humans alike: agents are real actor rows
 --       (act-market-hound "Market Hound", act-shiny-coin "Shiny Coin") tagged 'agent'; is_public dropped.
@@ -38,10 +38,10 @@
 -- ---------------------------------------------------------------------------
 -- Audit block (identical at the end of every table below):
 --   created_by  VARCHAR   -- actor id (no FK; checked by the loader)
---   edited_by   VARCHAR
+--   updated_by   VARCHAR
 --   verified_by VARCHAR
 --   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
---   edited_at   TIMESTAMPTZ
+--   updated_at   TIMESTAMPTZ
 --   verified_at TIMESTAMPTZ
 -- Staging block (every table except price_bars), directly before the audit block:
 --   staging       VARCHAR  NULL = live; 'new', 'review', 'edit', 'delete', 'archive'
@@ -64,8 +64,8 @@ CREATE TABLE actors (
   staging      VARCHAR CHECK (staging IS NULL OR staging IN ('new','review','edit','delete','archive')),  -- NULL = live
   staging_note VARCHAR,
   -- r4: no FK on audit columns, so act-system-import can be created_by itself and NOT NULL holds here too.
-  created_by VARCHAR NOT NULL, edited_by VARCHAR, verified_by VARCHAR,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(), edited_at TIMESTAMPTZ, verified_at TIMESTAMPTZ
+  created_by VARCHAR NOT NULL, updated_by VARCHAR, verified_by VARCHAR,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ, verified_at TIMESTAMPTZ
 );
 
 CREATE TABLE movers (
@@ -84,8 +84,8 @@ CREATE TABLE movers (
   CHECK (end_at IS NULL OR end_at >= start_at),
   staging      VARCHAR CHECK (staging IS NULL OR staging IN ('new','review','edit','delete','archive')),  -- NULL = live
   staging_note VARCHAR,
-  created_by VARCHAR NOT NULL, edited_by VARCHAR, verified_by VARCHAR,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(), edited_at TIMESTAMPTZ, verified_at TIMESTAMPTZ
+  created_by VARCHAR NOT NULL, updated_by VARCHAR, verified_by VARCHAR,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ, verified_at TIMESTAMPTZ
 );
 
 -- (e) start_at required, end_at optional. Sheet mark_for_delete maps to staging; the scratch column N
@@ -106,8 +106,8 @@ CREATE TABLE price_move (
   CHECK (end_at IS NULL OR end_at >= start_at),
   staging      VARCHAR CHECK (staging IS NULL OR staging IN ('new','review','edit','delete','archive')),  -- NULL = live
   staging_note VARCHAR,
-  created_by VARCHAR NOT NULL, edited_by VARCHAR, verified_by VARCHAR,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(), edited_at TIMESTAMPTZ, verified_at TIMESTAMPTZ
+  created_by VARCHAR NOT NULL, updated_by VARCHAR, verified_by VARCHAR,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ, verified_at TIMESTAMPTZ
 );
 
 -- start_at/end_at are NOT NULL here: all 17 current groups have both, and a group view needs a span.
@@ -121,8 +121,8 @@ CREATE TABLE event_groups (
   CHECK (end_at >= start_at),
   staging      VARCHAR CHECK (staging IS NULL OR staging IN ('new','review','edit','delete','archive')),  -- NULL = live
   staging_note VARCHAR,
-  created_by VARCHAR NOT NULL, edited_by VARCHAR, verified_by VARCHAR,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(), edited_at TIMESTAMPTZ, verified_at TIMESTAMPTZ
+  created_by VARCHAR NOT NULL, updated_by VARCHAR, verified_by VARCHAR,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ, verified_at TIMESTAMPTZ
 );
 
 -- (a) Sources are nodes: one row per distinct URL (298 distinct URLs in today's 387 rows).
@@ -139,8 +139,8 @@ CREATE TABLE sources (
   published_at TIMESTAMPTZ,
   staging      VARCHAR CHECK (staging IS NULL OR staging IN ('new','review','edit','delete','archive')),  -- NULL = live
   staging_note VARCHAR,
-  created_by VARCHAR NOT NULL, edited_by VARCHAR, verified_by VARCHAR,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(), edited_at TIMESTAMPTZ, verified_at TIMESTAMPTZ
+  created_by VARCHAR NOT NULL, updated_by VARCHAR, verified_by VARCHAR,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ, verified_at TIMESTAMPTZ
 );
 
 -- Verification of a mover. Own surrogate id; old created_at -> verified_at, old verified_by/id_verifier
@@ -156,9 +156,9 @@ CREATE TABLE verified (
   other_motive VARCHAR,
   staging      VARCHAR CHECK (staging IS NULL OR staging IN ('new','review','edit','delete','archive')),  -- NULL = live
   staging_note VARCHAR,
-  created_by VARCHAR NOT NULL, edited_by VARCHAR,
+  created_by VARCHAR NOT NULL, updated_by VARCHAR,
   verified_by VARCHAR NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(), edited_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ,
   verified_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (id_mover, verified_by, verified_at)
 );
@@ -194,8 +194,8 @@ CREATE TABLE edges (
   UNIQUE (from_id, from_type, to_id, to_type, type),
   staging      VARCHAR CHECK (staging IS NULL OR staging IN ('new','review','edit','delete','archive')),  -- NULL = live
   staging_note VARCHAR,
-  created_by VARCHAR NOT NULL, edited_by VARCHAR, verified_by VARCHAR,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(), edited_at TIMESTAMPTZ, verified_at TIMESTAMPTZ
+  created_by VARCHAR NOT NULL, updated_by VARCHAR, verified_by VARCHAR,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ, verified_at TIMESTAMPTZ
 );
 
 -- Visitor proposals written by the site through Clerk (server/visitor-submissions.ts).
@@ -227,8 +227,8 @@ CREATE TABLE pending_submissions (
   payload_json       VARCHAR,
   staging      VARCHAR CHECK (staging IS NULL OR staging IN ('new','review','edit','delete','archive')),  -- NULL = live
   staging_note VARCHAR,
-  created_by VARCHAR NOT NULL, edited_by VARCHAR, verified_by VARCHAR,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(), edited_at TIMESTAMPTZ, verified_at TIMESTAMPTZ
+  created_by VARCHAR NOT NULL, updated_by VARCHAR, verified_by VARCHAR,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ, verified_at TIMESTAMPTZ
 );
 
 -- price_bars (raw candles: ticker, interval, ts_ms, close, source, fetched_at) is machine-loaded

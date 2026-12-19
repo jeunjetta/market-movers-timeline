@@ -467,8 +467,32 @@ export interface Source {
   created_at?: Date;
 }
 
-/** Public v3 rows omit `staging`, `staging_note`, and Clerk ids. */
-export interface PublicVerified {
+/** Display names for `created_by` / `updated_by` / `verified_by`. Actor ids stay off public rows. */
+export interface PublicAuditNames {
+  created_by_name: string | null;
+  updated_by_name: string | null;
+  verified_by_name: string | null;
+}
+
+/** Public v3 rows omit `staging`, `staging_note`, Clerk ids, and actor ids. */
+export interface PublicMover extends PublicAuditNames {
+  id: string;
+  content_hash: string | null;
+  start_at: Date;
+  start_variance: number | null;
+  end_at: Date | null;
+  end_variance: number | null;
+  short_text: string;
+  long_text: string;
+  type: string;
+  num_views: number | null;
+  potential_impact: Mover['potential_impact'];
+  perceived_impact_pathway: string | null;
+  created_at: Date;
+  updated_at: Date | null;
+}
+
+export interface PublicVerified extends PublicAuditNames {
   id: string;
   id_mover: string;
   confidence: number;
@@ -476,11 +500,16 @@ export interface PublicVerified {
   short_text: string;
   long_text: string;
   other_motive: string | null;
-  verified_by: string;
   verified_at: Date;
 }
 
-export interface PublicPriceMove {
+/** Latest live check plus the full live history, newest first. */
+export interface PublicVerificationLookup {
+  latest: PublicVerified | null;
+  history: PublicVerified[];
+}
+
+export interface PublicPriceMove extends PublicAuditNames {
   id: string;
   ticker: string;
   start_at: Date;
@@ -494,7 +523,7 @@ export interface PublicPriceMove {
   bounce_back: 'yes' | 'partial' | 'no' | null;
 }
 
-export interface PublicEventGroup {
+export interface PublicEventGroup extends PublicAuditNames {
   id: string;
   short_text: string;
   long_text: string | null;
@@ -503,7 +532,7 @@ export interface PublicEventGroup {
   end_at: Date;
 }
 
-export interface PublicActor {
+export interface PublicActor extends PublicAuditNames {
   id: string;
   name: string;
   entity_type: string;
@@ -512,7 +541,7 @@ export interface PublicActor {
   bio: string | null;
 }
 
-export interface PublicEdge {
+export interface PublicEdge extends PublicAuditNames {
   id: string;
   from_id: string;
   from_type: string;
@@ -525,7 +554,7 @@ export interface PublicEdge {
   context_at: Date | null;
 }
 
-export interface PublicSource {
+export interface PublicSource extends PublicAuditNames {
   id: string;
   url: string;
   publisher: string | null;
@@ -659,6 +688,26 @@ const PUBLIC_EDGE_WHERE = `e.staging IS NULL
 /** A verification is public only when it is live and its mover exists and is live. */
 const PUBLIC_VERIFIED_WHERE = `v.staging IS NULL
   AND EXISTS (SELECT 1 FROM movers m WHERE m.id = v.id_mover AND m.staging IS NULL)`;
+
+/** Resolve audit actor ids to display names. Missing actors become null, never the raw id. */
+function auditNameJoins(alias: string): string {
+  return `
+    LEFT JOIN actors creator ON creator.id = ${alias}.created_by
+    LEFT JOIN actors updater ON updater.id = ${alias}.updated_by
+    LEFT JOIN actors verifier ON verifier.id = ${alias}.verified_by`;
+}
+
+const AUDIT_NAME_SELECT = `creator.name AS created_by_name,
+              updater.name AS updated_by_name,
+              verifier.name AS verified_by_name`;
+
+function auditNames(row: Record<string, unknown>): PublicAuditNames {
+  return {
+    created_by_name: toOptionalString(row.created_by_name),
+    updated_by_name: toOptionalString(row.updated_by_name),
+    verified_by_name: toOptionalString(row.verified_by_name),
+  };
+}
 
 const V3_EDITORIAL_TABLES = [
   'actors',
@@ -1760,21 +1809,85 @@ export class DuckDbStore implements PriceBarStore {
   }
 
   /**
+   * Live v3 mover rows with creator, updater and verifier display names.
+   * Actor ids, Clerk ids and `staging_note` stay off the public read.
+   */
+  async getPublicMovers(limit = 100): Promise<PublicMover[]> {
+    const read = this.#requireRead();
+    this.#requireV3();
+    const capped = clampMoversLimit(limit);
+    const result = await read.runAndReadAll(
+      `SELECT m.id, m.content_hash, m.start_at, m.start_variance, m.end_at, m.end_variance,
+              m.short_text, m.long_text, m.type, m.num_views, m.potential_impact,
+              m.perceived_impact_pathway, m.created_at, m.updated_at,
+              ${AUDIT_NAME_SELECT}
+       FROM movers m
+       ${auditNameJoins('m')}
+       WHERE m.staging IS NULL
+       ORDER BY m.start_at DESC, m.id ASC
+       LIMIT $1`,
+      [capped]
+    );
+    return result.getRowObjectsJS().map((row) => ({
+      id: String(row.id),
+      content_hash: toOptionalString(row.content_hash),
+      start_at: toDate(row.start_at) ?? new Date(0),
+      start_variance: toOptionalNumber(row.start_variance),
+      end_at: toDate(row.end_at),
+      end_variance: toOptionalNumber(row.end_variance),
+      short_text: String(row.short_text ?? ''),
+      long_text: String(row.long_text ?? ''),
+      type: String(row.type ?? ''),
+      num_views: toOptionalNumber(row.num_views),
+      potential_impact: toOptionalString(row.potential_impact) as Mover['potential_impact'],
+      perceived_impact_pathway: toOptionalString(row.perceived_impact_pathway),
+      created_at: toDate(row.created_at) ?? new Date(0),
+      updated_at: toDate(row.updated_at),
+      ...auditNames(row),
+    }));
+  }
+
+  /**
    * Live v3 verification rows whose mover is also live.
    * A live verification of a staged or missing mover is hidden.
-   * `staging_note` is never selected.
+   * `verified_by` is returned as a display name. `staging_note` is never selected.
    */
   async getPublicVerified(): Promise<PublicVerified[]> {
     const read = this.#requireRead();
     this.#requireV3();
     const result = await read.runAndReadAll(
       `SELECT v.id, v.id_mover, v.confidence, v.conclusion, v.short_text, v.long_text, v.other_motive,
-              v.verified_by, v.verified_at
+              v.verified_at, ${AUDIT_NAME_SELECT}
        FROM verified v
+       ${auditNameJoins('v')}
        WHERE ${PUBLIC_VERIFIED_WHERE}
        ORDER BY v.verified_at DESC, v.id ASC`
     );
-    return result.getRowObjectsJS().map((row) => ({
+    return result.getRowObjectsJS().map((row) => this.#mapPublicVerified(row));
+  }
+
+  /**
+   * Latest live verification for one mover, plus the full live history newest first.
+   * Conclusion and confidence are included. A staged or missing mover returns no checks.
+   */
+  async getPublicVerificationLookup(idMover: string): Promise<PublicVerificationLookup> {
+    const read = this.#requireRead();
+    this.#requireV3();
+    const result = await read.runAndReadAll(
+      `SELECT v.id, v.id_mover, v.confidence, v.conclusion, v.short_text, v.long_text, v.other_motive,
+              v.verified_at, ${AUDIT_NAME_SELECT}
+       FROM verified v
+       ${auditNameJoins('v')}
+       WHERE ${PUBLIC_VERIFIED_WHERE} AND v.id_mover = $1
+       ORDER BY v.verified_at DESC, v.id ASC`,
+      [idMover]
+    );
+    const history = result.getRowObjectsJS().map((row) => this.#mapPublicVerified(row));
+    return { latest: history[0] ?? null, history };
+  }
+
+  #mapPublicVerified(row: Record<string, unknown>): PublicVerified {
+    return {
       id: String(row.id),
       id_mover: String(row.id_mover),
       confidence: toNumber(row.confidence),
@@ -1782,9 +1895,9 @@ export class DuckDbStore implements PriceBarStore {
       short_text: String(row.short_text ?? ''),
       long_text: String(row.long_text ?? ''),
       other_motive: toOptionalString(row.other_motive),
-      verified_by: String(row.verified_by ?? ''),
       verified_at: toDate(row.verified_at) ?? new Date(0),
-    }));
+      ...auditNames(row),
+    };
   }
 
   /** Live v3 price-move rows. These annotate events; they are not timeline events. */
@@ -1792,11 +1905,13 @@ export class DuckDbStore implements PriceBarStore {
     const read = this.#requireRead();
     this.#requireV3();
     const result = await read.runAndReadAll(
-      `SELECT id, ticker, start_at, start_variance, end_at, end_variance,
-              price_before, price_after, price_delta, price_delta_pct, bounce_back
-       FROM price_move
-       WHERE staging IS NULL
-       ORDER BY start_at DESC, id ASC`
+      `SELECT p.id, p.ticker, p.start_at, p.start_variance, p.end_at, p.end_variance,
+              p.price_before, p.price_after, p.price_delta, p.price_delta_pct, p.bounce_back,
+              ${AUDIT_NAME_SELECT}
+       FROM price_move p
+       ${auditNameJoins('p')}
+       WHERE p.staging IS NULL
+       ORDER BY p.start_at DESC, p.id ASC`
     );
     return result.getRowObjectsJS().map((row) => ({
       id: String(row.id),
@@ -1810,6 +1925,7 @@ export class DuckDbStore implements PriceBarStore {
       price_delta: toOptionalNumber(row.price_delta),
       price_delta_pct: toOptionalNumber(row.price_delta_pct),
       bounce_back: toOptionalString(row.bounce_back) as PublicPriceMove['bounce_back'],
+      ...auditNames(row),
     }));
   }
 
@@ -1818,10 +1934,12 @@ export class DuckDbStore implements PriceBarStore {
     const read = this.#requireRead();
     this.#requireV3();
     const result = await read.runAndReadAll(
-      `SELECT id, short_text, long_text, group_type, start_at, end_at
-       FROM event_groups
-       WHERE staging IS NULL
-       ORDER BY start_at DESC, id ASC`
+      `SELECT g.id, g.short_text, g.long_text, g.group_type, g.start_at, g.end_at,
+              ${AUDIT_NAME_SELECT}
+       FROM event_groups g
+       ${auditNameJoins('g')}
+       WHERE g.staging IS NULL
+       ORDER BY g.start_at DESC, g.id ASC`
     );
     return result.getRowObjectsJS().map((row) => ({
       id: String(row.id),
@@ -1830,6 +1948,7 @@ export class DuckDbStore implements PriceBarStore {
       group_type: toOptionalString(row.group_type),
       start_at: toDate(row.start_at) ?? new Date(0),
       end_at: toDate(row.end_at) ?? new Date(0),
+      ...auditNames(row),
     }));
   }
 
@@ -1838,10 +1957,12 @@ export class DuckDbStore implements PriceBarStore {
     const read = this.#requireRead();
     this.#requireV3();
     const result = await read.runAndReadAll(
-      `SELECT id, name, entity_type, tags, credibility, bio
-       FROM actors
-       WHERE staging IS NULL
-       ORDER BY id ASC`
+      `SELECT a.id, a.name, a.entity_type, a.tags, a.credibility, a.bio,
+              ${AUDIT_NAME_SELECT}
+       FROM actors a
+       ${auditNameJoins('a')}
+       WHERE a.staging IS NULL
+       ORDER BY a.id ASC`
     );
     return result.getRowObjectsJS().map((row) => ({
       id: String(row.id),
@@ -1850,6 +1971,7 @@ export class DuckDbStore implements PriceBarStore {
       tags: toStringList(row.tags) ?? [],
       credibility: toOptionalString(row.credibility),
       bio: toOptionalString(row.bio),
+      ...auditNames(row),
     }));
   }
 
@@ -1862,8 +1984,10 @@ export class DuckDbStore implements PriceBarStore {
     this.#requireV3();
     const result = await read.runAndReadAll(
       `SELECT e.id, e.from_id, e.from_type, e.to_id, e.to_type, e.type,
-              e.skew, e.confidence, e.context_title, e.context_at
+              e.skew, e.confidence, e.context_title, e.context_at,
+              ${AUDIT_NAME_SELECT}
        FROM edges e
+       ${auditNameJoins('e')}
        WHERE ${PUBLIC_EDGE_WHERE}
        ORDER BY e.id ASC`
     );
@@ -1878,6 +2002,7 @@ export class DuckDbStore implements PriceBarStore {
       confidence: toOptionalNumber(row.confidence),
       context_title: toOptionalString(row.context_title),
       context_at: toDate(row.context_at),
+      ...auditNames(row),
     }));
   }
 
@@ -1886,10 +2011,12 @@ export class DuckDbStore implements PriceBarStore {
     const read = this.#requireRead();
     this.#requireV3();
     const result = await read.runAndReadAll(
-      `SELECT id, url, publisher, source_type, title, published_at
-       FROM sources
-       WHERE staging IS NULL
-       ORDER BY id ASC`
+      `SELECT s.id, s.url, s.publisher, s.source_type, s.title, s.published_at,
+              ${AUDIT_NAME_SELECT}
+       FROM sources s
+       ${auditNameJoins('s')}
+       WHERE s.staging IS NULL
+       ORDER BY s.id ASC`
     );
     return result.getRowObjectsJS().map((row) => ({
       id: String(row.id),
@@ -1898,6 +2025,7 @@ export class DuckDbStore implements PriceBarStore {
       source_type: toOptionalString(row.source_type),
       title: toOptionalString(row.title),
       published_at: toDate(row.published_at),
+      ...auditNames(row),
     }));
   }
 

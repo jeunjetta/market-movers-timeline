@@ -69,6 +69,16 @@ npm run import:v2 -- --dir <folder>
 
 `POST /api/v2/import` is fail-closed. Leave `V2_IMPORT_ADMIN_TOKEN` unset and every request gets HTTP 503. To enable the endpoint on Cloud Run, mount that variable from **Secret Manager** (same pattern as `GEMINI_API_KEY` and `MOTHERDUCK_TOKEN`). Do not bake the token into the image or pass it with `--set-env-vars`. `GET /api/v2/movers` stays public and read-only. After a successful import, `GET /api/health` includes `db.v2Counts` for the seven tables when the count query succeeds.
 
+### Option A5 — v3 reset-and-rebuild (`npm run reset:v3`)
+
+Wipes a DuckDB database, applies `db/schema-v3.sql`, loads the seven v2 tabs with the v3 loader, restores `price_bars` and `pending_submissions`, and fails if post-load checks fail. Default target is `:memory:`. A local file is deleted and rebuilt. MotherDuck (`md:market-movers-db`) is refused unless `--i-really-mean-prod` is passed; the token is read only from `MOTHERDUCK_TOKEN`. Do not run the prod rebuild until Karin says go (#92).
+
+```bash
+npm run reset:v3 -- --dir <folder> --dry-run
+npm run reset:v3 -- --dir <folder> --db ./data/market_movers.duckdb
+npm run reset:v3 -- --dir <folder> --pending-csv pending.csv --no-price-bars
+```
+
 ### Visitor auth (Clerk)
 
 Public `GET` routes and the timeline stay open with no login wall. `POST`, `PATCH`, and `DELETE` under `/api/market/*` require a verified Clerk session. Proposals, comments, and causal-link suggestions are stored in `pending_submissions` with the verified user id, email, name, and optional category. They do not change the published timeline. Import, sync, and reset still change the live dataset, and only for a signed-in account whose Clerk **public** metadata `role` is `operator` (set in the Clerk dashboard, not from the browser). `POST /api/v2/import` keeps its own `V2_IMPORT_ADMIN_TOKEN` check.

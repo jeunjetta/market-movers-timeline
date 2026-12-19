@@ -253,9 +253,10 @@ CREATE INDEX idx_pending_submitter      ON pending_submissions (submitter_id);
 -- LOAD ORDER (parents before children)
 --   0. Create tables in the order above.
 --   1. actors: act-system-import ("System import", entity_type 'system', tags ['system']) first, with
---      created_by NULL; then the agent rows act-market-hound ("Market Hound") and act-shiny-coin
---      ("Shiny Coin"), tags ['agent']; then the sheet actors. created_by: "Market Hound" ->
---      act-market-hound, "Shiny Coin" -> act-shiny-coin, blank -> act-system-import.
+--      created_by = act-system-import (created_by is NOT NULL; D12); then the agent rows
+--      act-market-hound ("Market Hound") and act-shiny-coin ("Shiny Coin"), tags ['agent']; then the
+--      sheet actors. created_by: "Market Hound" -> act-market-hound, "Shiny Coin" -> act-shiny-coin,
+--      blank -> act-system-import.
 --   2. movers
 --   3. event_groups
 --   4. price_move        (mark_for_delete = DELETE -> staging = 'delete'; row kept; scratch column N ignored)

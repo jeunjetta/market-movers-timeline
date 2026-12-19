@@ -503,3 +503,60 @@ test('serves the sitemap, robots file, and canonical home page', async ({ page }
   expect(image.status()).toBe(200);
   expect(image.headers()['content-type']).toContain('image/png');
 });
+
+function expectedEtAxisLabel(ms: number, spanDays: number): string {
+  const raw: Record<string, string> = {};
+  for (const part of new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York',
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(ms))) {
+    raw[part.type] = part.value;
+  }
+  const monthDay = `${raw.month} ${raw.day}`;
+  const year = Number(raw.year);
+  if (spanDays <= 4) return `${monthDay} ${String(Number(raw.hour) % 24).padStart(2, '0')}:00`;
+  if (spanDays <= 180) return year !== 2026 ? `${monthDay} '${String(year).slice(-2)}` : monthDay;
+  return `${raw.month} '${String(year).slice(-2)}`;
+}
+
+test('chart axes and date nodes use US Eastern by default', async ({ page }) => {
+  const timezone = page.getByLabel('Display timezone');
+  await expect(timezone.getByRole('button', { name: 'ET', exact: true })).toHaveClass(/bg-white/);
+  await expect(timezone.getByRole('button', { name: 'UTC', exact: true })).toBeVisible();
+  await expect(timezone.getByRole('button', { name: 'AEDT', exact: true })).toBeVisible();
+
+  const chart = timelineSection(page).locator('svg.w-full');
+  await expect(chart).toBeVisible();
+  const spanDays = Number(await chart.getAttribute('data-span-days'));
+  expect(spanDays).toBeGreaterThan(0);
+  const ticks = chart.locator('[data-testid="chart-axis-tick"]');
+  await expect(ticks.first()).toBeVisible();
+  const tickCount = await ticks.count();
+  expect(tickCount).toBeGreaterThan(2);
+  for (let i = 0; i < tickCount; i += 1) {
+    const tick = ticks.nth(i);
+    const ms = Number(await tick.getAttribute('data-ms'));
+    const label = ((await tick.textContent()) ?? '').trim();
+    expect(label).toBe(expectedEtAxisLabel(ms, spanDays));
+    expect(label).not.toMatch(/UTC/);
+  }
+
+  const dateNode = page.locator('[data-testid="date-node"]').first();
+  await expect(dateNode).toBeVisible();
+  await expect(dateNode).toContainText(/US Eastern date/);
+  const dateKey = await dateNode.getAttribute('data-date');
+  expect(dateKey).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  await dateNode.click();
+  await expect(page.getByText(/recorded on this US\s+Eastern date/)).toBeVisible();
+  await expect(page.getByText(/UTC date/)).toHaveCount(0);
+
+  await timezone.getByRole('button', { name: 'UTC', exact: true }).click();
+  await expect(timezone.getByRole('button', { name: 'UTC', exact: true })).toHaveClass(/bg-white/);
+  await timezone.getByRole('button', { name: 'ET', exact: true }).click();
+  await expect(timezone.getByRole('button', { name: 'ET', exact: true })).toHaveClass(/bg-white/);
+  await assertNoPageOverflow(page);
+});

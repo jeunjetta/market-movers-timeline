@@ -22,6 +22,7 @@ import {
 } from '../types/market-graph';
 import {
   entityNodeId,
+  eventEasternDate,
   formatBtcPrice,
   formatPct,
   formatShortDate,
@@ -210,7 +211,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
     ): PositionedCard => {
       const cat = CATEGORY_META[ev.category];
       const delta = ev.btcMove24hPct ?? ev.btcMove1hPct;
-      const shortDate = formatShortDate(ev.date);
+      const shortDate = formatShortDate(eventEasternDate(ev));
       const footerParts = [cat.shortLabel];
       if (ev.btcPriceAtTime) footerParts.push(`BTC ${formatBtcPrice(ev.btcPriceAtTime)}`);
       if (ev.status !== 'occurred') footerParts.push(ev.status.toUpperCase());
@@ -254,8 +255,8 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
       let dateRange = `${evCount} linked events`;
       if (linked.length > 0) {
         const sortedDates = [...linked].sort((a, b) => a.timestampMs - b.timestampMs);
-        const firstD = formatShortDate(sortedDates[0]!.date);
-        const lastD = formatShortDate(sortedDates[sortedDates.length - 1]!.date);
+        const firstD = formatShortDate(eventEasternDate(sortedDates[0]!));
+        const lastD = formatShortDate(eventEasternDate(sortedDates[sortedDates.length - 1]!));
         dateRange = firstD === lastD ? firstD : `${firstD} – ${lastD}`;
       }
       return {
@@ -278,7 +279,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
     };
 
     const makeDateCard = (dateStr: string, x: number, y: number, isFocus = false): PositionedCard => {
-      const sameDayCount = events.filter((e) => e.date === dateStr).length;
+      const sameDayCount = events.filter((e) => eventEasternDate(e) === dateStr).length;
       return {
         id: `date:${dateStr}`,
         kind: 'date',
@@ -287,7 +288,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
         w: isFocus ? 236 : 216,
         h: isFocus ? 74 : 66,
         title: formatShortDate(dateStr),
-        subtitle: `${sameDayCount} ${sameDayCount === 1 ? 'event' : 'events'} on UTC date`,
+        subtitle: `${sameDayCount} ${sameDayCount === 1 ? 'event' : 'events'} on US Eastern date`,
         accentColor: '#334155',
         tag: 'DATE NODE',
         isFocus,
@@ -379,7 +380,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
       if (selectedDate) {
         const focusCard = registerCard(makeDateCard(selectedDate, centerX, centerY, true));
         const dayEvents = events
-          .filter((e) => e.date === selectedDate)
+          .filter((e) => eventEasternDate(e) === selectedDate)
           .sort((a, b) => a.timestampMs - b.timestampMs);
 
         // Split events cleanly onto right column + entities left
@@ -481,7 +482,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
         leftItems.push({ kind: 'inferred-prev', ev });
       }
       if (showDates) {
-        leftItems.push({ kind: 'date', dateStr: focusEv.date });
+        leftItems.push({ kind: 'date', dateStr: eventEasternDate(focusEv) });
       }
 
       leftItems.forEach((item, idx) => {
@@ -1220,6 +1221,8 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
                 <g
                   key={card.id}
                   className="cursor-pointer"
+                  data-testid={card.kind === 'date' ? 'date-node' : undefined}
+                  data-date={card.kind === 'date' ? card.dateStr : undefined}
                   onMouseEnter={() => {
                     if (card.kind === 'event') onHoverEvent(card.id);
                   }}

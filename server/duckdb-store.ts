@@ -660,6 +660,16 @@ const PUBLIC_EDGE_WHERE = `e.staging IS NULL
 const PUBLIC_VERIFIED_WHERE = `v.staging IS NULL
   AND EXISTS (SELECT 1 FROM movers m WHERE m.id = v.id_mover AND m.staging IS NULL)`;
 
+const V3_EDITORIAL_TABLES = [
+  'actors',
+  'movers',
+  'verified',
+  'price_move',
+  'event_groups',
+  'sources',
+  'edges',
+] as const;
+
 /** Convert a DuckDB timestamp value to ISO string format for re-insertion. */
 function toIsoTimestamp(v: unknown): string | null {
   if (v === null || v === undefined) return null;
@@ -691,7 +701,7 @@ export class DuckDbStore implements PriceBarStore {
   #healthCache: { at: number; value: DbHealth } | null = null;
   #healthInflight: Promise<DbHealth> | null = null;
   #inTransaction = false;
-  /** Set on connect: v3 when `edges` already exists, otherwise the v2 bootstrap schema. */
+  /** Set on connect: v3 when any v3 marker is present, otherwise the v2 bootstrap schema. */
   #schema: 'v2' | 'v3' = 'v2';
 
   constructor(config: DuckDbStoreConfig = resolveDuckDbConfig(), deps: DuckDbStoreDeps = {}) {
@@ -786,9 +796,11 @@ export class DuckDbStore implements PriceBarStore {
     this.#instance = instance;
     this.#read = await instance.connect();
     this.#write = await instance.connect();
-    // A rebuilt v3 database already has `edges`. Applying v2 DDL here would
+    // Any v3 marker means this is not a v2 database. Applying v2 DDL would
     // CREATE TABLE links and otherwise treat v3 tables as the old shape.
-    if (await this.#tableExists('edges')) {
+    // A partial v3 rebuild fails closed and is left unchanged.
+    if (await this.#looksLikeV3()) {
+      await this.#requireCompleteV3();
       this.#schema = 'v3';
       await this.#write.run(PRICE_BARS_DDL);
     } else {
@@ -821,6 +833,38 @@ export class DuckDbStore implements PriceBarStore {
       [name]
     );
     return result.getRowObjectsJS().length > 0;
+  }
+
+  async #columnExists(table: string, column: string): Promise<boolean> {
+    const write = this.#write as ConnectionLike;
+    const result = await write.runAndReadAll(
+      `SELECT 1 AS ok FROM information_schema.columns
+       WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2`,
+      [table, column]
+    );
+    return result.getRowObjectsJS().length > 0;
+  }
+
+  /** True when the database already shows a v3 shape, including a partial rebuild. */
+  async #looksLikeV3(): Promise<boolean> {
+    if (await this.#tableExists('edges')) return true;
+    if (await this.#columnExists('movers', 'staging')) return true;
+    if (await this.#columnExists('sources', 'publisher')) return true;
+    if (await this.#columnExists('verified', 'id')) return true;
+    if (await this.#columnExists('actors', 'staging')) return true;
+    return false;
+  }
+
+  /** Refuse to serve or rewrite a v3 database that is missing required tables or columns. */
+  async #requireCompleteV3(): Promise<void> {
+    for (const table of V3_EDITORIAL_TABLES) {
+      if (!(await this.#tableExists(table))) {
+        throw new Error('incomplete v3 schema');
+      }
+    }
+    if (!(await this.#columnExists('movers', 'staging'))) {
+      throw new Error('incomplete v3 schema');
+    }
   }
 
   #requireV3(): void {

@@ -5,7 +5,7 @@ How the engineering skills should consume this repo's domain documentation when 
 ## Before exploring, read these
 
 - **`docs/GLOSSARY.md`**: domain vocabulary (Market Event Node, Causal Edge, Signal Mode, Storyline Lens, Auto-Sync Feed, …) and the code symbols for each.
-- **`docs/DESIGN_CHOICES.md`**: architecture decisions **ADR-001 … ADR-007** (palette, Coinbase candles, spreadsheet ingestion, chart layout, graph cards, filtering, live SSE).
+- **`docs/DESIGN_CHOICES.md`**: architecture decisions **ADR-001 … ADR-009** (palette, Coinbase chart candles, spreadsheet ingestion, chart layout, graph cards, filtering, live SSE, MotherDuck, `price_move` calculations). Every future data-definition or calculation decision is recorded there as an ADR.
 - `AGENTS.md`: guardrails (privacy, palette, time zone, GitHub source of truth).
 
 There is no root `GLOSSARY.md` and no `docs/adr/` folder; the files above are their equivalents.

@@ -18,6 +18,7 @@
 import {
   parseVarianceSeconds,
   type DuckDbStore,
+  type V2TableCounts,
   type Mover,
   type Verified,
   type PriceMove,
@@ -37,15 +38,7 @@ export interface V2ImportError {
 export interface V2ImportSummary {
   success: boolean;
   errors: V2ImportError[];
-  counts: {
-    movers: number;
-    verified: number;
-    price_move: number;
-    event_groups: number;
-    actors: number;
-    links: number;
-    sources: number;
-  };
+  counts: V2TableCounts;
   /** True when `counts` are rows in the tables after the write, not rows read. */
   tableCounts?: boolean;
 }

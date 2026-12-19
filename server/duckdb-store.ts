@@ -24,16 +24,23 @@ export const RECONNECT_COOLDOWN_MS = 60_000;
 export const UPSERT_CHUNK_SIZE = 5_000;
 const MAX_ERROR_LENGTH = 300;
 
-/** Row counts for the seven public v2 tables (`movers` through `sources`). */
+/**
+ * Row counts for the seven public editorial tables.
+ * v2 databases report `links`; v3 databases report `edges` instead.
+ */
 export interface V2TableCounts {
   movers: number;
   verified: number;
   price_move: number;
   event_groups: number;
   actors: number;
-  links: number;
+  links?: number;
+  edges?: number;
   sources: number;
 }
+
+/** Written to v3 `pending_submissions.created_by` (NOT NULL, no FK). */
+export const PENDING_SUBMISSION_CREATED_BY = 'act-system-import';
 
 export interface DbHealth {
   backend: DbBackend;
@@ -597,6 +604,8 @@ export class DuckDbStore implements PriceBarStore {
   #healthCache: { at: number; value: DbHealth } | null = null;
   #healthInflight: Promise<DbHealth> | null = null;
   #inTransaction = false;
+  /** Set on connect: v3 when `edges` already exists, otherwise the v2 bootstrap schema. */
+  #schema: 'v2' | 'v3' = 'v2';
 
   constructor(config: DuckDbStoreConfig = resolveDuckDbConfig(), deps: DuckDbStoreDeps = {}) {
     this.backend = config.backend;
@@ -690,23 +699,41 @@ export class DuckDbStore implements PriceBarStore {
     this.#instance = instance;
     this.#read = await instance.connect();
     this.#write = await instance.connect();
-    for (const ddl of ALL_DDL) {
-      await this.#write.run(ddl);
-    }
-    await this.#write.run(
-      'ALTER TABLE movers ADD COLUMN IF NOT EXISTS perceived_impact_pathway VARCHAR'
-    );
-    for (const column of PENDING_SUBMISSION_ATTRIBUTION_COLUMNS) {
+    // A rebuilt v3 database already has `edges`. Applying v2 DDL here would
+    // CREATE TABLE links and otherwise treat v3 tables as the old shape.
+    if (await this.#tableExists('edges')) {
+      this.#schema = 'v3';
+      await this.#write.run(PRICE_BARS_DDL);
+    } else {
+      this.#schema = 'v2';
+      for (const ddl of ALL_DDL) {
+        await this.#write.run(ddl);
+      }
       await this.#write.run(
-        `ALTER TABLE pending_submissions ADD COLUMN IF NOT EXISTS ${column} VARCHAR`
+        'ALTER TABLE movers ADD COLUMN IF NOT EXISTS perceived_impact_pathway VARCHAR'
       );
-    }
-    await this.#migrateMoversLegacyColumns();
-    await this.#migratePriceMoveColumns();
-    for (const indexDdl of ALL_INDEX_DDL) {
-      await this.#write.run(indexDdl);
+      for (const column of PENDING_SUBMISSION_ATTRIBUTION_COLUMNS) {
+        await this.#write.run(
+          `ALTER TABLE pending_submissions ADD COLUMN IF NOT EXISTS ${column} VARCHAR`
+        );
+      }
+      await this.#migrateMoversLegacyColumns();
+      await this.#migratePriceMoveColumns();
+      for (const indexDdl of ALL_INDEX_DDL) {
+        await this.#write.run(indexDdl);
+      }
     }
     await this.#read.runAndReadAll('SELECT 1 AS ok');
+  }
+
+  async #tableExists(name: string): Promise<boolean> {
+    const write = this.#write as ConnectionLike;
+    const result = await write.runAndReadAll(
+      `SELECT 1 AS ok FROM information_schema.tables
+       WHERE table_schema = current_schema() AND table_name = $1`,
+      [name]
+    );
+    return result.getRowObjectsJS().length > 0;
   }
 
   /**
@@ -1366,20 +1393,31 @@ export class DuckDbStore implements PriceBarStore {
           const sourceUrls = sub.source_urls && sub.source_urls.length > 0
             ? listValue(sub.source_urls)
             : null;
-          await write.run(
-            `INSERT INTO pending_submissions (id, submitter_id, submitted_at, status, reviewed_by, reviewed_at,
-             rejection_reason, short_text, long_text, type, start_at, source_urls,
-             submitter_email, submitter_name, submitter_category, submission_kind, payload_json, created_at)
-             VALUES ($1, $2, COALESCE($3, now()), $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, COALESCE($18, now()))`,
-            [
-              sub.id, sub.submitter_id, sub.submitted_at?.toISOString() ?? null, sub.status,
-              sub.reviewed_by ?? null, sub.reviewed_at?.toISOString() ?? null, sub.rejection_reason ?? null,
-              sub.short_text, sub.long_text, sub.type, sub.start_at.toISOString(),
-              sourceUrls, sub.submitter_email ?? null, sub.submitter_name ?? null,
-              sub.submitter_category ?? null, sub.submission_kind ?? null, sub.payload_json ?? null,
-              createdAt,
-            ]
-          );
+          const pendingValues = [
+            sub.id, sub.submitter_id, sub.submitted_at?.toISOString() ?? null, sub.status,
+            sub.reviewed_by ?? null, sub.reviewed_at?.toISOString() ?? null, sub.rejection_reason ?? null,
+            sub.short_text, sub.long_text, sub.type, sub.start_at.toISOString(),
+            sourceUrls, sub.submitter_email ?? null, sub.submitter_name ?? null,
+            sub.submitter_category ?? null, sub.submission_kind ?? null, sub.payload_json ?? null,
+            createdAt,
+          ];
+          if (this.#schema === 'v3') {
+            await write.run(
+              `INSERT INTO pending_submissions (id, submitter_id, submitted_at, status, reviewed_by, reviewed_at,
+               rejection_reason, short_text, long_text, type, start_at, source_urls,
+               submitter_email, submitter_name, submitter_category, submission_kind, payload_json, created_at, created_by)
+               VALUES ($1, $2, COALESCE($3, now()), $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, COALESCE($18, now()), $19)`,
+              [...pendingValues, PENDING_SUBMISSION_CREATED_BY]
+            );
+          } else {
+            await write.run(
+              `INSERT INTO pending_submissions (id, submitter_id, submitted_at, status, reviewed_by, reviewed_at,
+               rejection_reason, short_text, long_text, type, start_at, source_urls,
+               submitter_email, submitter_name, submitter_category, submission_kind, payload_json, created_at)
+               VALUES ($1, $2, COALESCE($3, now()), $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, COALESCE($18, now()))`,
+              pendingValues
+            );
+          }
         }
         await this.#commitIfNeeded(write);
         return submissions.length;
@@ -1496,17 +1534,28 @@ export class DuckDbStore implements PriceBarStore {
    * Get the row count for a table (for health checks and diagnostics).
    */
   async getTableCount(
-    table: 'price_bars' | 'movers' | 'verified' | 'price_move' | 'event_groups' | 'actors' | 'links' | 'sources' | 'pending_submissions'
+    table:
+      | 'price_bars'
+      | 'movers'
+      | 'verified'
+      | 'price_move'
+      | 'event_groups'
+      | 'actors'
+      | 'links'
+      | 'edges'
+      | 'sources'
+      | 'pending_submissions'
   ): Promise<number> {
     const read = this.#requireRead();
     const result = await read.runAndReadAll(`SELECT count(*) AS n FROM ${table}`);
     return toNumber(result.getRowObjectsJS()[0]?.n);
   }
 
-  /** Counts for the seven v2 tables. Throws if the store is not connected. */
+  /** Counts for the seven editorial tables. Throws if the store is not connected. */
   async getV2TableCounts(): Promise<V2TableCounts> {
     const read = this.#requireRead();
     const conn = this.#inTransaction && this.#write ? this.#write : read;
+    const edgeTable = this.#schema === 'v3' ? 'edges' : 'links';
     const result = await conn.runAndReadAll(
       `SELECT
          (SELECT count(*) FROM movers) AS movers,
@@ -1514,19 +1563,21 @@ export class DuckDbStore implements PriceBarStore {
          (SELECT count(*) FROM price_move) AS price_move,
          (SELECT count(*) FROM event_groups) AS event_groups,
          (SELECT count(*) FROM actors) AS actors,
-         (SELECT count(*) FROM links) AS links,
+         (SELECT count(*) FROM ${edgeTable}) AS edge_count,
          (SELECT count(*) FROM sources) AS sources`
     );
     const row = result.getRowObjectsJS()[0] ?? {};
-    return {
+    const counts: V2TableCounts = {
       movers: toNumber(row.movers ?? 0),
       verified: toNumber(row.verified ?? 0),
       price_move: toNumber(row.price_move ?? 0),
       event_groups: toNumber(row.event_groups ?? 0),
       actors: toNumber(row.actors ?? 0),
-      links: toNumber(row.links ?? 0),
       sources: toNumber(row.sources ?? 0),
     };
+    if (this.#schema === 'v3') counts.edges = toNumber(row.edge_count ?? 0);
+    else counts.links = toNumber(row.edge_count ?? 0);
+    return counts;
   }
 
   /**

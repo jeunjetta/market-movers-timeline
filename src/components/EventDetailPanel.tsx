@@ -19,6 +19,7 @@ import {
   type DisplayTimezone,
   type EntityProfile,
   type EntityRelation,
+  type EventVerificationCheck,
   type MarketEventNode,
   type MarketGraphEdge,
   type PricePoint,
@@ -31,6 +32,7 @@ import {
   formatShortDate,
   getEventPriceWindow,
 } from '../lib/graph-analytics';
+import { formatSydneyClock } from '../lib/time-format';
 import { eventTitleTooltip, fullEventTitle } from '../lib/event-title';
 import { EventCommentForm } from './EventCommentForm';
 import { CommentaryBadge } from './CommentaryBadge';
@@ -70,6 +72,38 @@ export interface EventDetailPanelProps {
   onSubmitComment?: (eventId: string, text: string) => Promise<void>;
   /** True only for a signed-in visitor. Hides the causal-link form and trash icons. */
   canMutate?: boolean;
+}
+
+function formatVerificationTime(check: EventVerificationCheck, timezone: DisplayTimezone): string {
+  if (timezone === 'AEDT') return formatSydneyClock(check.verifiedAtMs);
+  if (timezone === 'UTC') return check.verifiedAt;
+  return check.displayTimeEt;
+}
+
+function VerificationCheckLine({
+  check,
+  timezone,
+}: {
+  check: EventVerificationCheck;
+  timezone: DisplayTimezone;
+}) {
+  return (
+    <p className="text-xs text-[#1E293B] leading-relaxed">
+      <span className="font-semibold text-[#142130]">{check.verifierName}</span>
+      {', '}
+      <span className="capitalize">{check.conclusion}</span>
+      {', '}
+      <span className="font-mono tabular-nums">confidence {check.confidence}</span>
+      {', '}
+      <span className="font-mono tabular-nums text-[#526478]">{formatVerificationTime(check, timezone)}</span>
+      {check.shortText ? (
+        <>
+          {', '}
+          <span>{check.shortText}</span>
+        </>
+      ) : null}
+    </p>
+  );
 }
 
 const MiniWindowSparkline: React.FC<{
@@ -727,6 +761,45 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
             </p>
           )}
         </div>
+        )}
+
+        {typeof selectedEvent.createdByName === 'string' && (
+          <section aria-labelledby="event-attribution-heading" className="min-w-0">
+            <h3
+              id="event-attribution-heading"
+              className="text-[11px] font-semibold uppercase tracking-wider text-[#526478] mb-1.5"
+            >
+              Attribution
+            </h3>
+            <p className="text-xs text-[#1E293B] leading-relaxed" data-testid="event-created-by">
+              Created by{' '}
+              <span className="font-semibold text-[#142130]">{selectedEvent.createdByName}</span>
+            </p>
+            {selectedEvent.latestVerification ? (
+              <div className="mt-2" data-testid="event-latest-verification">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#2546A6] mb-1">
+                  Latest check
+                </p>
+                <VerificationCheckLine check={selectedEvent.latestVerification} timezone={timezone} />
+              </div>
+            ) : (
+              <p className="text-xs text-[#526478] mt-2">No verification yet</p>
+            )}
+            {(selectedEvent.verificationHistory?.length ?? 0) > 0 && (
+              <details key={selectedEvent.id} className="mt-2 min-w-0">
+                <summary className="cursor-pointer text-xs font-medium text-[#0F766E] hover:underline">
+                  Verification history ({selectedEvent.verificationHistory?.length ?? 0})
+                </summary>
+                <ol className="mt-2 space-y-2" data-testid="event-verification-history">
+                  {(selectedEvent.verificationHistory ?? []).map((check) => (
+                    <li key={check.id} className="min-w-0">
+                      <VerificationCheckLine check={check} timezone={timezone} />
+                    </li>
+                  ))}
+                </ol>
+              </details>
+            )}
+          </section>
         )}
 
         {(selectedEvent.perceivedImpactPathway ||

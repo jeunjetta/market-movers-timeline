@@ -6,7 +6,8 @@ Canonical vocabulary for **MarketMoversTimeline**. Use these exact terms in UI c
 
 | Term | Meaning | Code Symbol / Location |
 | --- | --- | --- |
-| **Market Event Node** | A dated market catalyst with optional Coinbase BTC price, `1h Δ`, `24h Δ`, severity (`high` / `medium` / `low` / `unknown`), category, entities, and source links. v3 movers map through `mapV3ToDataset`. | `MarketEventNode` (`src/types/market-graph.ts`) |
+| **Market Event Node** | A dated market catalyst with optional Coinbase BTC price, `1h Δ`, `24h Δ`, severity (`high` / `medium` / `low` / `unknown`), category, entities, and source links. v3 movers map through `mapV3ToDataset`. Creator and verifier display names are public; a missing name shows as `Unknown`. | `MarketEventNode` (`src/types/market-graph.ts`) |
+| **Verification check** | One live fact-check of a mover: verifier display name, conclusion, confidence, and UTC time. The latest check is shown; the full history is expandable. | `EventVerificationCheck`, `latestVerification`, `verificationHistory` (`src/types/market-graph.ts`) |
 | **Date Node** | A calendar-day graph node (`date:YYYY-MM-DD`) connecting all events that occurred on the same date via `occurred_on` edges. | `DateGraphNode` (`src/lib/graph-analytics.ts`) |
 | **Entity Node** | A person, organisation, regulator, or market group (`entity:<slug>`) connected to events (`involves`) and other entities. | `EntityGraphNode`, `EntityProfile` (`src/types/market-graph.ts`) |
 | **Causal Edge** | Directed event-to-event relationship explaining market sequence: `triggered`, `amplified`, `preceded`, or `mitigated`. | `MarketGraphEdge` (`src/types/market-graph.ts`) |

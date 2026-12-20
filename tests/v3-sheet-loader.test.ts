@@ -626,7 +626,7 @@ describe('v3 privacy guard', () => {
   it('uses actors-tab tickers and joined institution subjects', async () => {
     const tickerActors = [
       { id: 'act-fed', name: 'Federal Reserve', entity_type: 'regulator', credibility: 'high', created_by: '', staging: '', staging_note: '' },
-      { id: 'act-tesla', name: 'Tesla (TSLA)', entity_type: 'organisation', credibility: 'high', created_by: '', staging: '', staging_note: '' },
+      { id: 'act-tesla', name: 'Tesla (TSLA)', entity_type: 'organisation', credibility: 'high', created_by: '', staging: '', staging_note: '', ticker: 'TSLA' },
     ];
 
     {
@@ -676,6 +676,48 @@ describe('v3 privacy guard', () => {
     }
   });
 
+  it('normalises exchange-prefixed actor tickers and ignores staged or free-text tickers', async () => {
+    const tickerActors = [
+      { id: 'act-fed', name: 'Federal Reserve', entity_type: 'regulator', credibility: 'high', created_by: '', staging: '', staging_note: '' },
+      { id: 'act-coinbase', name: 'Coinbase', entity_type: 'organisation', credibility: 'high', created_by: '', staging: '', staging_note: '', ticker: 'Nasdaq: COIN' },
+      { id: 'act-listed', name: 'Listed Co', entity_type: 'organisation', credibility: 'high', created_by: '', staging: '', staging_note: '', 'ticker/exchange': 'NYSE: X' },
+      { id: 'act-dip', name: 'Dip buyers (US)', entity_type: 'organisation', credibility: 'high', created_by: '', staging: '', staging_note: '', bio: 'US buyers (US)' },
+      { id: 'act-staged', name: 'Staged Exchange', entity_type: 'organisation', credibility: 'high', created_by: '', staging: 'review', staging_note: '', ticker: 'STGD' },
+      { id: 'act-deleted', name: 'Deleted Exchange', entity_type: 'organisation', credibility: 'high', created_by: '', staging: 'delete', staging_note: '', ticker: 'DEL' },
+    ];
+
+    {
+      const { conn } = await openMemoryDb();
+      const tabs = baseTabs();
+      tabs.actors = tickerActors;
+      tabs.movers![0]!.long_text = 'Coinbase (COIN) sold 2 BTC';
+      const result = await loadV3Tabs(conn, tabs);
+      assert.equal(result.success, true, errorText(result.errors));
+      assert.equal(Number((await rows(conn, `SELECT count(*) AS n FROM movers`))[0]?.n), 1);
+    }
+
+    for (const note of ['Coinbase (BOB) sold 2 BTC', 'Tesla (DAVE) sold 2 BTC', 'Dip buyers (US) sold 2 BTC']) {
+      const { conn } = await openMemoryDb();
+      const tabs = baseTabs();
+      tabs.actors = tickerActors;
+      tabs.movers![0]!.long_text = note;
+      const result = await loadV3Tabs(conn, tabs);
+      assert.equal(result.success, false, note);
+      assert.match(errorText(result.errors), /personal portfolio\/trading data/);
+      assert.equal(Number((await rows(conn, `SELECT count(*) AS n FROM movers`))[0]?.n), 0);
+    }
+
+    {
+      const { conn } = await openMemoryDb();
+      const tabs = baseTabs();
+      tabs.actors = tickerActors;
+      tabs.movers![0]!.long_text = 'Staged Exchange (STGD) sold 2 BTC';
+      const result = await loadV3Tabs(conn, tabs);
+      assert.equal(result.success, false);
+      assert.match(errorText(result.errors), /personal portfolio\/trading data/);
+    }
+  });
+
   it('fails closed on oversized or too-deep nested-bracket input', async () => {
     {
       const { conn } = await openMemoryDb();
@@ -683,7 +725,8 @@ describe('v3 privacy guard', () => {
       tabs.movers![0]!.long_text = `${'('.repeat(64)}Tesla${')'.repeat(64)} sold 2 BTC`;
       const result = await loadV3Tabs(conn, tabs);
       assert.equal(result.success, false);
-      assert.match(errorText(result.errors), /personal portfolio\/trading data/);
+      assert.match(errorText(result.errors), /too long or complex to check/);
+      assert.doesNotMatch(errorText(result.errors), /personal portfolio\/trading data/);
       assert.equal(Number((await rows(conn, `SELECT count(*) AS n FROM movers`))[0]?.n), 0);
     }
 
@@ -693,7 +736,8 @@ describe('v3 privacy guard', () => {
       tabs.movers![0]!.long_text = `${'Tesla sold 2 BTC. '.repeat(8000)}`;
       const result = await loadV3Tabs(conn, tabs);
       assert.equal(result.success, false);
-      assert.match(errorText(result.errors), /personal portfolio\/trading data/);
+      assert.match(errorText(result.errors), /too long or complex to check/);
+      assert.doesNotMatch(errorText(result.errors), /personal portfolio\/trading data/);
     }
   });
 });

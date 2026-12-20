@@ -206,4 +206,59 @@ describe('schema-v3 DDL', () => {
     const stillThere = await rows(conn, `SELECT id_mover FROM verified WHERE id = 'ver-m1'`);
     assert.equal(stillThere[0]?.id_mover, 'm1');
   });
+
+  it('accepts source-started edges and cites between sources', async () => {
+    const { conn } = await openMemoryDb();
+    await applySchema(conn);
+    await seedActorAndMover(conn);
+    await conn.run(`
+      INSERT INTO sources (id, url, created_by) VALUES
+        ('src-a', 'https://example.com/a', 'act-system-import'),
+        ('src-b', 'https://example.com/b', 'act-system-import')
+    `);
+    await conn.run(`
+      INSERT INTO edges (id, from_id, from_type, to_id, to_type, type, created_by) VALUES
+        ('e-src-mover', 'src-a', 'source', 'm1', 'mover', 'in_response_to', 'act-system-import'),
+        ('e-src-src', 'src-a', 'source', 'src-b', 'source', 'cites', 'act-system-import'),
+        ('e-mover-src', 'm1', 'mover', 'src-a', 'source', 'friend_of', 'act-system-import'),
+        ('e-other', 'src-a', 'source', 'm1', 'mover', 'other', 'act-system-import')
+    `);
+    await conn.run(`
+      INSERT INTO price_move (id, ticker, start_at, created_by)
+      VALUES ('pm1', 'BTC-USD', '2026-12-01T10:00:00Z', 'act-system-import')
+    `);
+    await conn.run(`
+      INSERT INTO edges (id, from_id, from_type, to_id, to_type, type, created_by)
+      VALUES ('e-pm-anticipate', 'pm1', 'price_move', 'm1', 'mover', 'in_anticipation_of', 'act-system-import')
+    `);
+    const loaded = await rows(
+      conn,
+      `SELECT id, from_type, to_type, type FROM edges ORDER BY id`
+    );
+    assert.deepEqual(
+      loaded.map((row) => [row.id, row.from_type, row.to_type, row.type]),
+      [
+        ['e-mover-src', 'mover', 'source', 'friend_of'],
+        ['e-other', 'source', 'mover', 'other'],
+        ['e-pm-anticipate', 'price_move', 'mover', 'in_anticipation_of'],
+        ['e-src-mover', 'source', 'mover', 'in_response_to'],
+        ['e-src-src', 'source', 'source', 'cites'],
+      ]
+    );
+
+    await assert.rejects(
+      () => conn.run(`
+        INSERT INTO edges (id, from_id, from_type, to_id, to_type, type, created_by)
+        VALUES ('e-loop', 'src-a', 'source', 'src-a', 'source', 'cites', 'act-system-import')
+      `),
+      /CHECK constraint failed/
+    );
+    await assert.rejects(
+      () => conn.run(`
+        INSERT INTO edges (id, from_id, from_type, to_id, to_type, type, context_title, created_by)
+        VALUES ('e-ctx', 'm1', 'mover', 'src-a', 'source', 'motivated_by', 'nope', 'act-system-import')
+      `),
+      /CHECK constraint failed/
+    );
+  });
 });

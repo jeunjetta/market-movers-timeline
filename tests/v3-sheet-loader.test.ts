@@ -365,6 +365,108 @@ describe('v3 edge-shape checks', () => {
     assert.equal(parsed.batch, null);
     assert.match(errorText(parsed.errors), /self-loop/);
   });
+
+  it('accepts a source starting in_response_to and a loose edge pointing at a source', async () => {
+    const { conn } = await openMemoryDb();
+    const tabs = baseTabs();
+    tabs.links = [
+      ...tabs.links!,
+      {
+        id: 'src-to-mover',
+        from_id: 'src-001',
+        from_type: 'source',
+        to_id: 'm1',
+        to_type: 'mover',
+        type: 'in_response_to',
+        created_by: 'Market Hound',
+        staging: '',
+        staging_note: '',
+      },
+      {
+        id: 'mover-to-src',
+        from_id: 'm1',
+        from_type: 'mover',
+        to_id: 'src-001',
+        to_type: 'source',
+        type: 'in_response_to',
+        created_by: 'Market Hound',
+        staging: '',
+        staging_note: '',
+      },
+    ];
+    const result = await loadV3Tabs(conn, tabs);
+    assert.equal(result.success, true, errorText(result.errors));
+    const loaded = await rows(
+      conn,
+      `SELECT id, from_type, to_type, type FROM edges
+       WHERE id IN ('src-to-mover', 'mover-to-src') ORDER BY id`
+    );
+    assert.deepEqual(
+      loaded.map((row) => [row.id, row.from_type, row.to_type, row.type]),
+      [
+        ['mover-to-src', 'mover', 'source', 'in_response_to'],
+        ['src-to-mover', 'source', 'mover', 'in_response_to'],
+      ]
+    );
+  });
+
+  it('accepts an other edge with any from_type and to_type', async () => {
+    const { conn } = await openMemoryDb();
+    const tabs = baseTabs();
+    tabs.links = [
+      ...tabs.links!,
+      {
+        id: 'src-other-mover',
+        from_id: 'src-001',
+        from_type: 'source',
+        to_id: 'm1',
+        to_type: 'mover',
+        type: 'other',
+        created_by: 'Market Hound',
+        staging: '',
+        staging_note: '',
+      },
+    ];
+    const result = await loadV3Tabs(conn, tabs);
+    assert.equal(result.success, true, errorText(result.errors));
+    const loaded = (await rows(
+      conn,
+      `SELECT id, from_type, to_type, type FROM edges WHERE id = 'src-other-mover'`
+    ))[0]!;
+    assert.deepEqual(
+      [loaded.id, loaded.from_type, loaded.to_type, loaded.type],
+      ['src-other-mover', 'source', 'mover', 'other']
+    );
+  });
+
+  it('accepts in_anticipation_of from price_move to mover', async () => {
+    const { conn } = await openMemoryDb();
+    const tabs = baseTabs();
+    tabs.links = [
+      ...tabs.links!,
+      {
+        id: 'pm-anticipate-mover',
+        from_id: 'pm1',
+        from_type: 'price_move',
+        to_id: 'm1',
+        to_type: 'mover',
+        type: 'in_anticipation_of',
+        created_by: 'Market Hound',
+        staging: '',
+        staging_note: '',
+      },
+    ];
+    const result = await loadV3Tabs(conn, tabs);
+    assert.equal(result.success, true, errorText(result.errors));
+    const loaded = (await rows(
+      conn,
+      `SELECT id, from_type, to_type, type FROM edges WHERE id = 'pm-anticipate-mover'`
+    ))[0]!;
+    assert.deepEqual(
+      [loaded.id, loaded.from_type, loaded.to_type, loaded.type],
+      ['pm-anticipate-mover', 'price_move', 'mover', 'in_anticipation_of']
+    );
+  });
 });
 
 describe('verified blank timestamp collision', () => {
@@ -665,8 +767,8 @@ describe('v3 loader validation branches', () => {
           ...baseTabs(),
           links: [{
             id: 'bad-anticipate',
-            from_id: 'pm1',
-            from_type: 'price_move',
+            from_id: 'act-fed',
+            from_type: 'actor',
             to_id: 'm1',
             to_type: 'mover',
             type: 'in_anticipation_of',
@@ -677,22 +779,16 @@ describe('v3 loader validation branches', () => {
       {
         data: {
           ...baseTabs(),
-          sources: [{
-            id: 'src-v',
-            target_id: 'ver-m1',
-            target_type: 'verified',
-            url: 'https://example.com/verified',
-          }],
           links: [{
-            id: 'bad-response',
+            id: 'reversed-anticipate',
             from_id: 'm1',
             from_type: 'mover',
-            to_id: 'src-v',
-            to_type: 'source',
-            type: 'in_response_to',
+            to_id: 'pm1',
+            to_type: 'price_move',
+            type: 'in_anticipation_of',
           }],
         },
-        match: /cannot point at a source|to_type/,
+        match: /in_anticipation_of/,
       },
     ];
 

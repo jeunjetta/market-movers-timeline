@@ -2,7 +2,7 @@
  * Runtime HTTP & API Server (`server/index.ts`)
  *
  * Serves:
- * - `GET    /api/health`                      -> Server & model health check, served event count, `meta`, `db` (DuckDB / MotherDuck status, `v2Counts` when connected). With `MMT_READ_V3` on, the count is the v3 dataset; a failed v3 read returns HTTP 503.
+ * - `GET|HEAD /api/health`                    -> Server & model health check, served event count, `meta`, `db` (DuckDB / MotherDuck status, `v2Counts` when connected). HEAD uses the same status and no body. With `MMT_READ_V3` on, the count is the v3 dataset; a failed v3 read returns HTTP 503 and `db.connected: false`.
  * - `GET    /api/v2/movers`                   -> Public v2 mover rows (`?limit=` clamped 1..500, default 100)
  * - `GET    /api/v3/movers`                   -> Public live v3 movers with display names (`?limit=` clamped 1..500, default 100)
  * - `GET    /api/v3/event-groups`             -> Public live v3 event groups
@@ -543,8 +543,8 @@ export function createApiHandler(
 
     const dbStore = options?.dbStore ?? getDefaultDuckDbStore();
 
-    // 1. GET /api/health
-    if (pathname === '/api/health' && method === 'GET') {
+    // 1. GET|HEAD /api/health
+    if (pathname === '/api/health' && (method === 'GET' || method === 'HEAD')) {
       const health = await dbStore.getHealth();
       const db: DbHealth = { ...health };
       if (db.connected && typeof dbStore.getV2TableCounts === 'function') {
@@ -563,6 +563,11 @@ export function createApiHandler(
         datasetError = 'v3 dataset unavailable';
       }
       const healthy = served !== null;
+      if (!healthy) {
+        // A failed v3 read is a degraded health response, even if DuckDB itself connected.
+        db.connected = false;
+        delete db.v2Counts;
+      }
       sendJson(
         res,
         healthy ? 200 : 503,

@@ -8,6 +8,7 @@ import {
   type MarketGraphEdge,
 } from '../types/market-graph';
 import { formatBtcPrice, formatEventTime, formatPct, ledgerCsvTimes } from '../lib/graph-analytics';
+import { ledgerZoneLabel } from '../lib/time-format';
 import { eventTitleTooltip } from '../lib/event-title';
 
 export interface EventsLedgerViewProps {
@@ -44,6 +45,11 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
     }
     return map;
   }, [edges]);
+
+  const zoneLabel = ledgerZoneLabel(
+    timezone,
+    events.map((event) => event.timestampMs)
+  );
 
   const sortedEvents = useMemo(() => {
     const dir = sortDir === 'asc' ? 1 : -1;
@@ -141,7 +147,7 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
             Complete Market Events Ledger ({sortedEvents.length})
           </h2>
           <p className="text-xs text-[#5A6D82]">
-            All spreadsheet columns · timestamps displayed in {timezone} · click any player to open network
+            All spreadsheet columns · timestamps displayed in {zoneLabel} · click any player to open network
           </p>
         </div>
         <button
@@ -166,7 +172,7 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
             <tr>
               <th className="py-2.5 px-3 whitespace-nowrap">
                 <button type="button" onClick={() => toggleSort('timestamp')}>
-                  Date ({timezone}) {renderSortIcon('timestamp')}
+                  Date ({zoneLabel}) {renderSortIcon('timestamp')}
                 </button>
               </th>
               <th className="py-2.5 px-3 min-w-[260px]">Event & pathway</th>

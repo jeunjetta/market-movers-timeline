@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { formatEventTime, ledgerCsvTimes } from '../src/lib/graph-analytics.js';
-import { formatSydneyClock, sydneyCsvHeader, sydneyZoneAbbr } from '../src/lib/time-format.js';
+import {
+  formatSydneyClock,
+  ledgerZoneLabel,
+  sydneyCsvHeader,
+  sydneyZoneAbbr,
+  sydneyZoneLabel,
+} from '../src/lib/time-format.js';
 import { makeEvent } from './helpers.js';
 
 describe('Australia/Sydney labels', () => {
@@ -42,5 +48,18 @@ describe('Australia/Sydney labels', () => {
     });
     assert.match(formatEventTime(row, 'AEDT'), /AEST/);
     assert.equal(ledgerCsvTimes(row, 'AEDT', [winter]).selectedHeader, 'Date/time (AEST)');
+  });
+
+  it('labels the on-screen ledger with the abbreviation that fits the visible rows', () => {
+    const winter = Date.parse('2026-09-01T02:00:00.000Z');
+    const summer = Date.parse('2026-12-04T12:00:00.000Z');
+    assert.equal(sydneyZoneLabel([winter]), 'AEST');
+    assert.equal(sydneyZoneLabel([summer]), 'AEDT');
+    assert.equal(sydneyZoneLabel([winter, summer]), 'AEDT/AEST');
+    assert.equal(sydneyZoneLabel([]), 'Sydney');
+    assert.equal(ledgerZoneLabel('AEDT', [winter]), 'AEST');
+    assert.equal(ledgerZoneLabel('AEDT', [summer]), 'AEDT');
+    assert.equal(ledgerZoneLabel('ET', [winter]), 'ET');
+    assert.equal(ledgerZoneLabel('UTC', [winter]), 'UTC');
   });
 });

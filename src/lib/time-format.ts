@@ -76,12 +76,27 @@ export function formatSydneyClock(value: number | string | Date | null | undefin
   return `${day} ${month} ${year}, ${hour}:${minute} ${dayPeriod} ${timeZoneName}`;
 }
 
+/** Sydney abbreviation for the visible rows: `AEST`, `AEDT`, `AEDT/AEST`, or `Sydney` when none apply. */
+export function sydneyZoneLabel(timestamps: readonly number[]): string {
+  const abbrs = [...new Set(timestamps.map((ms) => sydneyZoneAbbr(ms)).filter(Boolean))].sort();
+  if (abbrs.length === 1) return abbrs[0]!;
+  if (abbrs.length > 1) return abbrs.join('/');
+  return 'Sydney';
+}
+
 /** Ledger CSV header for the Sydney column, derived from the rows being exported. */
 export function sydneyCsvHeader(timestamps: readonly number[]): string {
-  const abbrs = [...new Set(timestamps.map((ms) => sydneyZoneAbbr(ms)).filter(Boolean))].sort();
-  if (abbrs.length === 1) return `Date/time (${abbrs[0]})`;
-  if (abbrs.length > 1) return `Date/time (${abbrs.join('/')})`;
-  return 'Date/time (Australia/Sydney)';
+  const label = sydneyZoneLabel(timestamps);
+  return label === 'Sydney' ? 'Date/time (Australia/Sydney)' : `Date/time (${label})`;
+}
+
+/** Reader-facing ledger zone: Sydney uses the abbreviation that fits the visible rows. */
+export function ledgerZoneLabel(
+  tz: 'UTC' | 'AEDT' | 'ET',
+  timestamps: readonly number[]
+): string {
+  if (tz === 'AEDT') return sydneyZoneLabel(timestamps);
+  return tz;
 }
 
 /** Compact build/schema label, e.g. `v1.0.0+abc1234 · s17`. */

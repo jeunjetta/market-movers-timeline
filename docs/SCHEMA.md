@@ -148,7 +148,7 @@ CREATE TABLE IF NOT EXISTS price_move (
   end_at          TIMESTAMPTZ,
   end_variance    INTEGER,
   price_before    DOUBLE,                             -- Price at start_at
-  price_after     DOUBLE,                             -- Price at end_at (or latest)
+  price_after     DOUBLE,                             -- Price at end_at
   price_delta     DOUBLE,                             -- Absolute price change
   price_delta_pct DOUBLE,                             -- Percentage change (legacy sheets may label this pct_move)
   bounce_back     VARCHAR,                            -- 'no', 'yes', or 'partial' (nullable)

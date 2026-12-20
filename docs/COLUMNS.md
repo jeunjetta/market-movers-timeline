@@ -6,6 +6,8 @@ Plain-English guide to every column in the v3 data model. For Karin, and for the
 
 The database has **zero foreign keys**. The loader checks that every referenced id exists. Public reads keep only live rows (`staging IS NULL`). Store times as UTC (`TIMESTAMPTZ`, or Unix ms on `price_bars`). The site shows US Eastern with an `ET` label.
 
+Public routes return null actor names for staged actors and for names containing `@` or `＠` (PR #112). All times are stored and returned by the API in UTC; the site displays US Eastern (PR #113 and #114).
+
 The loader still reads the seven v2 tabs: `movers`, `verified`, `price_move`, `event_groups`, `actors`, `links`, `sources`. The `links` tab becomes the `edges` table. Never load `staging_shinycoin_events`. Never put personal trades, holdings, or positions in any public tab (#1).
 
 ---
@@ -255,7 +257,7 @@ Compared with the v2 sheet / v2 tables in `docs/SCHEMA.md`:
 - `links` → `edges`.
 - Old `verified.created_at` (when the check happened) → `verified.verified_at`.
 - Old `sources.title` / `published_at` on repeated URLs → `edges.context_title` / `context_at` on the `cites` edge.
-- Percent change is stored as `price_delta_pct`.
+- Percent change is stored as `price_delta_pct`. The loader still accepts the old `pct_move` CSV header as `price_delta_pct`.
 
 **Added**
 

@@ -14,6 +14,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DuckDBInstance, BIGINT, DOUBLE, LIST, VARCHAR, listValue } from '@duckdb/node-api';
+import { compareVerificationLatest } from '../src/lib/verification-order.js';
 
 export type DbBackend = 'motherduck' | 'duckdb-local' | 'duckdb-memory';
 
@@ -674,6 +675,16 @@ function toDate(v: unknown): Date | null {
 }
 
 /** Public movers reads stay inside 1..500. Non-finite input uses the default of 100. */
+/** Newest check first, using the same tie-break as the timeline mapper. */
+function sortPublicVerified(rows: PublicVerified[]): PublicVerified[] {
+  return rows.slice().sort((a, b) =>
+    compareVerificationLatest(
+      { id: a.id, verifiedAtMs: a.verified_at.getTime() },
+      { id: b.id, verifiedAtMs: b.verified_at.getTime() }
+    )
+  );
+}
+
 function clampMoversLimit(limit: number): number {
   if (!Number.isFinite(limit)) return 100;
   return Math.min(500, Math.max(1, Math.trunc(limit)));
@@ -1910,9 +1921,9 @@ export class DuckDbStore implements PriceBarStore {
        FROM verified v
        ${auditNameJoins('v')}
        WHERE ${PUBLIC_VERIFIED_WHERE}
-       ORDER BY v.verified_at DESC, v.id ASC`
+       ORDER BY v.verified_at DESC, v.id DESC`
     );
-    return result.getRowObjectsJS().map((row) => this.#mapPublicVerified(row));
+    return sortPublicVerified(result.getRowObjectsJS().map((row) => this.#mapPublicVerified(row)));
   }
 
   /**
@@ -1928,10 +1939,10 @@ export class DuckDbStore implements PriceBarStore {
        FROM verified v
        ${auditNameJoins('v')}
        WHERE ${PUBLIC_VERIFIED_WHERE} AND v.id_mover = $1
-       ORDER BY v.verified_at DESC, v.id ASC`,
+       ORDER BY v.verified_at DESC, v.id DESC`,
       [idMover]
     );
-    const history = result.getRowObjectsJS().map((row) => this.#mapPublicVerified(row));
+    const history = sortPublicVerified(result.getRowObjectsJS().map((row) => this.#mapPublicVerified(row)));
     return { latest: history[0] ?? null, history };
   }
 

@@ -18,6 +18,7 @@ import type {
   PricePoint,
 } from '../types/market-graph.js';
 import { formatEasternClock, formatSydneyClock } from './time-format.js';
+import { compareVerificationLatest } from './verification-order.js';
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -147,6 +148,13 @@ function confidenceOf(raw: number | null | undefined): number | null {
   return raw;
 }
 
+/**
+ * `db/schema-v3.sql` makes `verified.confidence` NOT NULL and CHECK 0–100, so a
+ * row read from DuckDB cannot fail this check. The mapper still drops a missing
+ * or out-of-range value from any other caller, so a bad row cannot become a
+ * public check or set the event status.
+ */
+
 /** Live checks for one mover, newest first. Invalid times and unknown conclusions are dropped. */
 export function verificationChecksForMover(
   moverId: string,
@@ -171,7 +179,7 @@ export function verificationChecksForMover(
       shortText: (row.short_text ?? '').trim(),
     });
   }
-  checks.sort((a, b) => b.verifiedAtMs - a.verifiedAtMs || b.id.localeCompare(a.id));
+  checks.sort(compareVerificationLatest);
   return checks;
 }
 

@@ -13,6 +13,7 @@ import { afterEach, describe, it } from 'node:test';
 import { DuckDBInstance } from '@duckdb/node-api';
 import { DuckDbStore, type DuckDbStoreConfig, type InstanceLike } from '../server/duckdb-store.js';
 import { loadV3Sheet } from '../server/v3-sheet-loader.js';
+import { mapV3ToDataset } from '../src/lib/v3-dataset-map.js';
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt-v3-names-'));
 process.env.NODE_ENV = 'test';
@@ -207,6 +208,44 @@ describe('v3 public display names', () => {
     const missing = await store.getPublicVerificationLookup('m-missing');
     assert.equal(missing.latest, null);
     assert.deepEqual(missing.history, []);
+  });
+
+  it('uses the same verified_at tie-break as the timeline mapper', async () => {
+    const store = await openLoadedStore();
+    const instance = instances[instances.length - 1]!;
+    const extra = await instance.connect();
+    await extra.run(`
+      INSERT INTO verified (id, id_mover, confidence, conclusion, short_text, long_text, created_by, verified_by, verified_at, staging)
+      VALUES
+        ('ver-tie-a', 'm-human', 40, 'pending', 'Tie low id', 'Details', 'act-karin', 'act-karin', '2026-12-04T12:00:00Z', NULL),
+        ('ver-tie-b', 'm-human', 90, 'confirmed', 'Tie high id', 'Details', 'act-karin', 'act-user', '2026-12-04T12:00:00Z', NULL)
+    `);
+    extra.closeSync();
+
+    const lookup = await store.getPublicVerificationLookup('m-human');
+    assert.equal(lookup.latest?.id, 'ver-tie-b');
+    assert.deepEqual(
+      lookup.history.map((row) => row.id),
+      ['ver-tie-b', 'ver-tie-a', 'ver-human']
+    );
+
+    const mapped = mapV3ToDataset({
+      movers: await store.getAllPublicMovers(),
+      priceMoves: await store.getPublicPriceMoves(),
+      edges: await store.getPublicEdges(),
+      actors: await store.getPublicActors(),
+      sources: await store.getPublicSources(),
+      verified: await store.getPublicVerified(),
+      eventGroups: await store.getPublicEventGroups(),
+      priceBars: [],
+      nowMs: Date.parse('2026-12-10T00:00:00.000Z'),
+    });
+    const human = mapped.events.find((event) => event.id === 'm-human');
+    assert.equal(human?.latestVerification?.id, lookup.latest?.id);
+    assert.deepEqual(
+      human?.verificationHistory?.map((check) => check.id),
+      lookup.history.map((row) => row.id)
+    );
   });
 
   it('keeps submitter_email and staging_note off public routes', async () => {

@@ -145,11 +145,14 @@ test('v3 UI shows public names and never emails or ids', async ({ page }) => {
     await expect(panel.getByTestId('event-latest-verification')).toContainText(/(?:EST|EDT)/);
 
     await expect(panel.getByTestId('event-verification-history')).toBeHidden();
-    await panel.getByText('Verification history (2)').click();
+    const earlier = panel.getByText('Earlier checks (1)');
+    await earlier.focus();
+    await page.keyboard.press('Enter');
     await expect(panel.getByTestId('event-verification-history')).toBeVisible();
     await expect(panel.getByTestId('event-verification-history')).toContainText('Market Hound');
     await expect(panel.getByTestId('event-verification-history')).toContainText('pending');
     await expect(panel.getByTestId('event-verification-history')).toContainText('confidence 40');
+    await expect(panel.getByTestId('event-verification-history')).not.toContainText('confidence 90');
 
     await page.getByText('Human headline').first().click();
     const human = page.locator('aside').filter({ has: page.getByRole('heading', { name: 'Human headline' }) });

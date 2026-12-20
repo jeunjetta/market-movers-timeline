@@ -596,6 +596,9 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
     );
   }
 
+  const earlierChecks = (selectedEvent.verificationHistory ?? []).filter(
+    (check) => check.id !== selectedEvent.latestVerification?.id
+  );
   const cat = categoryMeta(selectedEvent.category);
   const openedTitle = fullEventTitle(selectedEvent);
   const isCompared = compareEventIds.includes(selectedEvent.id);
@@ -785,13 +788,13 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
             ) : (
               <p className="text-xs text-[#526478] mt-2">No verification yet</p>
             )}
-            {(selectedEvent.verificationHistory?.length ?? 0) > 0 && (
+            {earlierChecks.length > 0 && (
               <details key={selectedEvent.id} className="mt-2 min-w-0">
                 <summary className="cursor-pointer text-xs font-medium text-[#0F766E] hover:underline">
-                  Verification history ({selectedEvent.verificationHistory?.length ?? 0})
+                  Earlier checks ({earlierChecks.length})
                 </summary>
                 <ol className="mt-2 space-y-2" data-testid="event-verification-history">
-                  {(selectedEvent.verificationHistory ?? []).map((check) => (
+                  {earlierChecks.map((check) => (
                     <li key={check.id} className="min-w-0">
                       <VerificationCheckLine check={check} timezone={timezone} />
                     </li>

@@ -168,7 +168,7 @@ Every connection, including citations. Replaces the v2 `links` table. `from_id` 
 | `from_type` | Kind of start node. | `mover` / `price_move` / `event_group` / `actor` / `verified` / `source` | Yes |
 | `to_id` | Id of the end node. | Existing id in the table named by `to_type` | Yes |
 | `to_type` | Kind of end node. | `mover` / `price_move` / `event_group` / `actor` / `verified` / `source` | Yes |
-| `type` | Relationship. See allowed shapes below. | `triggered_by` / `in_response_to` / `in_anticipation_of` / `member_of` / `involves` / `friend_of` / `motivated_by` / `cites` | Yes |
+| `type` | Relationship. See allowed shapes below. | `triggered_by` / `in_response_to` / `in_anticipation_of` / `member_of` / `involves` / `friend_of` / `motivated_by` / `cites` / `other` | Yes |
 | `skew` | Direction of the claimed effect. UI `whoBenefits` uses `skew` on `involves` edges, with `movers.perceived_impact_pathway` (#103). | `positive` / `negative` / `neutral` / `mixed`, or blank | No |
 | `confidence` | How sure the author is of this edge. | Integer `0`–`100`, or blank | No |
 | `context_title` | Per-citation title. Only on `cites`. | Free text, or blank | No |
@@ -188,8 +188,11 @@ Plus staging and the six audit columns.
 | `in_response_to` | any allowed `from_type` → any allowed `to_type` |
 | `friend_of` | same as `in_response_to` |
 | `motivated_by` | same as `in_response_to` |
+| `other` | same as `in_response_to` |
 
 `cites` is the natural edge for pointing at a source. That is guidance for editors, not a schema rule.
+
+An edge typed `other` is a catch-all for a relationship that no existing type fits, for example a future visitor suggestion. Every `other` edge should be reviewed by a human, who decides whether it fits an existing type or whether a new specific type is needed.
 
 The sheet `links` tab loads every type except `cites`. `cites` edges are built from the `sources` tab.
 

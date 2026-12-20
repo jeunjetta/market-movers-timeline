@@ -175,7 +175,7 @@ CREATE TABLE edges (
   to_type       VARCHAR NOT NULL CHECK (to_type   IN ('mover','price_move','event_group','actor','verified','source')),
   type          VARCHAR NOT NULL CHECK (type IN
                   ('triggered_by','in_response_to','in_anticipation_of','member_of','involves',
-                   'friend_of','motivated_by','cites')),
+                   'friend_of','motivated_by','cites','other')),
   skew          VARCHAR CHECK (skew IS NULL OR skew IN ('positive','negative','neutral','mixed')),
   confidence    SMALLINT CHECK (confidence IS NULL OR confidence BETWEEN 0 AND 100),
   context_title VARCHAR,                         -- cites only: per-citation title from the old sources row
@@ -187,7 +187,7 @@ CREATE TABLE edges (
     OR (type = 'involves'           AND from_type IN ('mover','event_group') AND to_type = 'actor')
     OR (type = 'triggered_by'       AND from_type = 'price_move' AND to_type = 'mover')
     OR (type = 'in_anticipation_of' AND from_type = 'mover' AND to_type = 'mover')
-    OR (type IN ('in_response_to','friend_of','motivated_by'))
+    OR (type IN ('in_response_to','friend_of','motivated_by','other'))
   ),
   CHECK (type = 'cites' OR (context_title IS NULL AND context_at IS NULL)),
   UNIQUE (from_id, from_type, to_id, to_type, type),

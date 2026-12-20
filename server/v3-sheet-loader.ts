@@ -64,7 +64,7 @@ const SOURCE_TARGET_TYPES = new Set(['mover', 'verified']);
 const EDGE_NODE_TYPES = new Set(['mover', 'price_move', 'event_group', 'actor', 'verified', 'source']);
 const EDGE_TYPES = new Set([
   'triggered_by', 'in_response_to', 'in_anticipation_of', 'member_of', 'involves',
-  'friend_of', 'motivated_by', 'cites',
+  'friend_of', 'motivated_by', 'cites', 'other',
 ]);
 const EDGE_SKEW = new Set(['positive', 'negative', 'neutral', 'mixed']);
 const SHEET_ID_PATTERN = /^[A-Za-z0-9_-]{10,128}$/;

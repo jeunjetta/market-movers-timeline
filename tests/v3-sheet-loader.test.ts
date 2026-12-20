@@ -409,6 +409,35 @@ describe('v3 edge-shape checks', () => {
       ]
     );
   });
+
+  it('accepts an other edge with any from_type and to_type', async () => {
+    const { conn } = await openMemoryDb();
+    const tabs = baseTabs();
+    tabs.links = [
+      ...tabs.links!,
+      {
+        id: 'src-other-mover',
+        from_id: 'src-001',
+        from_type: 'source',
+        to_id: 'm1',
+        to_type: 'mover',
+        type: 'other',
+        created_by: 'Market Hound',
+        staging: '',
+        staging_note: '',
+      },
+    ];
+    const result = await loadV3Tabs(conn, tabs);
+    assert.equal(result.success, true, errorText(result.errors));
+    const loaded = (await rows(
+      conn,
+      `SELECT id, from_type, to_type, type FROM edges WHERE id = 'src-other-mover'`
+    ))[0]!;
+    assert.deepEqual(
+      [loaded.id, loaded.from_type, loaded.to_type, loaded.type],
+      ['src-other-mover', 'source', 'mover', 'other']
+    );
+  });
 });
 
 describe('verified blank timestamp collision', () => {

@@ -261,4 +261,27 @@ describe('schema-v3 DDL', () => {
       /CHECK constraint failed/
     );
   });
+
+  it('adds who_benefits and is_commentary on movers with a false commentary default', async () => {
+    const { conn } = await openMemoryDb();
+    await applySchema(conn);
+    await seedActorAndMover(conn);
+    const cols = await rows(
+      conn,
+      `SELECT column_name, data_type, is_nullable, column_default
+       FROM information_schema.columns
+       WHERE table_schema = 'main' AND table_name = 'movers'
+         AND column_name IN ('who_benefits', 'is_commentary')
+       ORDER BY column_name`
+    );
+    assert.equal(cols.length, 2);
+    const commentary = cols.find((row) => row.column_name === 'is_commentary');
+    const benefits = cols.find((row) => row.column_name === 'who_benefits');
+    assert.equal(String(benefits?.data_type).toUpperCase().includes('VARCHAR'), true);
+    assert.equal(String(commentary?.data_type).toUpperCase().includes('BOOLEAN'), true);
+    assert.equal(String(commentary?.is_nullable).toUpperCase(), 'NO');
+    const seeded = await rows(conn, `SELECT who_benefits, is_commentary FROM movers WHERE id = 'm1'`);
+    assert.equal(seeded[0]?.who_benefits ?? null, null);
+    assert.equal(seeded[0]?.is_commentary, false);
+  });
 });

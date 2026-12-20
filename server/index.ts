@@ -302,6 +302,8 @@ function serializeMover(mover: Mover): Record<string, unknown> {
     num_views: mover.num_views ?? null,
     potential_impact: mover.potential_impact ?? null,
     perceived_impact_pathway: mover.perceived_impact_pathway ?? null,
+    who_benefits: mover.who_benefits ?? null,
+    is_commentary: mover.is_commentary === true,
     created_at: mover.created_at ? mover.created_at.toISOString() : null,
     updated_at: mover.updated_at ? mover.updated_at.toISOString() : null,
   };
@@ -326,6 +328,8 @@ function serializePublicMover(row: PublicMover): Record<string, unknown> {
     num_views: row.num_views,
     potential_impact: row.potential_impact ?? null,
     perceived_impact_pathway: row.perceived_impact_pathway,
+    who_benefits: row.who_benefits,
+    is_commentary: row.is_commentary === true,
     created_at: isoUtc(row.created_at),
     updated_at: isoUtc(row.updated_at),
     created_by_name: row.created_by_name,

@@ -314,6 +314,7 @@ describe('GET /api/health v2Counts and /api/v2 routes', () => {
       'end_at',
       'end_variance',
       'id',
+      'is_commentary',
       'long_text',
       'num_views',
       'perceived_impact_pathway',
@@ -323,6 +324,7 @@ describe('GET /api/health v2Counts and /api/v2 routes', () => {
       'start_variance',
       'type',
       'updated_at',
+      'who_benefits',
     ]);
 
     const clamped = await fetch(base + '/api/v2/movers?limit=9999');

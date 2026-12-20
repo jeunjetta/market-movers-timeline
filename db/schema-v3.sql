@@ -81,6 +81,8 @@ CREATE TABLE movers (
   num_views                BIGINT CHECK (num_views IS NULL OR num_views >= 0),
   potential_impact         VARCHAR CHECK (potential_impact IS NULL OR potential_impact IN ('high','medium','low','unknown')),
   perceived_impact_pathway VARCHAR,
+  who_benefits             VARCHAR,              -- who comes out ahead; not the pathway (#120)
+  is_commentary            BOOLEAN NOT NULL DEFAULT false,  -- opinion/commentary, not a market event (#120)
   CHECK (end_at IS NULL OR end_at >= start_at),
   staging      VARCHAR CHECK (staging IS NULL OR staging IN ('new','review','edit','delete','archive')),  -- NULL = live
   staging_note VARCHAR,

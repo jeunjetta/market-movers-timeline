@@ -218,6 +218,8 @@ export const MOVERS_DDL = `CREATE TABLE IF NOT EXISTS movers (
   num_views INTEGER,
   potential_impact VARCHAR,
   perceived_impact_pathway VARCHAR,
+  who_benefits VARCHAR,
+  is_commentary BOOLEAN NOT NULL DEFAULT false,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 )`;
@@ -389,6 +391,8 @@ export interface Mover {
   num_views?: number | null;
   potential_impact?: 'high' | 'medium' | 'low' | 'unknown' | null;
   perceived_impact_pathway?: string | null;
+  who_benefits?: string | null;
+  is_commentary?: boolean;
   created_at?: Date;
   updated_at?: Date;
 }
@@ -488,6 +492,8 @@ export interface PublicMover extends PublicAuditNames {
   num_views: number | null;
   potential_impact: Mover['potential_impact'];
   perceived_impact_pathway: string | null;
+  who_benefits: string | null;
+  is_commentary: boolean;
   created_at: Date;
   updated_at: Date | null;
 }
@@ -644,6 +650,10 @@ function toOptionalString(v: unknown): string | null {
   if (v === null || v === undefined) return null;
   const s = String(v).trim();
   return s === '' ? null : s;
+}
+
+function toBooleanFlag(v: unknown): boolean {
+  return v === true || v === 'true' || v === 1 || v === '1' || v === 1n;
 }
 
 function toStringList(value: unknown): string[] | null {
@@ -864,6 +874,7 @@ export class DuckDbStore implements PriceBarStore {
       await this.#requireCompleteV3();
       this.#schema = 'v3';
       await this.#write.run(PRICE_BARS_DDL);
+      await this.#ensureMoverCommentaryColumns();
     } else {
       this.#schema = 'v2';
       for (const ddl of ALL_DDL) {
@@ -872,6 +883,7 @@ export class DuckDbStore implements PriceBarStore {
       await this.#write.run(
         'ALTER TABLE movers ADD COLUMN IF NOT EXISTS perceived_impact_pathway VARCHAR'
       );
+      await this.#ensureMoverCommentaryColumns();
       for (const column of PENDING_SUBMISSION_ATTRIBUTION_COLUMNS) {
         await this.#write.run(
           `ALTER TABLE pending_submissions ADD COLUMN IF NOT EXISTS ${column} VARCHAR`
@@ -894,6 +906,15 @@ export class DuckDbStore implements PriceBarStore {
       [name]
     );
     return result.getRowObjectsJS().length > 0;
+  }
+
+  /** Add #120 mover columns on databases created before those columns existed. */
+  async #ensureMoverCommentaryColumns(): Promise<void> {
+    const write = this.#write as ConnectionLike;
+    await write.run('ALTER TABLE movers ADD COLUMN IF NOT EXISTS who_benefits VARCHAR');
+    await write.run(
+      'ALTER TABLE movers ADD COLUMN IF NOT EXISTS is_commentary BOOLEAN DEFAULT false'
+    );
   }
 
   async #columnExists(table: string, column: string): Promise<boolean> {
@@ -1280,13 +1301,14 @@ export class DuckDbStore implements PriceBarStore {
             await write.run(
               `INSERT INTO movers (id, content_hash, start_at, start_variance, end_at, end_variance,
                short_text, long_text, type, num_views, potential_impact, perceived_impact_pathway,
-               created_at, updated_at)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, COALESCE($13, now()), now())`,
+               who_benefits, is_commentary, created_at, updated_at)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, COALESCE($15, now()), now())`,
               [
                 m.id, m.content_hash ?? null, m.start_at.toISOString(), m.start_variance ?? null,
                 m.end_at?.toISOString() ?? null, m.end_variance ?? null, m.short_text, m.long_text,
                 m.type, m.num_views ?? null, m.potential_impact ?? null,
-                m.perceived_impact_pathway ?? null, createdAt,
+                m.perceived_impact_pathway ?? null, m.who_benefits ?? null, m.is_commentary === true,
+                createdAt,
               ]
             );
           }
@@ -1795,7 +1817,7 @@ export class DuckDbStore implements PriceBarStore {
     const result = await read.runAndReadAll(
       `SELECT id, content_hash, start_at, start_variance, end_at, end_variance,
               short_text, long_text, type, num_views, potential_impact, perceived_impact_pathway,
-              created_at, updated_at
+              who_benefits, is_commentary, created_at, updated_at
        FROM movers
        ${liveOnly}
        ORDER BY start_at DESC, id ASC
@@ -1815,6 +1837,8 @@ export class DuckDbStore implements PriceBarStore {
       num_views: toOptionalNumber(row.num_views),
       potential_impact: toOptionalString(row.potential_impact) as Mover['potential_impact'],
       perceived_impact_pathway: toOptionalString(row.perceived_impact_pathway),
+      who_benefits: toOptionalString(row.who_benefits),
+      is_commentary: toBooleanFlag(row.is_commentary),
       created_at: toDate(row.created_at) ?? undefined,
       updated_at: toDate(row.updated_at) ?? undefined,
     }));
@@ -1831,7 +1855,7 @@ export class DuckDbStore implements PriceBarStore {
     const result = await read.runAndReadAll(
       `SELECT m.id, m.content_hash, m.start_at, m.start_variance, m.end_at, m.end_variance,
               m.short_text, m.long_text, m.type, m.num_views, m.potential_impact,
-              m.perceived_impact_pathway, m.created_at, m.updated_at,
+              m.perceived_impact_pathway, m.who_benefits, m.is_commentary, m.created_at, m.updated_at,
               ${AUDIT_NAME_SELECT}
        FROM movers m
        ${auditNameJoins('m')}
@@ -1853,6 +1877,8 @@ export class DuckDbStore implements PriceBarStore {
       num_views: toOptionalNumber(row.num_views),
       potential_impact: toOptionalString(row.potential_impact) as Mover['potential_impact'],
       perceived_impact_pathway: toOptionalString(row.perceived_impact_pathway),
+      who_benefits: toOptionalString(row.who_benefits),
+      is_commentary: toBooleanFlag(row.is_commentary),
       created_at: toDate(row.created_at) ?? new Date(0),
       updated_at: toDate(row.updated_at),
       ...auditNames(row),

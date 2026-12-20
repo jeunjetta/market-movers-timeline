@@ -35,6 +35,7 @@ const sentinel: MarketEventNode = {
   btcMove24hPct: -4.25,
   actorRaw: 'Binance',
   summary: 'Sentinel kept across boot',
+  whoBenefits: '',
   perceivedImpactPathway: '',
   actorSkews: [],
   priceMoves: [],
@@ -47,7 +48,7 @@ const sentinel: MarketEventNode = {
 fs.writeFileSync(
   dataFile,
   JSON.stringify({
-    version: 17,
+    version: 18,
     updatedAt: '2026-12-01T00:00:00.000Z',
     events: [sentinel],
     edges: [
@@ -84,9 +85,9 @@ describe('store boot', () => {
     assert.equal(booted.events[0]?.id, 'sentinel-kept');
     assert.equal(booted.events[0]?.btcMove24hPct, -4.25);
     assert.equal(booted.edges.length, 0);
-    assert.ok(booted.version >= 17);
-    assert.equal('whoBenefits' in (booted.events[0] ?? {}), false);
-    assert.equal('isCommentary' in (booted.events[0] ?? {}), false);
+    assert.ok(booted.version >= 18);
+    assert.equal(booted.events[0]?.whoBenefits, '');
+    assert.equal(booted.events[0]?.isCommentary, false);
   });
 });
 

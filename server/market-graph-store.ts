@@ -33,7 +33,7 @@ const DATA_DIR = path.join(APP_ROOT, 'data');
 export const GRAPH_DATA_FILE =
   process.env.MARKET_GRAPH_DATA_FILE?.trim() || path.join(DATA_DIR, 'market_graph.json');
 
-export const CURRENT_SCHEMA_VERSION = 17;
+export const CURRENT_SCHEMA_VERSION = 18;
 
 type Listener = (dataset: MarketGraphDataset) => void;
 
@@ -137,9 +137,8 @@ function coerceStructuredEvent(raw: MarketEventNode): MarketEventNode {
   const impactDirection = raw.impactDirection ?? 'mixed';
   const addedBy = raw.addedBy ?? 'import';
   const legacy = raw as MarketEventNode & { whoBenefits?: string; isCommentary?: boolean };
-  const { whoBenefits: _whoBenefits, isCommentary: _isCommentary, ...kept } = legacy;
   return {
-    ...kept,
+    ...legacy,
     id: raw.id.trim(),
     kind: 'event',
     title,
@@ -166,7 +165,9 @@ function coerceStructuredEvent(raw: MarketEventNode): MarketEventNode {
     btcMove24hPct: toFiniteNumber(raw.btcMove24hPct),
     actorRaw: (raw.actorRaw || 'Market').trim() || 'Market',
     summary: (raw.summary || title).trim() || title,
-    perceivedImpactPathway: (legacy.perceivedImpactPathway || legacy.whoBenefits || '').trim(),
+    whoBenefits: (legacy.whoBenefits || '').trim(),
+    isCommentary: legacy.isCommentary === true,
+    perceivedImpactPathway: (legacy.perceivedImpactPathway || '').trim(),
     actorSkews: Array.isArray(raw.actorSkews) ? raw.actorSkews : [],
     priceMoves: Array.isArray(raw.priceMoves) ? raw.priceMoves : [],
     entities: Array.isArray(raw.entities)
@@ -528,11 +529,9 @@ class MarketGraphStore {
       btcMove24hPct,
       actorRaw: (input.actorRaw || (Array.isArray(input.entities) ? input.entities.join(', ') : '') || 'Market').trim(),
       summary: (input.summary || '').trim() || input.title.trim(),
-      perceivedImpactPathway: (
-        input.perceivedImpactPathway ||
-        (input as Partial<MarketEventNode> & { whoBenefits?: string }).whoBenefits ||
-        ''
-      ).trim(),
+      whoBenefits: (input.whoBenefits || '').trim(),
+      isCommentary: input.isCommentary === true,
+      perceivedImpactPathway: (input.perceivedImpactPathway || '').trim(),
       actorSkews: [],
       priceMoves: [],
       entities: Array.isArray(input.entities)

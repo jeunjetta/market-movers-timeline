@@ -184,7 +184,7 @@ describe('parseEventsSheetRows', () => {
     assert.equal(signed.timestampMs, Date.UTC(2026, 8, 11, 12, 0));
   });
 
-  it('keeps commentary detection internal and off the dataset', () => {
+  it('keeps commentary detection and who-benefits on the dataset', () => {
     assert.equal(find(parsed.events, 'Tom Lee says the desk').severity, 'low');
     assert.equal(find(parsed.events, 'WATCH:').btcMove1hPct, null);
     assert.equal(find(parsed.events, 'Digital euro').status, 'scheduled');
@@ -197,10 +197,9 @@ describe('parseEventsSheetRows', () => {
       find(parsed.events, 'Binance hot wallets').perceivedImpactPathway,
       'Hackers drain exchange inventory'
     );
-    for (const event of parsed.events) {
-      assert.equal('isCommentary' in event, false);
-      assert.equal('whoBenefits' in event, false);
-    }
+    assert.equal(find(parsed.events, 'Tom Lee says the desk').isCommentary, true);
+    assert.equal(find(parsed.events, 'FOMC decision').isCommentary, false);
+    assert.ok(parsed.events.some((event) => event.whoBenefits.length > 0));
   });
 
   it('keeps hack severity, entities, deduped sources, and drops sub-$1,000 quotes from the curve', () => {
@@ -276,8 +275,8 @@ describe('bundled seed workbook', () => {
 
     const times = dataset.events.map((event) => event.timestampMs);
     assert.deepEqual(times, [...times].sort((a, b) => a - b));
-    assert.equal(dataset.events.some((event) => 'isCommentary' in event), false);
-    assert.equal(dataset.events.some((event) => 'whoBenefits' in event), false);
+    assert.ok(dataset.events.some((event) => event.isCommentary === true));
+    assert.ok(dataset.events.some((event) => event.whoBenefits.length > 0));
     assert.ok(dataset.events.some((event) => event.perceivedImpactPathway.length > 0));
     assert.ok(dataset.edges.length > 10);
     assert.ok(dataset.edges.every((edge) => eventIds.has(edge.source) && eventIds.has(edge.target)));

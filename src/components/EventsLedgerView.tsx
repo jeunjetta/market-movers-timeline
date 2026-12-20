@@ -10,6 +10,7 @@ import {
 import { formatBtcPrice, formatEventTime, formatPct, ledgerCsvTimes } from '../lib/graph-analytics';
 import { ledgerZoneLabel } from '../lib/time-format';
 import { eventTitleTooltip } from '../lib/event-title';
+import { CommentaryBadge } from './CommentaryBadge';
 
 export interface EventsLedgerViewProps {
   events: readonly MarketEventNode[];
@@ -107,7 +108,7 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
         e.summary,
         e.rawCategory,
         e.actorRaw || e.entities.join('; '),
-        [e.perceivedImpactPathway, ...(e.actorSkews ?? []).map((item) => `${item.name}: ${item.skew}`)]
+        [e.perceivedImpactPathway, e.whoBenefits, ...(e.actorSkews ?? []).map((item) => `${item.name}: ${item.skew}`)]
           .filter(Boolean)
           .join(' · '),
         e.btcPriceAtTime !== null ? e.btcPriceAtTime.toString() : '',
@@ -230,9 +231,19 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
                     <div className="text-[11px] text-[#526478] mt-0.5 line-clamp-2" title={ev.summary || undefined}>
                       {ev.summary}
                     </div>
+                    {ev.isCommentary && (
+                      <div className="mt-1">
+                        <CommentaryBadge />
+                      </div>
+                    )}
                     {ev.perceivedImpactPathway && (
                       <div className="text-[10.5px] text-[#0F766E] mt-1 line-clamp-1">
                         {ev.perceivedImpactPathway}
+                      </div>
+                    )}
+                    {ev.whoBenefits && (
+                      <div className="text-[10.5px] text-[#526478] mt-1 line-clamp-1">
+                        Who benefits: {ev.whoBenefits}
                       </div>
                     )}
                     {(ev.actorSkews?.length ?? 0) > 0 && (

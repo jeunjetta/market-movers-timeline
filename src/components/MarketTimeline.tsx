@@ -39,6 +39,7 @@ import { ET_ZONE } from '../lib/et-ticks';
 import { formatEasternClock } from '../lib/time-format';
 import { searchChartWindow, type ChartTimeWindow } from '../lib/chart-search-window';
 import { eventTitleTooltip, fullEventTitle } from '../lib/event-title';
+import { CommentaryBadge } from './CommentaryBadge';
 
 export type TimelineOrientation = 'horizontal' | 'vertical';
 
@@ -1391,6 +1392,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                           <span style={{ color: cat.color }} className="font-sans font-medium">
                             {cat.shortLabel}
                           </span>
+                          {event.isCommentary && <CommentaryBadge />}
                           {event.btcPriceAtTime && (
                             <>
                               <span className="text-[#CBD5E1]" aria-hidden="true">·</span>
@@ -1464,6 +1466,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                           <span className="font-medium" style={{ color: cat.color }}>
                             {cat.shortLabel}
                           </span>
+                          {ev.isCommentary && <CommentaryBadge />}
                           <span aria-hidden="true">·</span>
                           <span className="capitalize">{ev.confidence}</span>
                           {ev.status !== 'occurred' && (

@@ -31,6 +31,8 @@ export interface V3MapMover {
   type: string;
   potential_impact?: string | null;
   perceived_impact_pathway?: string | null;
+  who_benefits?: string | null;
+  is_commentary?: boolean | null;
   created_at?: Date | string | number | null;
   staging?: string | null;
   staging_note?: string | null;
@@ -284,6 +286,8 @@ export function mapV3ToDataset(input: V3DatasetInput): MarketGraphDataset {
       btcMove24hPct: btcMoveFromBars(input.priceBars, timestampMs, DAY_MS),
       actorRaw: entities.join(', ') || 'Market',
       summary: mover.long_text.trim() || title,
+      whoBenefits: (mover.who_benefits ?? '').trim(),
+      isCommentary: mover.is_commentary === true,
       perceivedImpactPathway: pathway,
       actorSkews: skews,
       priceMoves: linkedMoves,
@@ -330,7 +334,7 @@ export function mapV3ToDataset(input: V3DatasetInput): MarketGraphDataset {
   }));
 
   return {
-    version: 17,
+    version: 18,
     updatedAt: new Date(input.nowMs).toISOString(),
     events,
     edges: graphEdges,

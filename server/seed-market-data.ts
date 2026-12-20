@@ -875,6 +875,8 @@ export function parseEventsSheetRows(
       btcMove24hPct: move24h,
       actorRaw,
       summary: eventText,
+      whoBenefits: whoBenefits === '—' ? '' : whoBenefits,
+      isCommentary,
       perceivedImpactPathway: whoBenefits === '—' ? '' : whoBenefits,
       actorSkews: [],
       priceMoves: [],

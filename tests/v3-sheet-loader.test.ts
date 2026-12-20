@@ -919,3 +919,61 @@ describe('v3 sheet fetch errors', () => {
     await assert.rejects(loadV3Sheet(conn, {}), /Provide sheetId or tabs/);
   });
 });
+
+describe('v3 movers who_benefits and is_commentary', () => {
+  it('loads blank columns as NULL / false and accepts commentary flags case-insensitively', async () => {
+    const { conn } = await openMemoryDb();
+    const tabs = baseTabs();
+    tabs.movers = [
+      { ...baseTabs().movers![0]! },
+      { ...baseTabs().movers![0]!, id: 'm-blank', who_benefits: '  ', is_commentary: '' },
+      {
+        ...baseTabs().movers![0]!,
+        id: 'm-yes',
+        short_text: 'Desk note',
+        who_benefits: ' short sellers ',
+        is_commentary: 'YES',
+      },
+      { ...baseTabs().movers![0]!, id: 'm-true', short_text: 'True flag', is_commentary: 'True' },
+      { ...baseTabs().movers![0]!, id: 'm-one', short_text: 'One flag', is_commentary: '1' },
+      { ...baseTabs().movers![0]!, id: 'm-no', short_text: 'No flag', is_commentary: 'No' },
+      { ...baseTabs().movers![0]!, id: 'm-false', short_text: 'False flag', is_commentary: 'FALSE' },
+      { ...baseTabs().movers![0]!, id: 'm-zero', short_text: 'Zero flag', is_commentary: '0' },
+      { ...baseTabs().movers![0]!, id: 'm-bool', short_text: 'Bool flag', is_commentary: true },
+      { ...baseTabs().movers![0]!, id: 'm-num1', short_text: 'Numeric one', is_commentary: 1 },
+      { ...baseTabs().movers![0]!, id: 'm-num0', short_text: 'Numeric zero', is_commentary: 0 },
+      { ...baseTabs().movers![0]!, id: 'm-boolf', short_text: 'Bool false', is_commentary: false },
+    ];
+    const result = await loadV3Tabs(conn, tabs, { loadedAt: new Date('2026-12-19T00:00:00Z') });
+    assert.equal(result.success, true, errorText(result.errors));
+    const loaded = await rows(
+      conn,
+      `SELECT id, who_benefits, is_commentary FROM movers ORDER BY id`
+    );
+    const byId = Object.fromEntries(loaded.map((row) => [String(row.id), row]));
+    assert.equal(byId['m1']?.who_benefits ?? null, null);
+    assert.equal(byId['m1']?.is_commentary, false);
+    assert.equal(byId['m-blank']?.who_benefits ?? null, null);
+    assert.equal(byId['m-blank']?.is_commentary, false);
+    assert.equal(byId['m-yes']?.who_benefits, 'short sellers');
+    assert.equal(byId['m-yes']?.is_commentary, true);
+    assert.equal(byId['m-true']?.is_commentary, true);
+    assert.equal(byId['m-one']?.is_commentary, true);
+    assert.equal(byId['m-no']?.is_commentary, false);
+    assert.equal(byId['m-false']?.is_commentary, false);
+    assert.equal(byId['m-zero']?.is_commentary, false);
+    assert.equal(byId['m-bool']?.is_commentary, true);
+    assert.equal(byId['m-num1']?.is_commentary, true);
+    assert.equal(byId['m-num0']?.is_commentary, false);
+    assert.equal(byId['m-boolf']?.is_commentary, false);
+  });
+
+  it('rejects an unknown is_commentary value', async () => {
+    const { conn } = await openMemoryDb();
+    const tabs = baseTabs();
+    tabs.movers![0]!.is_commentary = 'maybe';
+    const result = await loadV3Tabs(conn, tabs);
+    assert.equal(result.success, false);
+    assert.match(errorText(result.errors), /is_commentary/);
+  });
+});

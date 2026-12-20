@@ -527,7 +527,7 @@ test('chart axes and date nodes use US Eastern by default', async ({ page }) => 
   const timezone = page.getByLabel('Display timezone');
   await expect(timezone.getByRole('button', { name: 'ET', exact: true })).toHaveClass(/bg-white/);
   await expect(timezone.getByRole('button', { name: 'UTC', exact: true })).toBeVisible();
-  await expect(timezone.getByRole('button', { name: 'AEDT', exact: true })).toBeVisible();
+  await expect(timezone.getByRole('button', { name: 'Sydney', exact: true })).toBeVisible();
 
   const chart = timelineSection(page).locator('svg.w-full');
   await expect(chart).toBeVisible();

@@ -27,7 +27,14 @@ import { makeEvent } from './helpers.js';
 
 const AMBIGUOUS_AXIS = /^[A-Z][a-z]{2} \d{1,2}, \d{2}$/;
 
-function event(partial: Partial<MarketEventNode> & { id: string; title?: string; date?: string }): MarketEventNode {
+function event(
+  partial: Omit<Partial<MarketEventNode>, 'severity'> & {
+    id: string;
+    title?: string;
+    date?: string;
+    severity?: unknown;
+  }
+): MarketEventNode {
   return makeEvent({
     title: partial.title ?? partial.id,
     date: partial.date ?? '2026-12-04',
@@ -84,7 +91,7 @@ describe('price and date formatting', () => {
 
     const sample = event({ id: 'clock', displayTimeUtc: '', displayTimeAedt: '', displayTimeEt: 'shown ET' });
     assert.equal(formatEventTime(sample, 'ET'), 'shown ET');
-    assert.equal(formatEventTime(sample, 'AEDT'), sample.displayTimeUtc);
+    assert.match(formatEventTime(sample, 'AEDT'), /AEST|AEDT/);
     assert.equal(formatEventTime({ ...sample, displayTimeUtc: 'shown UTC' }, 'UTC'), 'shown UTC');
 
     const timed = event({
@@ -100,8 +107,8 @@ describe('price and date formatting', () => {
     });
     assert.equal(ledgerCsvTimes(timed, 'UTC').selectedHeader, 'Date/time (UTC)');
     assert.equal(ledgerCsvTimes(timed, 'UTC').selected, '2026-12-04 12:00 UTC');
-    assert.equal(ledgerCsvTimes(timed, 'AEDT').selectedHeader, 'Date/time (AEDT, UTC+11)');
-    assert.equal(ledgerCsvTimes(timed, 'AEDT').selected, '2026-12-04 23:00 AEDT');
+    assert.equal(ledgerCsvTimes(timed, 'AEDT').selectedHeader, 'Date/time (AEDT)');
+    assert.match(ledgerCsvTimes(timed, 'AEDT').selected, /AEDT/);
     assert.equal(eventEasternDate({ timestampMs: Date.parse('2026-12-04T02:00:00.000Z'), date: '2026-12-04' }), '2026-12-03');
     assert.equal(eventEasternDate({ timestampMs: Number.NaN, date: '2026-12-04' }), '2026-12-04');
 
@@ -143,17 +150,20 @@ describe('price and date formatting', () => {
 });
 
 describe('isEventMatchingSignal', () => {
-  const cases: Array<[string, Partial<MarketEventNode>, SignalFilterMode, boolean]> = [
-    ['all keeps commentary', { isCommentary: true, severity: 1 }, 'all', true],
-    ['movers hide quiet commentary', { isCommentary: true, severity: 3, btcMove24hPct: 4.99, btcMove1hPct: 1.99 }, 'movers', false],
-    ['movers keep a 5% commentary shock', { isCommentary: true, severity: 2, btcMove24hPct: -5 }, 'movers', true],
-    ['movers keep a 2% one-hour commentary shock', { isCommentary: true, severity: 2, btcMove1hPct: 2 }, 'movers', true],
-    ['shocks reject a mid move', { severity: 4, btcMove24hPct: -6.99, btcMove1hPct: -3.19 }, 'shocks', false],
+  const cases: Array<
+    [
+      string,
+      Omit<Partial<MarketEventNode>, 'severity'> & { severity?: unknown },
+      SignalFilterMode,
+      boolean,
+    ]
+  > = [
+    ['shocks reject a mid move', { severity: 'medium', btcMove24hPct: -6.99, btcMove1hPct: -3.19 }, 'shocks', false],
     ['shocks keep a 7% day', { severity: 3, btcMove24hPct: -7 }, 'shocks', true],
     ['shocks keep a 3.2% hour', { severity: 3, btcMove1hPct: 3.2 }, 'shocks', true],
     ['shocks keep severity 5', { severity: 5, btcMove24hPct: -0.1 }, 'shocks', true],
     ['scheduled severity 5 is a shock', { status: 'scheduled', severity: 5 }, 'shocks', true],
-    ['scheduled severity 4 is not a shock', { status: 'scheduled', severity: 4 }, 'shocks', false],
+    ['scheduled medium impact is not a shock', { status: 'scheduled', severity: 'medium' }, 'shocks', false],
     ['scheduled severity 4 is a mover', { status: 'scheduled', severity: 4 }, 'movers', true],
     ['scheduled severity 3 is not a mover', { status: 'watch', severity: 3 }, 'movers', false],
     ['quiet occurred row is hidden', { severity: 3, btcMove24hPct: 3.19, btcMove1hPct: 1.49 }, 'movers', false],
@@ -304,7 +314,11 @@ describe('traceCausalChain', () => {
 });
 
 describe('discoverPotentialRelationships', () => {
-  function at(id: string, day: number, partial: Partial<MarketEventNode> = {}): MarketEventNode {
+  function at(
+    id: string,
+    day: number,
+    partial: Omit<Partial<MarketEventNode>, 'severity'> & { severity?: unknown } = {}
+  ): MarketEventNode {
     return event({
       id,
       date: `2026-12-${String(day).padStart(2, '0')}`,

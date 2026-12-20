@@ -5,12 +5,15 @@ import * as XLSX from 'xlsx';
 import type {
   EntityKind,
   EntityRelation,
+  EventStatus,
   MarketEventNode,
   MarketGraphDataset,
   MarketGraphEdge,
   PricePoint,
   RelationType,
 } from '../src/types/market-graph.js';
+import { normalizeSeverity } from '../src/types/market-graph.js';
+import { formatSydneyClock } from '../src/lib/time-format.js';
 import {
   ATTACHED_SPREADSHEET_PATH,
   buildSeedDataset,
@@ -30,7 +33,7 @@ const DATA_DIR = path.join(APP_ROOT, 'data');
 export const GRAPH_DATA_FILE =
   process.env.MARKET_GRAPH_DATA_FILE?.trim() || path.join(DATA_DIR, 'market_graph.json');
 
-export const CURRENT_SCHEMA_VERSION = 16;
+export const CURRENT_SCHEMA_VERSION = 17;
 
 type Listener = (dataset: MarketGraphDataset) => void;
 
@@ -94,12 +97,22 @@ function toFiniteNumber(raw: unknown): number | null {
   return null;
 }
 
-function clampSeverity(raw: unknown): 1 | 2 | 3 | 4 | 5 {
-  const n = Number(raw ?? 3);
-  const rounded = Math.round(Number.isFinite(n) ? n : 3);
-  const clamped = Math.min(5, Math.max(1, rounded));
-  return (clamped || 3) as 1 | 2 | 3 | 4 | 5;
+function clampSeverity(raw: unknown) {
+  return normalizeSeverity(raw ?? 3);
 }
+
+const STORED_STATUSES = new Set<EventStatus>([
+  'occurred',
+  'scheduled',
+  'watch',
+  'estimated',
+  'hypothesis',
+  'confirmed',
+  'refuted',
+  'inconclusive',
+  'pending',
+  'unverified',
+]);
 
 function isStructuredEvent(value: unknown): value is MarketEventNode {
   if (!value || typeof value !== 'object') return false;
@@ -123,8 +136,10 @@ function coerceStructuredEvent(raw: MarketEventNode): MarketEventNode {
   const confidence = raw.confidence ?? 'reported';
   const impactDirection = raw.impactDirection ?? 'mixed';
   const addedBy = raw.addedBy ?? 'import';
+  const legacy = raw as MarketEventNode & { whoBenefits?: string; isCommentary?: boolean };
+  const { whoBenefits: _whoBenefits, isCommentary: _isCommentary, ...kept } = legacy;
   return {
-    ...raw,
+    ...kept,
     id: raw.id.trim(),
     kind: 'event',
     title,
@@ -132,16 +147,9 @@ function coerceStructuredEvent(raw: MarketEventNode): MarketEventNode {
     date,
     timestampMs: raw.timestampMs,
     displayTimeUtc: raw.displayTimeUtc || `${date} (UTC)`,
-    displayTimeAedt: raw.displayTimeAedt || `${date} (AEDT)`,
+    displayTimeAedt: formatSydneyClock(raw.timestampMs),
     displayTimeEt: raw.displayTimeEt || formatEasternClock(raw.timestampMs),
-    status:
-      status === 'occurred' ||
-      status === 'scheduled' ||
-      status === 'watch' ||
-      status === 'estimated' ||
-      status === 'hypothesis'
-        ? status
-        : 'occurred',
+    status: STORED_STATUSES.has(status) ? status : 'occurred',
     confidence:
       confidence === 'fact' || confidence === 'reported' || confidence === 'speculation'
         ? confidence
@@ -153,13 +161,14 @@ function coerceStructuredEvent(raw: MarketEventNode): MarketEventNode {
         ? impactDirection
         : 'mixed',
     severity: clampSeverity(raw.severity),
-    isCommentary: raw.isCommentary === true,
     btcPriceAtTime: toFiniteNumber(raw.btcPriceAtTime),
     btcMove1hPct: toFiniteNumber(raw.btcMove1hPct),
     btcMove24hPct: toFiniteNumber(raw.btcMove24hPct),
     actorRaw: (raw.actorRaw || 'Market').trim() || 'Market',
     summary: (raw.summary || title).trim() || title,
-    whoBenefits: (raw.whoBenefits || '—').trim() || '—',
+    perceivedImpactPathway: (legacy.perceivedImpactPathway || legacy.whoBenefits || '').trim(),
+    actorSkews: Array.isArray(raw.actorSkews) ? raw.actorSkews : [],
+    priceMoves: Array.isArray(raw.priceMoves) ? raw.priceMoves : [],
     entities: Array.isArray(raw.entities)
       ? raw.entities.map((entity) => String(entity).trim()).filter(Boolean).slice(0, 8)
       : [],
@@ -340,7 +349,7 @@ class MarketGraphStore {
           return sortDataset({
             version: parsed.version,
             updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
-            events: parsed.events,
+            events: parsed.events.filter(isStructuredEvent).map(coerceStructuredEvent),
             edges: Array.isArray(parsed.edges) ? parsed.edges : [],
             entityProfiles: Array.isArray(parsed.entityProfiles) ? parsed.entityProfiles : [],
             entityRelations: Array.isArray(parsed.entityRelations) ? parsed.entityRelations : [],
@@ -490,8 +499,7 @@ class MarketGraphStore {
         ? input.id.trim()
         : `evt-${parsed.date.replace(/-/g, '')}-${slugify(input.title)}-${Date.now().toString(36).slice(-3)}`;
 
-    const severityRaw = Number(input.severity ?? 3);
-    const severity = (Math.min(5, Math.max(1, Math.round(severityRaw))) || 3) as 1 | 2 | 3 | 4 | 5;
+    const severity = normalizeSeverity(input.severity ?? 'medium');
     const btcPriceAtTime = toFiniteNumber(input.btcPriceAtTime);
     const btcMove1hPct = toFiniteNumber(input.btcMove1hPct);
     const btcMove24hPct = toFiniteNumber(input.btcMove24hPct);
@@ -505,7 +513,7 @@ class MarketGraphStore {
       date: parsed.date,
       timestampMs,
       displayTimeUtc: input.displayTimeUtc || `${parsed.date} (UTC)`,
-      displayTimeAedt: input.displayTimeAedt || `${parsed.date} (AEDT)`,
+      displayTimeAedt: formatSydneyClock(timestampMs),
       displayTimeEt: input.displayTimeEt || formatEasternClock(timestampMs),
       status: input.status ?? 'occurred',
       confidence: input.confidence ?? 'reported',
@@ -520,7 +528,13 @@ class MarketGraphStore {
       btcMove24hPct,
       actorRaw: (input.actorRaw || (Array.isArray(input.entities) ? input.entities.join(', ') : '') || 'Market').trim(),
       summary: (input.summary || '').trim() || input.title.trim(),
-      whoBenefits: (input.whoBenefits || '').trim() || '—',
+      perceivedImpactPathway: (
+        input.perceivedImpactPathway ||
+        (input as Partial<MarketEventNode> & { whoBenefits?: string }).whoBenefits ||
+        ''
+      ).trim(),
+      actorSkews: [],
+      priceMoves: [],
       entities: Array.isArray(input.entities)
         ? input.entities.map((e) => String(e).trim()).filter(Boolean)
         : [],

@@ -1,0 +1,402 @@
+/**
+ * T5: map live v3 rows onto MarketGraphDataset.
+ * Fixture CSVs load through the #96 loader into in-memory DuckDB with db/schema-v3.sql.
+ */
+import assert from 'node:assert/strict';
+import { afterEach, describe, it } from 'node:test';
+import { DuckDBInstance } from '@duckdb/node-api';
+import { DuckDbStore, type DuckDbStoreConfig, type InstanceLike } from '../server/duckdb-store.js';
+import { applyV3Schema, loadV3Sheet } from '../server/v3-sheet-loader.js';
+import { btcMoveFromBars, mapV3ToDataset, publicActorName } from '../src/lib/v3-dataset-map.js';
+
+const memoryConfig: DuckDbStoreConfig = {
+  backend: 'duckdb-memory',
+  database: ':memory:',
+  target: ':memory:',
+};
+
+const stores: DuckDbStore[] = [];
+const instances: DuckDBInstance[] = [];
+
+afterEach(async () => {
+  await Promise.all(stores.splice(0).map((store) => store.close()));
+  for (const instance of instances.splice(0)) {
+    try {
+      instance.closeSync();
+    } catch {
+      /* store.close() may already have closed the shared instance */
+    }
+  }
+});
+
+const FIXTURE_TABS = {
+  actors: [
+    'id,name,entity_type,created_by,staging,staging_note',
+    'act-fed,Federal Reserve,regulator,Market Hound,,',
+    'act-mail,desk@example.com,person,Market Hound,,mail note',
+    'act-fullwidth,desk＠example.com,person,Market Hound,,',
+    'act-staged,Hidden desk,organisation,Market Hound,review,hold actor',
+  ].join('\n'),
+  movers: [
+    'id,start_at,short_text,long_text,type,potential_impact,perceived_impact_pathway,created_by,staging,staging_note',
+    'm-move,2026-12-01T10:00:00Z,Linked drop,A linked BTC drop,announcement,low,ETF desks sold,Market Hound,,mover note',
+    'm-impact,2026-12-02T10:00:00Z,Impact only,No linked move,filing,medium,,Market Hound,,',
+    'm-null,2026-12-03T10:00:00Z,No impact,Missing impact and bars,announcement,,,Market Hound,,',
+    'm-rumor,2026-12-04T10:00:00Z,Desk rumor,A rumor row,Rumor,high,,Market Hound,,',
+    'm-speech,2026-12-05T10:00:00Z,Chair speech,A speech row,SPEECH,low,,Market Hound,,',
+    'm-staged,2026-12-06T10:00:00Z,Hidden mover,Staged body,announcement,high,,Market Hound,review,hold mover',
+  ].join('\n'),
+  event_groups: [
+    'id,short_text,long_text,group_type,start_at,end_at,created_by,staging,staging_note',
+    'g-live,December macro,Macro week,theme,2026-12-01T00:00:00Z,2026-12-07T00:00:00Z,Market Hound,,group note',
+    'g-staged,Hidden group,Hidden body,theme,2026-12-01T00:00:00Z,2026-12-07T00:00:00Z,Market Hound,review,hold group',
+  ].join('\n'),
+  price_move: [
+    'id,ticker,start_at,end_at,price_delta_pct,bounce_back,created_by,staging,staging_note',
+    'pm-live,BTC-USD,2026-12-01T10:00:00Z,2026-12-01T11:00:00Z,-6.2,partial,Market Hound,,move note',
+    'pm-small,ETH-USD,2026-12-02T10:00:00Z,2026-12-02T11:00:00Z,1.4,no,Market Hound,,',
+    'pm-staged,BTC-USD,2026-12-03T10:00:00Z,2026-12-03T11:00:00Z,-9,yes,Market Hound,review,hold move',
+  ].join('\n'),
+  verified: [
+    'id,id_mover,confidence,conclusion,short_text,long_text,verified_by,verified_at,created_by,staging,staging_note',
+    'ver-old,m-move,40,pending,Older check,Older details,Market Hound,2026-12-01T12:00:00Z,Market Hound,,old note',
+    'ver-new,m-move,90,confirmed,Latest check,Latest details,Market Hound,2026-12-02T12:00:00Z,Market Hound,,',
+    'ver-staged,m-move,10,refuted,Staged check,Staged details,Market Hound,2026-12-03T12:00:00Z,Market Hound,review,hold check',
+  ].join('\n'),
+  links: [
+    'id,from_id,from_type,to_id,to_type,type,skew,created_by,staging,staging_note',
+    'e-move,pm-live,price_move,m-move,mover,triggered_by,,Market Hound,,',
+    'e-small,pm-small,price_move,m-impact,mover,triggered_by,,Market Hound,,',
+    'e-staged-move,pm-staged,price_move,m-null,mover,triggered_by,,Market Hound,,',
+    'e-fed,m-move,mover,act-fed,actor,involves,negative,Market Hound,,',
+    'e-mail,m-move,mover,act-mail,actor,involves,positive,Market Hound,,',
+    'e-staged-actor,m-move,mover,act-staged,actor,involves,mixed,Market Hound,,',
+    'e-group,m-move,mover,g-live,event_group,member_of,,Market Hound,,',
+    'e-staged-group,m-impact,mover,g-staged,event_group,member_of,,Market Hound,,',
+    'e-review,m-impact,mover,act-fed,actor,involves,neutral,Market Hound,review,hold edge',
+  ].join('\n'),
+  sources: [
+    'id,target_id,target_type,url,publisher,source_type,title,published_at,created_by,staging,staging_note',
+    'src-live,m-move,mover,https://example.com/live,example.com,article,Live source,2026-12-01T10:00:00Z,Market Hound,,source note',
+    'src-staged,m-move,mover,https://example.com/hidden,example.com,article,Hidden source,2026-12-01T10:00:00Z,Market Hound,review,hold source',
+  ].join('\n'),
+};
+
+async function loadFixtureStore(): Promise<DuckDbStore> {
+  const instance = await DuckDBInstance.create(':memory:');
+  instances.push(instance);
+  const setup = await instance.connect();
+  await applyV3Schema(setup);
+  const loaded = await loadV3Sheet(setup, { tabs: FIXTURE_TABS });
+  setup.closeSync();
+  assert.equal(loaded.success, true, loaded.errors.map((error) => error.message).join(' | '));
+
+  const store = new DuckDbStore(memoryConfig, {
+    createInstance: async () => instance as unknown as InstanceLike,
+    warn: () => undefined,
+  });
+  stores.push(store);
+  assert.equal(await store.ready(), true);
+
+  const moverMs = Date.parse('2026-12-01T10:00:00.000Z');
+  const hour = 3_600_000;
+  await store.upsertBars(
+    'BTC-USD',
+    '1h',
+    {
+      t: [moverMs, moverMs + hour, moverMs + 24 * hour],
+      c: [100_000, 101_000, 98_000],
+    },
+    'fixture',
+    moverMs
+  );
+  return store;
+}
+
+describe('v3 dataset map helpers', () => {
+  it('hides email-like names', () => {
+    assert.equal(publicActorName('Federal Reserve'), 'Federal Reserve');
+    assert.equal(publicActorName('desk@example.com'), null);
+    assert.equal(publicActorName('desk＠example.com'), null);
+    assert.equal(publicActorName('  '), null);
+    assert.equal(publicActorName(null), null);
+  });
+
+  it('returns null BTC moves when the horizon bar is missing', () => {
+    const start = Date.parse('2026-12-01T10:00:00.000Z');
+    const bars = [{ tsMs: start, close: 100 }];
+    assert.equal(btcMoveFromBars(bars, start, 3_600_000), null);
+    assert.equal(btcMoveFromBars([], start, 3_600_000), null);
+    assert.equal(
+      btcMoveFromBars(
+        [
+          { tsMs: start, close: 100 },
+          { tsMs: start + 3_600_000, close: 110 },
+        ],
+        start,
+        3_600_000
+      ),
+      10
+    );
+  });
+});
+
+describe('v3 dataset map from fixture CSVs', () => {
+  it('maps live movers, annotations, groups, and verification without private fields', async () => {
+    const store = await loadFixtureStore();
+    const bars = await store.getBars(
+      'BTC-USD',
+      '1h',
+      Date.parse('2026-12-01T00:00:00.000Z'),
+      Date.parse('2026-12-03T00:00:00.000Z')
+    );
+    const dataset = mapV3ToDataset({
+      movers: await store.getPublicMovers(100),
+      priceMoves: await store.getPublicPriceMoves(),
+      edges: await store.getPublicEdges(),
+      actors: await store.getPublicActors(),
+      sources: await store.getPublicSources(),
+      verified: await store.getPublicVerified(),
+      eventGroups: await store.getPublicEventGroups(),
+      priceBars: bars.t.map((tsMs, index) => ({ tsMs, close: bars.c[index]! })),
+      nowMs: Date.parse('2026-12-10T00:00:00.000Z'),
+    });
+
+    const ids = dataset.events.map((event) => event.id);
+    assert.deepEqual(ids, ['m-move', 'm-impact', 'm-null', 'm-rumor', 'm-speech']);
+    assert.equal(dataset.events.some((event) => event.id.startsWith('pm-')), false);
+
+    const moved = dataset.events.find((event) => event.id === 'm-move')!;
+    assert.equal(moved.category, 'announcement');
+    assert.equal(moved.rawCategory, 'announcement');
+    assert.equal(moved.severity, 'low');
+    assert.equal(moved.status, 'confirmed');
+    assert.equal(moved.btcPriceAtTime, 100_000);
+    assert.equal(moved.btcMove1hPct, 1);
+    assert.equal(moved.btcMove24hPct, -2);
+    assert.deepEqual(moved.priceMoves, [
+      { id: 'pm-live', ticker: 'BTC-USD', priceDeltaPct: -6.2, bounceBack: 'partial' },
+    ]);
+    assert.equal(moved.perceivedImpactPathway, 'ETF desks sold');
+    assert.deepEqual(moved.actorSkews, [{ name: 'Federal Reserve', skew: 'negative' }]);
+    assert.deepEqual(moved.entities, ['Federal Reserve']);
+    assert.equal(moved.sources[0]?.url, 'https://example.com/live');
+    assert.match(moved.displayTimeAedt, /AEDT/);
+    assert.equal('whoBenefits' in moved, false);
+    assert.equal('isCommentary' in moved, false);
+
+    const impact = dataset.events.find((event) => event.id === 'm-impact')!;
+    assert.equal(impact.category, 'filing');
+    assert.equal(impact.severity, 'medium');
+    assert.equal(impact.status, 'unverified');
+    assert.equal(impact.btcMove1hPct, null);
+    assert.equal(impact.btcMove24hPct, null);
+    assert.equal(impact.priceMoves[0]?.priceDeltaPct, 1.4);
+
+    const missing = dataset.events.find((event) => event.id === 'm-null')!;
+    assert.equal(missing.severity, 'unknown');
+    assert.equal(missing.priceMoves.length, 0);
+    assert.equal(missing.btcPriceAtTime, 98_000);
+    assert.equal(missing.btcMove1hPct, null);
+    assert.equal(missing.btcMove24hPct, null);
+
+    assert.equal(dataset.events.find((event) => event.id === 'm-rumor')?.category, 'Rumor');
+    assert.equal(dataset.events.find((event) => event.id === 'm-speech')?.category, 'SPEECH');
+    assert.deepEqual(dataset.eventGroups, [
+      { id: 'g-live', shortText: 'December macro', memberIds: ['m-move'] },
+    ]);
+
+    const serialized = JSON.stringify(dataset);
+    assert.equal(serialized.includes('staging_note'), false);
+    assert.equal(serialized.includes('submitter_email'), false);
+    assert.equal(serialized.includes('desk@example.com'), false);
+    assert.equal(serialized.includes('hold mover'), false);
+    assert.equal(serialized.includes('Hidden source'), false);
+    assert.equal(serialized.includes('whoBenefits'), false);
+    assert.equal(serialized.includes('isCommentary'), false);
+  });
+
+  it('drops staged rows even when a caller passes them in', () => {
+    const dataset = mapV3ToDataset({
+      movers: [
+        {
+          id: 'm-live',
+          start_at: '2026-12-01T10:00:00Z',
+          short_text: 'Live',
+          long_text: 'Live body',
+          type: 'announcement',
+          potential_impact: null,
+        },
+        {
+          id: 'm-hidden',
+          start_at: '2026-12-01T11:00:00Z',
+          short_text: 'Hidden',
+          long_text: 'Hidden body',
+          type: 'announcement',
+          staging: 'review',
+          staging_note: 'secret',
+          submitter_email: 'visitor@example.com',
+        },
+      ],
+      priceMoves: [],
+      edges: [],
+      actors: [],
+      sources: [],
+      verified: [],
+      eventGroups: [],
+      priceBars: [],
+      nowMs: Date.parse('2026-12-10T00:00:00.000Z'),
+    });
+    assert.deepEqual(
+      dataset.events.map((event) => event.id),
+      ['m-live']
+    );
+    assert.equal(dataset.events[0]?.severity, 'unknown');
+    assert.equal(JSON.stringify(dataset).includes('visitor@example.com'), false);
+    assert.equal(JSON.stringify(dataset).includes('secret'), false);
+  });
+
+  it('keeps severity on potential_impact when a large linked move is present', () => {
+    const dataset = mapV3ToDataset({
+      movers: [
+        {
+          id: 'm-low',
+          start_at: '2026-12-01T10:00:00Z',
+          short_text: 'Low impact drop',
+          long_text: 'A large drop with low impact',
+          type: 'filing',
+          potential_impact: 'low',
+          perceived_impact_pathway: 'ETF desks sold',
+        },
+      ],
+      priceMoves: [{ id: 'pm-big', ticker: 'BTC-USD', price_delta_pct: -8.5, bounce_back: 'yes' }],
+      edges: [
+        {
+          id: 'e-big',
+          from_id: 'pm-big',
+          from_type: 'price_move',
+          to_id: 'm-low',
+          to_type: 'mover',
+          type: 'triggered_by',
+        },
+        {
+          id: 'e-skew',
+          from_id: 'm-low',
+          from_type: 'mover',
+          to_id: 'act-fed',
+          to_type: 'actor',
+          type: 'involves',
+          skew: 'negative',
+        },
+      ],
+      actors: [{ id: 'act-fed', name: 'Federal Reserve', entity_type: 'regulator' }],
+      sources: [],
+      verified: [
+        {
+          id: 'ver-a',
+          id_mover: 'm-low',
+          conclusion: 'pending',
+          verified_at: '2026-12-01T12:00:00Z',
+        },
+        {
+          id: 'ver-b',
+          id_mover: 'm-low',
+          conclusion: 'inconclusive',
+          verified_at: '2026-12-01T12:00:00Z',
+        },
+        {
+          id: 'ver-bad',
+          id_mover: 'm-low',
+          conclusion: 'maybe',
+          verified_at: 'not-a-time',
+        },
+      ],
+      eventGroups: [{ id: 'g-week', short_text: 'Macro week' }],
+      priceBars: [],
+      nowMs: Date.parse('2026-12-10T00:00:00.000Z'),
+    });
+    const event = dataset.events[0]!;
+    assert.equal(event.severity, 'low');
+    assert.equal(event.category, 'filing');
+    assert.equal(event.status, 'inconclusive');
+    assert.equal(event.perceivedImpactPathway, 'ETF desks sold');
+    assert.deepEqual(event.actorSkews, [{ name: 'Federal Reserve', skew: 'negative' }]);
+    assert.equal(event.priceMoves[0]?.priceDeltaPct, -8.5);
+    assert.equal(event.btcMove1hPct, null);
+    assert.equal(event.btcMove24hPct, null);
+  });
+
+  it('keeps live mover-to-mover causal edges and drops dangling ones', () => {
+    const dataset = mapV3ToDataset({
+      movers: [
+        {
+          id: 'm-a',
+          start_at: '2026-12-01T10:00:00Z',
+          short_text: 'Cause',
+          long_text: 'Cause body',
+          type: 'announcement',
+          potential_impact: 'high',
+        },
+        {
+          id: 'm-b',
+          start_at: 'not-a-time',
+          short_text: 'Bad clock',
+          long_text: 'Dropped',
+          type: 'announcement',
+        },
+        {
+          id: 'm-c',
+          start_at: '2026-12-02T10:00:00Z',
+          short_text: 'Effect',
+          long_text: 'Effect body',
+          type: 'filing',
+          potential_impact: 'medium',
+        },
+      ],
+      priceMoves: [],
+      edges: [
+        {
+          id: 'e-cause',
+          from_id: 'm-c',
+          from_type: 'mover',
+          to_id: 'm-a',
+          to_type: 'mover',
+          type: 'in_response_to',
+        },
+        {
+          id: 'e-ahead',
+          from_id: 'm-a',
+          from_type: 'mover',
+          to_id: 'm-c',
+          to_type: 'mover',
+          type: 'in_anticipation_of',
+        },
+        {
+          id: 'e-missing',
+          from_id: 'm-a',
+          from_type: 'mover',
+          to_id: 'm-gone',
+          to_type: 'mover',
+          type: 'in_response_to',
+        },
+      ],
+      actors: [],
+      sources: [],
+      verified: [],
+      eventGroups: [],
+      priceBars: [],
+      nowMs: Date.parse('2026-12-10T00:00:00.000Z'),
+    });
+    assert.deepEqual(
+      dataset.events.map((event) => event.id),
+      ['m-a', 'm-c']
+    );
+    assert.deepEqual(
+      dataset.edges.map((edge) => [edge.id, edge.type]),
+      [
+        ['e-cause', 'triggered'],
+        ['e-ahead', 'preceded'],
+      ]
+    );
+  });
+});

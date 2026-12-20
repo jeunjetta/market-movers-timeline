@@ -1,0 +1,349 @@
+/**
+ * Pure map from live v3 rows onto the MarketGraphDataset the timeline reads.
+ * No I/O. Callers load public rows and price bars, then pass them in.
+ */
+
+import type {
+  EntityKind,
+  EntityProfile,
+  EventActorSkew,
+  EventGroupMembership,
+  EventPriceMove,
+  EventSeverity,
+  EventStatus,
+  MarketEventNode,
+  MarketGraphDataset,
+  MarketGraphEdge,
+  PricePoint,
+} from '../types/market-graph.js';
+import { formatEasternClock, formatSydneyClock } from './time-format.js';
+
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
+const IMPACTS = new Set<EventSeverity>(['high', 'medium', 'low', 'unknown']);
+const CONCLUSIONS = new Set<EventStatus>(['confirmed', 'refuted', 'inconclusive', 'pending']);
+
+export interface V3MapMover {
+  id: string;
+  start_at: Date | string | number;
+  short_text: string;
+  long_text: string;
+  type: string;
+  potential_impact?: string | null;
+  perceived_impact_pathway?: string | null;
+  created_at?: Date | string | number | null;
+  staging?: string | null;
+  staging_note?: string | null;
+  submitter_email?: string | null;
+}
+
+export interface V3MapPriceMove {
+  id: string;
+  ticker: string;
+  price_delta_pct?: number | null;
+  bounce_back?: string | null;
+  staging?: string | null;
+  staging_note?: string | null;
+}
+
+export interface V3MapEdge {
+  id: string;
+  from_id: string;
+  from_type: string;
+  to_id: string;
+  to_type: string;
+  type: string;
+  skew?: string | null;
+  staging?: string | null;
+}
+
+export interface V3MapActor {
+  id: string;
+  name: string | null;
+  entity_type: string;
+  staging?: string | null;
+}
+
+export interface V3MapSource {
+  id: string;
+  url: string;
+  title?: string | null;
+  publisher?: string | null;
+  staging?: string | null;
+}
+
+export interface V3MapVerified {
+  id: string;
+  id_mover: string;
+  conclusion: string;
+  verified_at: Date | string | number;
+  staging?: string | null;
+}
+
+export interface V3MapEventGroup {
+  id: string;
+  short_text: string;
+  staging?: string | null;
+}
+
+export interface V3MapPriceBar {
+  tsMs: number;
+  close: number;
+}
+
+export interface V3DatasetInput {
+  movers: readonly V3MapMover[];
+  priceMoves: readonly V3MapPriceMove[];
+  edges: readonly V3MapEdge[];
+  actors: readonly V3MapActor[];
+  sources: readonly V3MapSource[];
+  verified: readonly V3MapVerified[];
+  eventGroups: readonly V3MapEventGroup[];
+  priceBars: readonly V3MapPriceBar[];
+  nowMs: number;
+}
+
+function isLive(staging: string | null | undefined): boolean {
+  return staging === null || staging === undefined || staging === '';
+}
+
+function toMs(value: Date | string | number | null | undefined): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const ms = value instanceof Date ? value.getTime() : typeof value === 'number' ? value : Date.parse(value);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/** Public display name, or null when the name is missing, staged, or looks like an email. */
+export function publicActorName(name: string | null | undefined): string | null {
+  if (name === null || name === undefined) return null;
+  const trimmed = name.trim();
+  if (!trimmed) return null;
+  if (trimmed.includes('@') || trimmed.includes('＠')) return null;
+  return trimmed;
+}
+
+function severityOf(raw: string | null | undefined): EventSeverity {
+  if (raw && IMPACTS.has(raw as EventSeverity)) return raw as EventSeverity;
+  return 'unknown';
+}
+
+function statusOf(moverId: string, verified: readonly V3MapVerified[]): EventStatus {
+  let latest: V3MapVerified | null = null;
+  let latestMs = Number.NEGATIVE_INFINITY;
+  for (const row of verified) {
+    if (!isLive(row.staging) || row.id_mover !== moverId) continue;
+    const ms = toMs(row.verified_at);
+    if (ms === null) continue;
+    if (ms > latestMs || (ms === latestMs && latest && row.id > latest.id)) {
+      latest = row;
+      latestMs = ms;
+    }
+  }
+  if (!latest) return 'unverified';
+  return CONCLUSIONS.has(latest.conclusion as EventStatus) ? (latest.conclusion as EventStatus) : 'unverified';
+}
+
+function sortedBars(bars: readonly V3MapPriceBar[]): V3MapPriceBar[] {
+  return bars
+    .filter((bar) => Number.isFinite(bar.tsMs) && Number.isFinite(bar.close) && bar.close > 0)
+    .slice()
+    .sort((a, b) => a.tsMs - b.tsMs);
+}
+
+function barAtOrBefore(bars: readonly V3MapPriceBar[], atMs: number): V3MapPriceBar | null {
+  let found: V3MapPriceBar | null = null;
+  for (const bar of bars) {
+    if (bar.tsMs > atMs) break;
+    found = bar;
+  }
+  return found;
+}
+
+/** Percent move from the bar at `atMs` to the bar at `atMs + horizon`. Null when either bar is missing. */
+export function btcMoveFromBars(
+  bars: readonly V3MapPriceBar[],
+  atMs: number,
+  horizonMs: number
+): number | null {
+  const ordered = sortedBars(bars);
+  const start = barAtOrBefore(ordered, atMs);
+  const end = barAtOrBefore(ordered, atMs + horizonMs);
+  if (!start || !end || end.tsMs <= start.tsMs) return null;
+  return ((end.close - start.close) / start.close) * 100;
+}
+
+function priceAt(bars: readonly V3MapPriceBar[], atMs: number): number | null {
+  return barAtOrBefore(sortedBars(bars), atMs)?.close ?? null;
+}
+
+function entityKind(entityType: string): EntityKind {
+  if (entityType === 'person' || entityType === 'regulator') return entityType;
+  return 'organisation';
+}
+
+function utcDate(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+/**
+ * Map live v3 rows onto the dataset shape. Staged rows, dangling edges, and
+ * price-move annotations never become timeline events. Missing bars stay null.
+ */
+export function mapV3ToDataset(input: V3DatasetInput): MarketGraphDataset {
+  const movers = input.movers.filter((row) => isLive(row.staging));
+  const priceMoves = input.priceMoves.filter((row) => isLive(row.staging));
+  const actors = input.actors.filter((row) => isLive(row.staging));
+  const sources = input.sources.filter((row) => isLive(row.staging));
+  const groups = input.eventGroups.filter((row) => isLive(row.staging));
+  const verified = input.verified.filter((row) => isLive(row.staging));
+
+  const moverIds = new Set(movers.map((row) => row.id));
+  const priceMoveById = new Map(priceMoves.map((row) => [row.id, row]));
+  const actorById = new Map(actors.map((row) => [row.id, row]));
+  const sourceById = new Map(sources.map((row) => [row.id, row]));
+  const groupIds = new Set(groups.map((row) => row.id));
+
+  const liveEnd = (type: string, id: string): boolean => {
+    if (type === 'mover') return moverIds.has(id);
+    if (type === 'price_move') return priceMoveById.has(id);
+    if (type === 'actor') return actorById.has(id);
+    if (type === 'source') return sourceById.has(id);
+    if (type === 'event_group') return groupIds.has(id);
+    return false;
+  };
+
+  const edges = input.edges.filter(
+    (edge) => isLive(edge.staging) && liveEnd(edge.from_type, edge.from_id) && liveEnd(edge.to_type, edge.to_id)
+  );
+
+  const events: MarketEventNode[] = [];
+  const prices: PricePoint[] = [];
+
+  for (const mover of movers) {
+    const timestampMs = toMs(mover.start_at);
+    if (timestampMs === null) continue;
+    const date = utcDate(timestampMs);
+    const title = mover.short_text.trim() || mover.id;
+    const pathway = (mover.perceived_impact_pathway ?? '').trim();
+
+    const linkedMoves: EventPriceMove[] = [];
+    const skews: EventActorSkew[] = [];
+    const entities: string[] = [];
+    const sourceRefs: MarketEventNode['sources'] = [];
+    for (const edge of edges) {
+      if (edge.type === 'triggered_by' && edge.to_type === 'mover' && edge.to_id === mover.id) {
+        const move = priceMoveById.get(edge.from_id);
+        if (!move) continue;
+        const pct = move.price_delta_pct;
+        linkedMoves.push({
+          id: move.id,
+          ticker: move.ticker,
+          priceDeltaPct: typeof pct === 'number' && Number.isFinite(pct) ? pct : null,
+          bounceBack:
+            move.bounce_back === 'yes' || move.bounce_back === 'partial' || move.bounce_back === 'no'
+              ? move.bounce_back
+              : null,
+        });
+      }
+      if (edge.type === 'involves' && edge.from_type === 'mover' && edge.from_id === mover.id) {
+        const actor = actorById.get(edge.to_id);
+        const name = publicActorName(actor?.name ?? null);
+        if (!name) continue;
+        if (!entities.includes(name)) entities.push(name);
+        const skew = (edge.skew ?? '').trim();
+        if (skew) skews.push({ name, skew });
+      }
+      if (edge.type === 'cites' && edge.from_id === mover.id && edge.to_type === 'source') {
+        const source = sourceById.get(edge.to_id);
+        if (!source) continue;
+        const label = (source.title || source.publisher || source.url).trim();
+        if (!label) continue;
+        sourceRefs.push({ title: label, url: source.url });
+      }
+    }
+
+    const btcPriceAtTime = priceAt(input.priceBars, timestampMs);
+    const event: MarketEventNode = {
+      id: mover.id,
+      kind: 'event',
+      title,
+      shortLabel: title.slice(0, 42),
+      date,
+      timestampMs,
+      displayTimeUtc: new Date(timestampMs).toISOString().replace('.000Z', 'Z'),
+      displayTimeAedt: formatSydneyClock(timestampMs),
+      displayTimeEt: formatEasternClock(timestampMs),
+      status: statusOf(mover.id, verified),
+      confidence: 'reported',
+      category: mover.type,
+      rawCategory: mover.type,
+      impactDirection: 'mixed',
+      severity: severityOf(mover.potential_impact),
+      btcPriceAtTime,
+      btcMove1hPct: btcMoveFromBars(input.priceBars, timestampMs, HOUR_MS),
+      btcMove24hPct: btcMoveFromBars(input.priceBars, timestampMs, DAY_MS),
+      actorRaw: entities.join(', ') || 'Market',
+      summary: mover.long_text.trim() || title,
+      perceivedImpactPathway: pathway,
+      actorSkews: skews,
+      priceMoves: linkedMoves,
+      entities,
+      sources: sourceRefs.slice(0, 6),
+      addedBy: 'import',
+      createdAt: new Date(toMs(mover.created_at) ?? timestampMs).toISOString(),
+    };
+    events.push(event);
+    if (btcPriceAtTime !== null) {
+      prices.push({ date, timestampMs, btc: btcPriceAtTime, eventId: mover.id });
+    }
+  }
+
+  events.sort((a, b) => a.timestampMs - b.timestampMs || a.id.localeCompare(b.id));
+
+  const graphEdges: MarketGraphEdge[] = [];
+  for (const edge of edges) {
+    if (edge.from_type !== 'mover' || edge.to_type !== 'mover') continue;
+    if (edge.type !== 'in_response_to' && edge.type !== 'in_anticipation_of') continue;
+    graphEdges.push({
+      id: edge.id,
+      source: edge.from_id,
+      target: edge.to_id,
+      type: edge.type === 'in_anticipation_of' ? 'preceded' : 'triggered',
+      label: edge.type,
+      strength: 2,
+    });
+  }
+
+  const entityProfiles: EntityProfile[] = [];
+  for (const actor of actors) {
+    const name = publicActorName(actor.name);
+    if (!name) continue;
+    entityProfiles.push({ name, entityType: entityKind(actor.entity_type) });
+  }
+
+  const eventGroups: EventGroupMembership[] = groups.map((group) => ({
+    id: group.id,
+    shortText: group.short_text,
+    memberIds: edges
+      .filter((edge) => edge.type === 'member_of' && edge.to_id === group.id && edge.from_type === 'mover')
+      .map((edge) => edge.from_id),
+  }));
+
+  return {
+    version: 17,
+    updatedAt: new Date(input.nowMs).toISOString(),
+    events,
+    edges: graphEdges,
+    entityProfiles,
+    entityRelations: [],
+    prices,
+    eventGroups,
+    sync: {
+      sourceName: 'v3',
+      feedUrl: null,
+      autoRefreshMinutes: 0,
+      lastSyncedAt: new Date(input.nowMs).toISOString(),
+      lastSyncStatus: 'ok',
+    },
+  };
+}

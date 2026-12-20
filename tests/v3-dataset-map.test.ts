@@ -15,6 +15,7 @@ import {
   UNKNOWN_DISPLAY_NAME,
   verificationChecksForMover,
 } from '../src/lib/v3-dataset-map.js';
+import { compareVerificationLatest } from '../src/lib/verification-order.js';
 
 const memoryConfig: DuckDbStoreConfig = {
   backend: 'duckdb-memory',
@@ -196,6 +197,81 @@ describe('v3 dataset map helpers', () => {
     assert.equal(checks[2]?.verifierName, UNKNOWN_DISPLAY_NAME);
     assert.equal(JSON.stringify(checks).includes('desk@example.com'), false);
     assert.equal(JSON.stringify(checks).includes('Hidden desk'), false);
+  });
+
+  it('breaks a verified_at tie with the higher id, the same way as the store lookup', () => {
+    const tiedAt = Date.parse('2026-12-02T12:00:00Z');
+    assert.equal(
+      compareVerificationLatest(
+        { id: 'ver-b', verifiedAtMs: tiedAt },
+        { id: 'ver-a', verifiedAtMs: tiedAt }
+      ) < 0,
+      true
+    );
+    const checks = verificationChecksForMover('m-tie', [
+      {
+        id: 'ver-a',
+        id_mover: 'm-tie',
+        conclusion: 'pending',
+        confidence: 40,
+        verified_at: '2026-12-02T12:00:00Z',
+        verified_by_name: 'Market Hound',
+      },
+      {
+        id: 'ver-b',
+        id_mover: 'm-tie',
+        conclusion: 'confirmed',
+        confidence: 90,
+        verified_at: '2026-12-02T12:00:00Z',
+        verified_by_name: 'Karin',
+      },
+    ]);
+    assert.deepEqual(
+      checks.map((check) => check.id),
+      ['ver-b', 'ver-a']
+    );
+    assert.equal(checks[0]?.conclusion, 'confirmed');
+  });
+
+  it('drops a check whose confidence is missing or outside 0 to 100', () => {
+    const checks = verificationChecksForMover('m-move', [
+      {
+        id: 'ver-ok',
+        id_mover: 'm-move',
+        conclusion: 'confirmed',
+        confidence: 80,
+        verified_at: '2026-12-02T12:00:00Z',
+        verified_by_name: 'Karin',
+      },
+      {
+        id: 'ver-missing',
+        id_mover: 'm-move',
+        conclusion: 'pending',
+        confidence: null,
+        verified_at: '2026-12-02T11:00:00Z',
+        verified_by_name: 'Karin',
+      },
+      {
+        id: 'ver-nan',
+        id_mover: 'm-move',
+        conclusion: 'pending',
+        confidence: Number.NaN,
+        verified_at: '2026-12-02T10:00:00Z',
+        verified_by_name: 'Karin',
+      },
+      {
+        id: 'ver-low',
+        id_mover: 'm-move',
+        conclusion: 'pending',
+        confidence: -1,
+        verified_at: '2026-12-02T09:00:00Z',
+        verified_by_name: 'Karin',
+      },
+    ]);
+    assert.deepEqual(
+      checks.map((check) => check.id),
+      ['ver-ok']
+    );
   });
 
   it('returns null BTC moves when the horizon bar is missing', () => {

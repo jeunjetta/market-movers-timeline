@@ -143,7 +143,7 @@ The current sheet `sources` tab still has `target_id` and `target_type` (`mover`
 
 ## `verified`
 
-A fact-check of one mover. History is append-only: several rows per mover are allowed. Latest live row = the live row with the greatest `verified_at` for that mover. UI `status` is that latest live `conclusion`, or `unverified` if there is none (#103).
+A fact-check of one mover. History is append-only: several rows per mover are allowed. Latest live row = the live row with the greatest `verified_at` for that mover. When two live rows share `verified_at`, the higher `id` is latest. The timeline mapper and `getPublicVerificationLookup` use that same rule. UI `status` is that latest live `conclusion`, or `unverified` if there is none (#103).
 
 | Column | Intent | Allowed values | Required? |
 | --- | --- | --- | --- |

@@ -184,7 +184,7 @@ Plus staging and the six audit columns.
 | `member_of` | `mover` or `price_move` → `event_group` |
 | `involves` | `mover` or `event_group` → `actor` |
 | `triggered_by` | `price_move` → `mover` |
-| `in_anticipation_of` | `mover` → `mover` |
+| `in_anticipation_of` | `mover` or `price_move` → `mover` |
 | `in_response_to` | any allowed `from_type` → any allowed `to_type` |
 | `friend_of` | same as `in_response_to` |
 | `motivated_by` | same as `in_response_to` |

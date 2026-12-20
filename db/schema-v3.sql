@@ -186,7 +186,7 @@ CREATE TABLE edges (
     OR (type = 'member_of'          AND from_type IN ('mover','price_move') AND to_type = 'event_group')
     OR (type = 'involves'           AND from_type IN ('mover','event_group') AND to_type = 'actor')
     OR (type = 'triggered_by'       AND from_type = 'price_move' AND to_type = 'mover')
-    OR (type = 'in_anticipation_of' AND from_type = 'mover' AND to_type = 'mover')
+    OR (type = 'in_anticipation_of' AND from_type IN ('mover','price_move') AND to_type = 'mover')
     OR (type IN ('in_response_to','friend_of','motivated_by','other'))
   ),
   CHECK (type = 'cites' OR (context_title IS NULL AND context_at IS NULL)),

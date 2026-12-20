@@ -438,6 +438,35 @@ describe('v3 edge-shape checks', () => {
       ['src-other-mover', 'source', 'mover', 'other']
     );
   });
+
+  it('accepts in_anticipation_of from price_move to mover', async () => {
+    const { conn } = await openMemoryDb();
+    const tabs = baseTabs();
+    tabs.links = [
+      ...tabs.links!,
+      {
+        id: 'pm-anticipate-mover',
+        from_id: 'pm1',
+        from_type: 'price_move',
+        to_id: 'm1',
+        to_type: 'mover',
+        type: 'in_anticipation_of',
+        created_by: 'Market Hound',
+        staging: '',
+        staging_note: '',
+      },
+    ];
+    const result = await loadV3Tabs(conn, tabs);
+    assert.equal(result.success, true, errorText(result.errors));
+    const loaded = (await rows(
+      conn,
+      `SELECT id, from_type, to_type, type FROM edges WHERE id = 'pm-anticipate-mover'`
+    ))[0]!;
+    assert.deepEqual(
+      [loaded.id, loaded.from_type, loaded.to_type, loaded.type],
+      ['pm-anticipate-mover', 'price_move', 'mover', 'in_anticipation_of']
+    );
+  });
 });
 
 describe('verified blank timestamp collision', () => {
@@ -738,8 +767,8 @@ describe('v3 loader validation branches', () => {
           ...baseTabs(),
           links: [{
             id: 'bad-anticipate',
-            from_id: 'pm1',
-            from_type: 'price_move',
+            from_id: 'act-fed',
+            from_type: 'actor',
             to_id: 'm1',
             to_type: 'mover',
             type: 'in_anticipation_of',

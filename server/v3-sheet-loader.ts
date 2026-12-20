@@ -394,8 +394,8 @@ function edgeShapeError(edge: Pick<EdgeRow, 'from_id' | 'from_type' | 'to_id' | 
   if (edge.type === 'triggered_by' && (edge.from_type !== 'price_move' || edge.to_type !== 'mover')) {
     return 'triggered_by edges must run from price_move to mover';
   }
-  if (edge.type === 'in_anticipation_of' && (edge.from_type !== 'mover' || edge.to_type !== 'mover')) {
-    return 'in_anticipation_of edges must run from mover to mover';
+  if (edge.type === 'in_anticipation_of' && (!(edge.from_type === 'mover' || edge.from_type === 'price_move') || edge.to_type !== 'mover')) {
+    return 'in_anticipation_of edges must run from mover or price_move to mover';
   }
   if (!EDGE_TYPES.has(edge.type)) return `unknown edge type "${edge.type}"`;
   return null;

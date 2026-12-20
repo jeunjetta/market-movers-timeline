@@ -223,6 +223,14 @@ describe('schema-v3 DDL', () => {
         ('e-mover-src', 'm1', 'mover', 'src-a', 'source', 'friend_of', 'act-system-import'),
         ('e-other', 'src-a', 'source', 'm1', 'mover', 'other', 'act-system-import')
     `);
+    await conn.run(`
+      INSERT INTO price_move (id, ticker, start_at, created_by)
+      VALUES ('pm1', 'BTC-USD', '2026-12-01T10:00:00Z', 'act-system-import')
+    `);
+    await conn.run(`
+      INSERT INTO edges (id, from_id, from_type, to_id, to_type, type, created_by)
+      VALUES ('e-pm-anticipate', 'pm1', 'price_move', 'm1', 'mover', 'in_anticipation_of', 'act-system-import')
+    `);
     const loaded = await rows(
       conn,
       `SELECT id, from_type, to_type, type FROM edges ORDER BY id`
@@ -232,6 +240,7 @@ describe('schema-v3 DDL', () => {
       [
         ['e-mover-src', 'mover', 'source', 'friend_of'],
         ['e-other', 'source', 'mover', 'other'],
+        ['e-pm-anticipate', 'price_move', 'mover', 'in_anticipation_of'],
         ['e-src-mover', 'source', 'mover', 'in_response_to'],
         ['e-src-src', 'source', 'source', 'cites'],
       ]

@@ -33,6 +33,7 @@ import {
 } from '../lib/graph-analytics';
 import { eventTitleTooltip, fullEventTitle } from '../lib/event-title';
 import { EventCommentForm } from './EventCommentForm';
+import { CommentaryBadge } from './CommentaryBadge';
 
 export interface EventDetailPanelProps {
   selectedEvent: MarketEventNode | null;
@@ -614,6 +615,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
                 </span>
               </>
             )}
+            {selectedEvent.isCommentary && <CommentaryBadge />}
           </div>
           <button
             type="button"
@@ -727,16 +729,28 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
         </div>
         )}
 
-        {(selectedEvent.perceivedImpactPathway || (selectedEvent.actorSkews?.length ?? 0) > 0) && (
-          <div className="p-3 rounded-lg bg-[#F4F8FB] border border-[#E2EAF2]">
-            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#334155] mb-1">
-              Perceived impact pathway
-            </h3>
+        {(selectedEvent.perceivedImpactPathway ||
+          selectedEvent.whoBenefits ||
+          (selectedEvent.actorSkews?.length ?? 0) > 0) && (
+          <div className="p-3 rounded-lg bg-[#F4F8FB] border border-[#E2EAF2] space-y-2">
             {selectedEvent.perceivedImpactPathway && (
-              <p className="text-xs text-[#1E293B] leading-relaxed">{selectedEvent.perceivedImpactPathway}</p>
+              <div>
+                <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#334155] mb-1">
+                  Perceived impact pathway
+                </h3>
+                <p className="text-xs text-[#1E293B] leading-relaxed">{selectedEvent.perceivedImpactPathway}</p>
+              </div>
+            )}
+            {selectedEvent.whoBenefits && (
+              <div>
+                <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#334155] mb-1">
+                  Who benefits
+                </h3>
+                <p className="text-xs text-[#1E293B] leading-relaxed">{selectedEvent.whoBenefits}</p>
+              </div>
             )}
             {(selectedEvent.actorSkews?.length ?? 0) > 0 && (
-              <p className="text-xs text-[#2546A6] leading-relaxed mt-1">
+              <p className="text-xs text-[#2546A6] leading-relaxed">
                 {selectedEvent.actorSkews.map((item) => `${item.name}: ${item.skew}`).join(' · ')}
               </p>
             )}

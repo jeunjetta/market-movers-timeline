@@ -75,7 +75,9 @@ One catalyst, claim, or market-moving event. Timeline events come from this tabl
 | `type` | Kind of mover (`announcement`, `rumor`, `speech`, `data_release`, …). UI `category` is this value (#103). | Non-empty text | Yes |
 | `num_views` | Optional engagement count. | Integer `>= 0`, or blank | No |
 | `potential_impact` | How large an impact this mover might have. UI `severity` is this value; NULL maps to `unknown` (#103). | `high` / `medium` / `low` / `unknown`, or blank | No |
-| `perceived_impact_pathway` | How the mover is believed to reach the price. Feeds UI `whoBenefits` with `skew` on `involves` edges (#103). | Free text | No |
+| `perceived_impact_pathway` | How the mover is believed to reach the price. Shown in the UI next to `whoBenefits`. | Free text | No |
+| `who_benefits` | Who comes out ahead from the mover (for example short sellers, bond holders, the US dollar). Not the same as `perceived_impact_pathway`. UI `whoBenefits` (#120). | Free text, or blank | No |
+| `is_commentary` | Marks opinion or commentary, not a real market event. UI `isCommentary` (#120). | `true` / `false` (sheet also accepts `yes` / `no` / `1` / `0`) | Yes (defaults to `false`) |
 
 Plus staging and the six audit columns.
 
@@ -315,6 +317,6 @@ Karin's final mapping for #103. The T5 mapper is not in the tree yet; this is th
 | `severity` | `movers.potential_impact` only. NULL → `unknown`. |
 | `category` | `movers.type`. Event groups stay a separate grouping. |
 | moves (`btcMove1hPct` / `btcMove24hPct` and linked moves) | `price_delta_pct` of `price_move` rows linked by `triggered_by` edges, plus BTC 1h / 24h from `price_bars` at the mover's time. Null when no bars; the UI hides those. |
-| `whoBenefits` | `movers.perceived_impact_pathway` text, plus `skew` on `involves` edges. |
+| `whoBenefits` | #103: `movers.perceived_impact_pathway` text, plus `skew` on `involves` edges. #120: `movers.who_benefits`. `skew` on `involves` edges stays an extra signal. |
 | `status` | Latest live `verified.conclusion`; else `unverified`. |
-| `isCommentary` | Dropped. No v3 source. |
+| `isCommentary` | #103: Dropped. No v3 source. #120: `movers.is_commentary`. |

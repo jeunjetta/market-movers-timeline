@@ -25,6 +25,7 @@ export function makeEvent(
     btcMove1hPct: null,
     btcMove24hPct: null,
     actorRaw: 'Market',
+    whoBenefits: '',
     perceivedImpactPathway: '',
     actorSkews: [],
     priceMoves: [],

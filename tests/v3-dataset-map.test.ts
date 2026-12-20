@@ -38,13 +38,13 @@ const FIXTURE_TABS = {
     'act-staged,Hidden desk,organisation,Market Hound,review,hold actor',
   ].join('\n'),
   movers: [
-    'id,start_at,short_text,long_text,type,potential_impact,perceived_impact_pathway,created_by,staging,staging_note',
-    'm-move,2026-12-01T10:00:00Z,Linked drop,A linked BTC drop,announcement,low,ETF desks sold,Market Hound,,mover note',
-    'm-impact,2026-12-02T10:00:00Z,Impact only,No linked move,filing,medium,,Market Hound,,',
-    'm-null,2026-12-03T10:00:00Z,No impact,Missing impact and bars,announcement,,,Market Hound,,',
-    'm-rumor,2026-12-04T10:00:00Z,Desk rumor,A rumor row,Rumor,high,,Market Hound,,',
-    'm-speech,2026-12-05T10:00:00Z,Chair speech,A speech row,SPEECH,low,,Market Hound,,',
-    'm-staged,2026-12-06T10:00:00Z,Hidden mover,Staged body,announcement,high,,Market Hound,review,hold mover',
+    'id,start_at,short_text,long_text,type,potential_impact,perceived_impact_pathway,who_benefits,is_commentary,created_by,staging,staging_note',
+    'm-move,2026-12-01T10:00:00Z,Linked drop,A linked BTC drop,announcement,low,ETF desks sold,short sellers,false,Market Hound,,mover note',
+    'm-impact,2026-12-02T10:00:00Z,Impact only,No linked move,filing,medium,,,false,Market Hound,,',
+    'm-null,2026-12-03T10:00:00Z,No impact,Missing impact and bars,announcement,,,,false,Market Hound,,',
+    'm-rumor,2026-12-04T10:00:00Z,Desk rumor,A rumor row,Rumor,high,,bond holders,true,Market Hound,,',
+    'm-speech,2026-12-05T10:00:00Z,Chair speech,A speech row,SPEECH,low,,,false,Market Hound,,',
+    'm-staged,2026-12-06T10:00:00Z,Hidden mover,Staged body,announcement,high,,,false,Market Hound,review,hold mover',
   ].join('\n'),
   event_groups: [
     'id,short_text,long_text,group_type,start_at,end_at,created_by,staging,staging_note',
@@ -178,12 +178,12 @@ describe('v3 dataset map from fixture CSVs', () => {
       { id: 'pm-live', ticker: 'BTC-USD', priceDeltaPct: -6.2, bounceBack: 'partial' },
     ]);
     assert.equal(moved.perceivedImpactPathway, 'ETF desks sold');
+    assert.equal(moved.whoBenefits, 'short sellers');
+    assert.equal(moved.isCommentary, false);
     assert.deepEqual(moved.actorSkews, [{ name: 'Federal Reserve', skew: 'negative' }]);
     assert.deepEqual(moved.entities, ['Federal Reserve']);
     assert.equal(moved.sources[0]?.url, 'https://example.com/live');
     assert.match(moved.displayTimeAedt, /AEDT/);
-    assert.equal('whoBenefits' in moved, false);
-    assert.equal('isCommentary' in moved, false);
 
     const impact = dataset.events.find((event) => event.id === 'm-impact')!;
     assert.equal(impact.category, 'filing');
@@ -201,6 +201,10 @@ describe('v3 dataset map from fixture CSVs', () => {
     assert.equal(missing.btcMove24hPct, null);
 
     assert.equal(dataset.events.find((event) => event.id === 'm-rumor')?.category, 'Rumor');
+    assert.equal(dataset.events.find((event) => event.id === 'm-rumor')?.whoBenefits, 'bond holders');
+    assert.equal(dataset.events.find((event) => event.id === 'm-rumor')?.isCommentary, true);
+    assert.equal(dataset.events.find((event) => event.id === 'm-impact')?.whoBenefits, '');
+    assert.equal(dataset.events.find((event) => event.id === 'm-impact')?.isCommentary, false);
     assert.equal(dataset.events.find((event) => event.id === 'm-speech')?.category, 'SPEECH');
     assert.deepEqual(dataset.eventGroups, [
       { id: 'g-live', shortText: 'December macro', memberIds: ['m-move'] },
@@ -212,8 +216,8 @@ describe('v3 dataset map from fixture CSVs', () => {
     assert.equal(serialized.includes('desk@example.com'), false);
     assert.equal(serialized.includes('hold mover'), false);
     assert.equal(serialized.includes('Hidden source'), false);
-    assert.equal(serialized.includes('whoBenefits'), false);
-    assert.equal(serialized.includes('isCommentary'), false);
+    assert.equal(serialized.includes('whoBenefits'), true);
+    assert.equal(serialized.includes('isCommentary'), true);
   });
 
   it('drops staged rows even when a caller passes them in', () => {
@@ -252,6 +256,8 @@ describe('v3 dataset map from fixture CSVs', () => {
       ['m-live']
     );
     assert.equal(dataset.events[0]?.severity, 'unknown');
+    assert.equal(dataset.events[0]?.whoBenefits, '');
+    assert.equal(dataset.events[0]?.isCommentary, false);
     assert.equal(JSON.stringify(dataset).includes('visitor@example.com'), false);
     assert.equal(JSON.stringify(dataset).includes('secret'), false);
   });

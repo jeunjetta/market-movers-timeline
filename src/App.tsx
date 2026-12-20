@@ -17,6 +17,7 @@ import {
   discoverPotentialRelationships,
   getDatasetSummaryStats,
   isEventMatchingSignal,
+  isHiddenByCommentaryFilter,
   matchesEventSearch,
   matchesStorylineLens,
   type SignalFilterMode,
@@ -80,6 +81,7 @@ export default function App() {
   const [eventGroupId, setEventGroupId] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [signalMode, setSignalMode] = useState<SignalFilterMode>('movers');
+  const [hideCommentary, setHideCommentary] = useState(false);
   const [storylineLens, setStorylineLens] = useState<StorylineLensId>('all');
 
   // Synchronized Selection across Timeline, Network Graph, Ledger & Inspector
@@ -220,6 +222,7 @@ export default function App() {
       if (!hasSearch && storylineLens === 'all' && !isEventMatchingSignal(ev, signalMode)) {
         return false;
       }
+      if (isHiddenByCommentaryFilter(ev, hideCommentary)) return false;
       if (hasSearch && !matchesEventSearch(ev, searchQuery)) return false;
       if (categoryGroup !== 'all') {
         const meta = categoryMeta(ev.category);
@@ -233,7 +236,7 @@ export default function App() {
       if (statusFilter === 'upcoming' && !isUpcomingStatus(ev.status)) return false;
       return true;
     });
-  }, [dataset, categoryGroup, eventGroupId, statusFilter, searchQuery, signalMode, storylineLens]);
+  }, [dataset, categoryGroup, eventGroupId, statusFilter, searchQuery, signalMode, storylineLens, hideCommentary]);
 
   const filteredEventIdSet = useMemo(
     () => new Set(filteredEvents.map((e) => e.id)),
@@ -690,7 +693,19 @@ export default function App() {
               </div>
             )}
 
-            <div className="flex items-center gap-1 text-xs">
+            <div className="flex flex-wrap items-center gap-1 text-xs">
+              <button
+                type="button"
+                onClick={() => setHideCommentary((hide) => !hide)}
+                aria-pressed={hideCommentary}
+                className={`px-2 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                  hideCommentary
+                    ? 'bg-[#0F766E] text-white'
+                    : 'text-[#64748B] hover:text-[#142130]'
+                }`}
+              >
+                {hideCommentary ? 'Commentary hidden' : 'Hide commentary'}
+              </button>
               {(
                 [
                   { key: 'all', label: 'All Dates' },

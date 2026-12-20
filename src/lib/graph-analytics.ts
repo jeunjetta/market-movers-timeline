@@ -454,6 +454,11 @@ export function getDatasetSummaryStats(dataset: MarketGraphDataset): {
 
 export type SignalFilterMode = 'movers' | 'shocks' | 'all';
 
+/** True when the commentary filter is hiding this mover. */
+export function isHiddenByCommentaryFilter(ev: MarketEventNode, hideCommentary: boolean): boolean {
+  return hideCommentary && ev.isCommentary === true;
+}
+
 export function isEventMatchingSignal(ev: MarketEventNode, mode: SignalFilterMode): boolean {
   if (mode === 'all') return true;
   const abs24 = Math.abs(ev.btcMove24hPct ?? 0);
@@ -547,7 +552,7 @@ export function matchesEventSearch(ev: MarketEventNode, rawQuery: string): boole
   if (!q) return true;
 
   const skewText = (ev.actorSkews ?? []).map((item) => `${item.name} ${item.skew}`).join(' ');
-  const hay = `${ev.title} ${ev.shortLabel} ${ev.summary} ${ev.actorRaw} ${ev.perceivedImpactPathway} ${skewText} ${ev.entities.join(' ')} ${ev.date} ${ev.rawCategory}`.toLowerCase();
+  const hay = `${ev.title} ${ev.shortLabel} ${ev.summary} ${ev.actorRaw} ${ev.whoBenefits} ${ev.perceivedImpactPathway} ${skewText} ${ev.entities.join(' ')} ${ev.date} ${ev.rawCategory}`.toLowerCase();
 
   // Direct substring match
   if (hay.includes(q)) return true;
@@ -657,7 +662,7 @@ export const STORYLINE_LENSES: StorylineLens[] = [
 
 export function matchesStorylineLens(ev: MarketEventNode, lens: StorylineLensId): boolean {
   if (lens === 'all') return true;
-  const text = `${ev.title} ${ev.summary} ${ev.actorRaw} ${ev.perceivedImpactPathway} ${ev.rawCategory}`.toLowerCase();
+  const text = `${ev.title} ${ev.summary} ${ev.actorRaw} ${ev.whoBenefits} ${ev.perceivedImpactPathway} ${ev.rawCategory}`.toLowerCase();
 
   if (lens === 'crypto-ai-scare') {
     return (

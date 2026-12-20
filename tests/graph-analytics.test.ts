@@ -15,6 +15,7 @@ import {
   getEventPriceWindow,
   interpolateBtcPrice,
   isEventMatchingSignal,
+  isHiddenByCommentaryFilter,
   matchesEventSearch,
   matchesStorylineLens,
   parseIsoDateMs,
@@ -146,6 +147,21 @@ describe('price and date formatting', () => {
     );
     assert.equal(onCandle.points.filter((point) => point.hourOffset === 0).length, 1);
     assert.equal(getEventPriceWindow([{ date: '2026-12-01', timestampMs: 0, btc: 0 }], 0).basePrice, null);
+  });
+});
+
+describe('isHiddenByCommentaryFilter', () => {
+  it('hides commentary movers only when the filter is on', () => {
+    const commentary = makeEvent({
+      id: 'c1',
+      date: '2026-12-01',
+      title: 'Desk note',
+      isCommentary: true,
+    });
+    const mover = makeEvent({ id: 'm1', date: '2026-12-01', title: 'Fed hike' });
+    assert.equal(isHiddenByCommentaryFilter(commentary, false), false);
+    assert.equal(isHiddenByCommentaryFilter(commentary, true), true);
+    assert.equal(isHiddenByCommentaryFilter(mover, true), false);
   });
 });
 

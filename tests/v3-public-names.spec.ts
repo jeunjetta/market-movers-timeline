@@ -1,0 +1,169 @@
+/**
+ * T7 e2e: with MMT_READ_V3 on, creator and verifier display names render.
+ * Emails, Clerk ids, actor ids, staging_note and submitter_email never appear.
+ */
+import { spawn, type ChildProcess } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { expect, test } from '@playwright/test';
+import { DuckDBInstance } from '@duckdb/node-api';
+import { applyV3Schema, loadV3Sheet } from '../server/v3-sheet-loader.js';
+
+const FIXTURE_TABS = {
+  actors: [
+    'id,name,entity_type,tags,clerk_user_id,created_by,staging,staging_note',
+    'act-karin,Karin,person,,,Market Hound,,',
+    'act-user,Signed in,person,registered_user,user_should_hide,Karin,,',
+    'act-mail,desk@example.com,person,registered_user,,Market Hound,,',
+  ].join('\n'),
+  movers: [
+    'id,start_at,short_text,long_text,type,potential_impact,created_by,staging,staging_note',
+    'm-bot,2026-12-02T10:00:00Z,Bot headline,Bot body,announcement,high,Market Hound,,bot note',
+    'm-human,2026-12-01T10:00:00Z,Human headline,Human body,announcement,high,Karin,,',
+    'm-mail,2026-12-03T10:00:00Z,Mail headline,Mail body,announcement,high,desk@example.com,,',
+  ].join('\n'),
+  event_groups:
+    'id,short_text,long_text,group_type,start_at,end_at,created_by,staging,staging_note\n' +
+    'g-live,December macro,Macro week,theme,2026-12-01T00:00:00Z,2026-12-07T00:00:00Z,Market Hound,,',
+  price_move:
+    'id,ticker,start_at,end_at,price_delta_pct,bounce_back,created_by,staging,staging_note\n' +
+    'pm-live,BTC-USD,2026-12-02T10:00:00Z,2026-12-02T11:00:00Z,-1.2,no,Market Hound,,',
+  verified: [
+    'id,id_mover,confidence,conclusion,short_text,long_text,verified_by,verified_at,created_by,staging,staging_note',
+    'ver-old,m-bot,40,pending,Older check,Older details,Market Hound,2026-12-02T12:00:00Z,Market Hound,,old note',
+    'ver-new,m-bot,90,confirmed,Latest check,Latest details,Karin,2026-12-03T12:00:00Z,Karin,,',
+    'ver-human,m-human,80,confirmed,Human check,Human details,Karin,2026-12-01T15:00:00Z,Karin,,',
+    'ver-mail,m-mail,15,pending,Mail check,Mail details,desk@example.com,2026-12-03T16:00:00Z,Market Hound,,',
+  ].join('\n'),
+  links:
+    'id,from_id,from_type,to_id,to_type,type,skew,created_by,staging,staging_note\n' +
+    'e-fed,m-bot,mover,act-karin,actor,involves,neutral,Market Hound,,',
+  sources:
+    'id,target_id,target_type,url,publisher,source_type,title,published_at,created_by,staging,staging_note\n' +
+    'src-live,m-bot,mover,https://example.com/live,example.com,article,Live source,2026-12-01T10:00:00Z,Market Hound,,',
+};
+
+async function seedDatabase(file: string): Promise<void> {
+  const instance = await DuckDBInstance.create(file);
+  const setup = await instance.connect();
+  await applyV3Schema(setup);
+  const loaded = await loadV3Sheet(setup, { tabs: FIXTURE_TABS });
+  if (loaded.success) {
+    await setup.run(`
+      INSERT INTO pending_submissions (
+        id, submitter_id, status, short_text, long_text, type, start_at, submitter_email, created_by
+      ) VALUES (
+        'sub-secret', 'user_123', 'pending', 'Queued', 'Queued body', 'event',
+        '2026-12-10T09:30:00Z', 'visitor@example.com', 'act-system-import'
+      )
+    `);
+  }
+  setup.closeSync();
+  instance.closeSync();
+  if (!loaded.success) {
+    throw new Error(loaded.errors.map((error) => error.message).join(' | '));
+  }
+}
+
+async function waitForHealth(base: string): Promise<void> {
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(`${base}/api/health`);
+      if (res.ok) return;
+    } catch {
+      /* server is still starting */
+    }
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  throw new Error('v3 names server did not become healthy');
+}
+
+function assertNoPrivateTokens(text: string): void {
+  expect(text).not.toContain('desk@example.com');
+  expect(text).not.toContain('visitor@example.com');
+  expect(text).not.toContain('user_should_hide');
+  expect(text).not.toContain('clerk_user_id');
+  expect(text).not.toContain('staging_note');
+  expect(text).not.toContain('submitter_email');
+  expect(text).not.toContain('bot note');
+  expect(text).not.toContain('old note');
+  expect(text).not.toContain('act-market-hound');
+  expect(text).not.toContain('act-karin');
+  expect(text).not.toContain('user_123');
+}
+
+test('v3 UI shows public names and never emails or ids', async ({ page }) => {
+  const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt-v3-names-e2e-'));
+  const dbFile = path.join(runtimeDir, 'v3.duckdb');
+  await seedDatabase(dbFile);
+
+  const port = test.info().project.name === 'mobile' ? 3106 : 3105;
+  const child: ChildProcess = spawn('npx', ['tsx', 'server.ts'], {
+    env: {
+      ...process.env,
+      NODE_ENV: 'production',
+      HOST: '127.0.0.1',
+      PORT: String(port),
+      MOTHERDUCK_TOKEN: '',
+      MMT_READ_V3: '1',
+      DUCKDB_PATH: dbFile,
+      MARKET_GRAPH_DATA_FILE: path.join(runtimeDir, 'market_graph.json'),
+      BTC_CANDLES_CACHE_FILE: path.join(runtimeDir, 'btc.json'),
+    },
+    stdio: 'ignore',
+  });
+
+  try {
+    const base = `http://127.0.0.1:${port}`;
+    await waitForHealth(base);
+
+    const graph = (await (await fetch(`${base}/api/market/graph`)).json()) as {
+      events: Array<{
+        id: string;
+        createdByName?: string;
+        latestVerification?: { verifierName: string; conclusion: string; confidence: number } | null;
+      }>;
+    };
+    expect(graph.events.find((event) => event.id === 'm-bot')?.createdByName).toBe('Market Hound');
+    expect(graph.events.find((event) => event.id === 'm-bot')?.latestVerification?.verifierName).toBe('Karin');
+    expect(graph.events.find((event) => event.id === 'm-mail')?.createdByName).toBe('Unknown');
+    assertNoPrivateTokens(JSON.stringify(graph));
+
+    await page.goto(`${base}/`);
+    await expect(page.getByRole('heading', { name: 'Human headline' })).toBeVisible();
+    await expect(page.getByTestId('event-created-by')).toContainText('Karin');
+
+    await page.getByRole('button', { name: 'Ledger' }).click();
+    await page.getByText('Bot headline').first().click();
+    const panel = page.locator('aside').filter({ has: page.getByRole('heading', { name: 'Bot headline' }) });
+    await expect(panel.getByTestId('event-created-by')).toContainText('Market Hound');
+    await expect(panel.getByTestId('event-latest-verification')).toContainText('Karin');
+    await expect(panel.getByTestId('event-latest-verification')).toContainText('confirmed');
+    await expect(panel.getByTestId('event-latest-verification')).toContainText('confidence 90');
+    await expect(panel.getByTestId('event-latest-verification')).toContainText(/(?:EST|EDT)/);
+
+    await expect(panel.getByTestId('event-verification-history')).toBeHidden();
+    await panel.getByText('Verification history (2)').click();
+    await expect(panel.getByTestId('event-verification-history')).toBeVisible();
+    await expect(panel.getByTestId('event-verification-history')).toContainText('Market Hound');
+    await expect(panel.getByTestId('event-verification-history')).toContainText('pending');
+    await expect(panel.getByTestId('event-verification-history')).toContainText('confidence 40');
+
+    await page.getByText('Human headline').first().click();
+    const human = page.locator('aside').filter({ has: page.getByRole('heading', { name: 'Human headline' }) });
+    await expect(human.getByTestId('event-created-by')).toContainText('Karin');
+    await expect(human.getByTestId('event-latest-verification')).toContainText('Karin');
+
+    await page.getByText('Mail headline').first().click();
+    const mail = page.locator('aside').filter({ has: page.getByRole('heading', { name: 'Mail headline' }) });
+    await expect(mail.getByTestId('event-created-by')).toContainText('Unknown');
+    await expect(mail.getByTestId('event-latest-verification')).toContainText('Unknown');
+
+    assertNoPrivateTokens(await page.locator('body').innerText());
+  } finally {
+    child.kill('SIGTERM');
+    fs.rmSync(runtimeDir, { recursive: true, force: true });
+  }
+});

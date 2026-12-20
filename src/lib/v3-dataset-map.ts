@@ -11,6 +11,7 @@ import type {
   EventPriceMove,
   EventSeverity,
   EventStatus,
+  EventVerificationCheck,
   MarketEventNode,
   MarketGraphDataset,
   MarketGraphEdge,
@@ -34,6 +35,7 @@ export interface V3MapMover {
   who_benefits?: string | null;
   is_commentary?: boolean | null;
   created_at?: Date | string | number | null;
+  created_by_name?: string | null;
   staging?: string | null;
   staging_note?: string | null;
   submitter_email?: string | null;
@@ -78,7 +80,10 @@ export interface V3MapVerified {
   id: string;
   id_mover: string;
   conclusion: string;
+  confidence?: number | null;
   verified_at: Date | string | number;
+  verified_by_name?: string | null;
+  short_text?: string | null;
   staging?: string | null;
 }
 
@@ -115,6 +120,9 @@ function toMs(value: Date | string | number | null | undefined): number | null {
   return Number.isFinite(ms) ? ms : null;
 }
 
+/** Neutral label when a public actor name is missing. Never an id or email. */
+export const UNKNOWN_DISPLAY_NAME = 'Unknown';
+
 /** Public display name, or null when the name is missing, staged, or looks like an email. */
 export function publicActorName(name: string | null | undefined): string | null {
   if (name === null || name === undefined) return null;
@@ -124,25 +132,56 @@ export function publicActorName(name: string | null | undefined): string | null 
   return trimmed;
 }
 
+/** Display name for the UI. Null, blank, staged, and email-like names become `Unknown`. */
+export function displayActorName(name: string | null | undefined): string {
+  return publicActorName(name) ?? UNKNOWN_DISPLAY_NAME;
+}
+
+function utcIso(ms: number): string {
+  return new Date(ms).toISOString().replace('.000Z', 'Z');
+}
+
+function confidenceOf(raw: number | null | undefined): number | null {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return null;
+  if (raw < 0 || raw > 100) return null;
+  return raw;
+}
+
+/** Live checks for one mover, newest first. Invalid times and unknown conclusions are dropped. */
+export function verificationChecksForMover(
+  moverId: string,
+  verified: readonly V3MapVerified[]
+): EventVerificationCheck[] {
+  const checks: EventVerificationCheck[] = [];
+  for (const row of verified) {
+    if (!isLive(row.staging) || row.id_mover !== moverId) continue;
+    const ms = toMs(row.verified_at);
+    if (ms === null) continue;
+    if (!CONCLUSIONS.has(row.conclusion as EventStatus)) continue;
+    const confidence = confidenceOf(row.confidence);
+    if (confidence === null) continue;
+    checks.push({
+      id: row.id,
+      verifierName: displayActorName(row.verified_by_name),
+      conclusion: row.conclusion as EventStatus,
+      confidence,
+      verifiedAt: utcIso(ms),
+      verifiedAtMs: ms,
+      displayTimeEt: formatEasternClock(ms),
+      shortText: (row.short_text ?? '').trim(),
+    });
+  }
+  checks.sort((a, b) => b.verifiedAtMs - a.verifiedAtMs || b.id.localeCompare(a.id));
+  return checks;
+}
+
 function severityOf(raw: string | null | undefined): EventSeverity {
   if (raw && IMPACTS.has(raw as EventSeverity)) return raw as EventSeverity;
   return 'unknown';
 }
 
 function statusOf(moverId: string, verified: readonly V3MapVerified[]): EventStatus {
-  let latest: V3MapVerified | null = null;
-  let latestMs = Number.NEGATIVE_INFINITY;
-  for (const row of verified) {
-    if (!isLive(row.staging) || row.id_mover !== moverId) continue;
-    const ms = toMs(row.verified_at);
-    if (ms === null) continue;
-    if (ms > latestMs || (ms === latestMs && latest && row.id > latest.id)) {
-      latest = row;
-      latestMs = ms;
-    }
-  }
-  if (!latest) return 'unverified';
-  return CONCLUSIONS.has(latest.conclusion as EventStatus) ? (latest.conclusion as EventStatus) : 'unverified';
+  return verificationChecksForMover(moverId, verified)[0]?.conclusion ?? 'unverified';
 }
 
 function sortedBars(bars: readonly V3MapPriceBar[]): V3MapPriceBar[] {
@@ -265,6 +304,7 @@ export function mapV3ToDataset(input: V3DatasetInput): MarketGraphDataset {
     }
 
     const btcPriceAtTime = priceAt(input.priceBars, timestampMs);
+    const verificationHistory = verificationChecksForMover(mover.id, verified);
     const event: MarketEventNode = {
       id: mover.id,
       kind: 'event',
@@ -295,6 +335,9 @@ export function mapV3ToDataset(input: V3DatasetInput): MarketGraphDataset {
       sources: sourceRefs.slice(0, 6),
       addedBy: 'import',
       createdAt: new Date(toMs(mover.created_at) ?? timestampMs).toISOString(),
+      createdByName: displayActorName(mover.created_by_name),
+      latestVerification: verificationHistory[0] ?? null,
+      verificationHistory,
     };
     events.push(event);
     if (btcPriceAtTime !== null) {

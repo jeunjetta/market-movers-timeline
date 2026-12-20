@@ -233,8 +233,8 @@ export function publicInstitutionNamesFromActors(rows: Record<string, unknown>[]
 }
 
 const ACTOR_TICKER_TOKEN = /^[A-Z][A-Z0-9]{0,7}$/;
-const ACTOR_PAREN_TICKER = /\(\s*([A-Z][A-Z0-9]{0,7})\s*\)/g;
-const ACTOR_TICKER_FIELDS = ['name', 'role', 'bio', 'tags'] as const;
+const ACTOR_EXCHANGE_TICKER = /^[A-Z][A-Z0-9 .&/-]{0,32}:\s*([A-Z][A-Z0-9]{0,7})$/;
+const ACTOR_TICKER_FIELD_KEYS = new Set(['ticker', 'ticker/exchange', 'tickerexchange', 'exchange']);
 
 function actorFieldText(value: unknown): string {
   if (value == null) return '';
@@ -242,24 +242,44 @@ function actorFieldText(value: unknown): string {
   return String(value);
 }
 
+function actorTickerFieldKey(key: string): string {
+  return key.trim().toLowerCase().replace(/[\s_]+/g, '');
+}
+
+/** Blank staging is live. Any staging value, including `delete`, is not. */
+function actorRowIsLive(row: Record<string, unknown>): boolean {
+  return actorFieldText(row.staging).trim() === '';
+}
+
 /**
- * Tickers from organisation and regulator actor rows.
- * A ticker is an explicit `ticker` field or an all-caps parenthetical in
- * `name`, `role`, `bio`, or `tags`. Person rows are ignored, so a personal
- * name such as `DAVE` is never treated as a ticker.
+ * Bare ticker from a ticker/exchange cell.
+ * `COIN`, `Nasdaq: COIN`, and `NYSE: X` all become the ticker token.
+ */
+function tickerFromExchangeField(value: unknown, allowBareTicker: boolean): string | null {
+  const text = actorFieldText(value).trim().toUpperCase().replace(/^\(|\)$/g, '').trim();
+  if (!text) return null;
+  if (allowBareTicker && ACTOR_TICKER_TOKEN.test(text)) return text;
+  const listed = text.match(ACTOR_EXCHANGE_TICKER);
+  return listed?.[1] ?? null;
+}
+
+/**
+ * Tickers from live organisation and regulator actor rows.
+ * Only the ticker / ticker-exchange / exchange field is read, so all-caps
+ * text in `name`, `role`, `bio`, or `tags` is ignored. Person rows are
+ * ignored, so a personal name such as `DAVE` is never treated as a ticker.
  */
 export function publicTickersFromActors(rows: Record<string, unknown>[]): Set<string> {
   const tickers = new Set<string>();
   for (const row of rows) {
     const entityType = normalizeInstitutionName(String(row.entity_type ?? ''));
     if (!PUBLIC_INSTITUTION_ENTITY_TYPES.has(entityType)) continue;
-    const explicit = actorFieldText(row.ticker).trim().toUpperCase();
-    if (ACTOR_TICKER_TOKEN.test(explicit)) tickers.add(explicit);
-    for (const field of ACTOR_TICKER_FIELDS) {
-      const text = actorFieldText(row[field]);
-      for (const match of text.matchAll(ACTOR_PAREN_TICKER)) {
-        tickers.add(match[1]!);
-      }
+    if (!actorRowIsLive(row)) continue;
+    for (const [key, value] of Object.entries(row)) {
+      const field = actorTickerFieldKey(key);
+      if (!ACTOR_TICKER_FIELD_KEYS.has(field)) continue;
+      const ticker = tickerFromExchangeField(value, field !== 'exchange');
+      if (ticker) tickers.add(ticker);
     }
   }
   return tickers;
@@ -620,7 +640,7 @@ export function isPrivacyViolatingFieldName(key: string): string | null {
 
 export function isPrivacyViolatingContent(text: string, options?: PrivacyCheckOptions): string | null {
   if (privacyInputExceedsBounds(text)) {
-    return `Content appears to contain personal portfolio/trading data`;
+    return `Cell is too long or complex to check`;
   }
   const institutions = options?.publicInstitutions;
   const tickers = options?.publicTickers;

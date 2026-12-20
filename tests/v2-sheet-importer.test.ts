@@ -1376,10 +1376,10 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
       'Public listed companies had collectively sold 10 BTC',
     ];
     const actors = [
-      { id: 'tesla', name: 'Tesla (TSLA)', entity_type: 'organisation', role: 'EV & Robotics (TSLA)' },
-      { id: 'strategy', name: 'Strategy (MSTR)', entity_type: 'organisation' },
+      { id: 'tesla', name: 'Tesla (TSLA)', entity_type: 'organisation', role: 'EV & Robotics (TSLA)', ticker: 'TSLA' },
+      { id: 'strategy', name: 'Strategy (MSTR)', entity_type: 'organisation', ticker: 'MSTR' },
       { id: 'mstr', name: 'MicroStrategy', entity_type: 'organisation', ticker: 'MSTR' },
-      { id: 'coinbase', name: 'Coinbase', entity_type: 'organisation', ticker: 'COIN' },
+      { id: 'coinbase', name: 'Coinbase', entity_type: 'organisation', ticker: 'Nasdaq: COIN' },
     ];
     const errors: V2ImportError[] = [];
     const movers = parseMoversTab(
@@ -1672,7 +1672,7 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
 
   it('strips a parenthetical only when the ticker is on an actors-tab institution (#128)', () => {
     const actors = [
-      { id: 'tesla', name: 'Tesla (TSLA)', entity_type: 'organisation', role: 'EV & Robotics (TSLA)' },
+      { id: 'tesla', name: 'Tesla (TSLA)', entity_type: 'organisation', role: 'EV & Robotics (TSLA)', ticker: 'TSLA' },
       { id: 'dave', name: 'Dave', entity_type: 'person', ticker: 'DAVE' },
     ];
     const privacy = {
@@ -1688,7 +1688,7 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
       { name: 'No Type' },
     ]);
     assert.equal(extraTickers.has('COIN'), true);
-    assert.equal(extraTickers.has('SEC'), true);
+    assert.equal(extraTickers.has('SEC'), false);
     assert.equal(extraTickers.has('ALEX'), false);
 
     const allowed: V2ImportError[] = [];
@@ -1736,6 +1736,61 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
     );
     assert.equal(noActorRows.length, 0);
     assert.match(noActors[0]!.message, /personal portfolio\/trading data/);
+  });
+
+  it('normalises exchange-prefixed actor tickers and ignores staged or free-text tickers', () => {
+    const actors = [
+      { id: 'coinbase', name: 'Coinbase', entity_type: 'organisation', ticker: 'Nasdaq: COIN' },
+      { id: 'listed', name: 'Listed Co', entity_type: 'organisation', 'ticker/exchange': 'NYSE: X' },
+      { id: 'dip', name: 'Dip buyers (US)', entity_type: 'organisation', bio: 'US buyers (US)', role: 'Desk (US)', tags: ['US'] },
+      { id: 'staged', name: 'Staged Exchange', entity_type: 'organisation', ticker: 'STGD', staging: 'review' },
+      { id: 'deleted', name: 'Deleted Exchange', entity_type: 'organisation', ticker: 'DEL', staging: 'delete' },
+      { id: 'dave', name: 'Dave', entity_type: 'person', ticker: 'DAVE' },
+    ];
+    const tickers = publicTickersFromActors(actors);
+    assert.equal(tickers.has('COIN'), true);
+    assert.equal(tickers.has('X'), true);
+    assert.equal(tickers.has('US'), false);
+    assert.equal(tickers.has('STGD'), false);
+    assert.equal(tickers.has('DEL'), false);
+    assert.equal(tickers.has('DAVE'), false);
+    assert.equal(tickers.has('NASDAQ'), false);
+
+    const privacy = {
+      publicInstitutions: publicInstitutionNamesFromActors(actors),
+      publicTickers: tickers,
+    };
+    const allowed: V2ImportError[] = [];
+    const allowedRows = parseMoversTab(
+      [{
+        id: 'm1',
+        start_at: '2026-12-01T10:00:00Z',
+        short_text: 'Public filing',
+        long_text: 'Coinbase (COIN) sold 2 BTC',
+        type: 'announcement',
+      }],
+      allowed,
+      privacy
+    );
+    assert.equal(allowed.length, 0, allowed.map((error) => error.message).join('; '));
+    assert.equal(allowedRows.length, 1);
+
+    for (const note of ['Coinbase (BOB) sold 2 BTC', 'Tesla (DAVE) sold 2 BTC', 'Dip buyers (US) sold 2 BTC']) {
+      const blocked: V2ImportError[] = [];
+      const rows = parseMoversTab(
+        [{
+          id: 'm1',
+          start_at: '2026-12-01T10:00:00Z',
+          short_text: 'Headline',
+          long_text: note,
+          type: 'announcement',
+        }],
+        blocked,
+        privacy
+      );
+      assert.equal(rows.length, 0, note);
+      assert.match(blocked[0]!.message, /personal portfolio\/trading data/);
+    }
   });
 
   it('allows a joined subject only when every part is a public institution (#128)', () => {
@@ -1815,11 +1870,19 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
     assert.ok(oversized.length > 100_000);
     assert.match(
       isPrivacyViolatingContent(oversized) ?? '',
+      /too long or complex to check/
+    );
+    assert.doesNotMatch(
+      isPrivacyViolatingContent(oversized) ?? '',
       /personal portfolio\/trading data/
     );
 
     const tooDeep = `${'('.repeat(64)}Tesla${')'.repeat(64)} sold 2 BTC`;
     assert.match(
+      isPrivacyViolatingContent(tooDeep) ?? '',
+      /too long or complex to check/
+    );
+    assert.doesNotMatch(
       isPrivacyViolatingContent(tooDeep) ?? '',
       /personal portfolio\/trading data/
     );
@@ -1837,7 +1900,7 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
       actors: [
         { id: 'bitmine', name: 'BitMine', entity_type: 'organization' },
         { id: 'authority', name: 'Example Authority', entity_type: 'regulator' },
-        { id: 'strategy', name: 'Strategy (MSTR)', entity_type: 'organisation' },
+        { id: 'strategy', name: 'Strategy (MSTR)', entity_type: 'organisation', ticker: 'MSTR' },
         { id: 'alex', name: 'Alex', entity_type: 'person' },
       ],
       movers: [

@@ -595,6 +595,8 @@ describe('v3 privacy guard', () => {
       'Dave & Tesla sold 2 BTC',
       'Dave (Tesla) sold 2 BTC',
       'Tesla (Dave) sold 2 BTC',
+      'Tesla (DAVE) sold 2 BTC',
+      'Coinbase (BOB) sold 2 BTC',
       'Dave - Tesla sold 2 BTC',
       'Dave—Tesla sold 2 BTC',
       'Dave alongside Tesla sold 2 BTC',

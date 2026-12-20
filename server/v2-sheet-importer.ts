@@ -271,8 +271,15 @@ const OWN_QUANTITY_PATTERN = new RegExp(String.raw`\bown\s+${TRADE_QUANTITY}\s*$
 const BOUGHT_SOLD_HOLDING_SOURCE = String.raw`\b(?:bought|sold|holding)\s+${TRADE_QUANTITY}\s*${TRADE_ASSET}\b`;
 const FIRST_PERSON_SUBJECT = /\b(?:i|we|my|our|mine|ours)\b/i;
 const TRAILING_TRADE_PUNCTUATION = /[\s:;,.\u2013\u2014\u2026-]+$/u;
-/** Ticker filler such as `(MSTR)` or `(TSLA)`. A person name in parentheses stays in the subject. */
-const TRAILING_TRADE_PARENTHETICAL = /\s*\(\s*[A-Z][A-Z0-9.]{0,7}\s*\)\s*$/u;
+/** Trailing parenthetical, stripped only when it is a known ticker for the institution before it. */
+const TRAILING_TRADE_PARENTHETICAL = /^(.*\S)\s*\(\s*([A-Z][A-Z0-9]{0,7})\s*\)\s*$/u;
+const INSTITUTION_TICKERS = new Map<string, ReadonlySet<string>>([
+  ['tesla', new Set(['TSLA'])],
+  ['strategy', new Set(['MSTR'])],
+  ['microstrategy', new Set(['MSTR'])],
+  ['coinbase', new Set(['COIN'])],
+  ['blackrock', new Set(['IBIT'])],
+]);
 const TRAILING_TRADE_FORM = /\s+\d{1,2}-[A-Za-z]{1,3}\s*$/u;
 const TRAILING_TRADE_POSSESSIVE = /['’]s$/u;
 const TRAILING_TRADE_ADVERB = /\s+also\s*$/i;
@@ -293,13 +300,25 @@ function clauseImmediatelyBefore(textBefore: string): string {
   return textBefore;
 }
 
+function stripKnownInstitutionTicker(text: string): string {
+  const match = text.match(TRAILING_TRADE_PARENTHETICAL);
+  if (!match) return text;
+  const before = match[1]!;
+  const ticker = match[2]!;
+  const normalizedBefore = normalizeInstitutionName(before);
+  for (const [institution, tickers] of INSTITUTION_TICKERS) {
+    if (!tickers.has(ticker)) continue;
+    if (normalizedBefore === institution || normalizedBefore.endsWith(` ${institution}`)) return before;
+  }
+  return text;
+}
+
 function stripTradeSubjectFiller(text: string): string {
   let rest = text;
   let previous = '';
   while (rest !== previous) {
     previous = rest;
-    rest = rest
-      .replace(TRAILING_TRADE_PARENTHETICAL, '')
+    rest = stripKnownInstitutionTicker(rest)
       .replace(TRAILING_TRADE_FORM, '')
       .replace(TRAILING_TRADE_ADVERB, '')
       .replace(TRAILING_TRADE_PUNCTUATION, '')
@@ -357,13 +376,7 @@ function commonInstitutionIsCapitalized(words: string[]): boolean {
 }
 
 function stripTrailingCollectiveFillers(text: string): string {
-  let rest = text.trim();
-  let previous = '';
-  while (rest !== previous) {
-    previous = rest;
-    rest = rest.replace(/(?:^|\s+)(?:have|has|had|collectively)\s*$/i, '').trim();
-  }
-  return rest;
+  return text.trim().replace(/(?:\s+(?:have|has|had|collectively))+\s*$/i, '').trim();
 }
 
 function lastSubjectSegment(clause: string): string {
@@ -423,7 +436,7 @@ function subjectBeforeVerbIsPublicInstitution(textBefore: string, extra?: Readon
  * Each `bought`, `sold`, or `holding <N> <asset>` match is personal unless the
  * public institution is the subject of that verb's own clause (split on `;`, `.`,
  * or a newline). Words after the verb, and possessives in an earlier clause, do
- * not count. Filler such as `(MSTR)`, `(TSLA)`, `8-K:`, `also`, or `have collectively` may sit
+ * not count. Filler such as a known ticker `(MSTR)` or `(TSLA)`, `8-K:`, `also`, or `have collectively` may sit
  * between the name and the verb. Collective subjects such as `publicly listed companies`,
  * `listed companies`, and `public companies` count. Calendar and market possessives such
  * as `Monday's` are not personal.

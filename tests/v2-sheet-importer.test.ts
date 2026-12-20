@@ -1358,6 +1358,8 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
       'MicroStrategy bought 500 BTC',
       'Yesterday Tesla sold 2 BTC',
       'Tesla (TSLA) sold 2 BTC',
+      'MicroStrategy (MSTR) bought 500 BTC',
+      'Coinbase (COIN) sold 2 BTC',
       'Tesla also sold 2 BTC',
       "Strategy's 8-K: bought 500 BTC",
       'publicly listed companies have collectively sold 10 BTC',
@@ -1601,6 +1603,43 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
       'Employees of publicly listed companies have collectively sold 10 BTC',
       'Staff of listed companies sold 10 BTC',
       'Workers at public companies sold 10 BTC',
+    ];
+    for (const note of notes) {
+      const errors: V2ImportError[] = [];
+      const movers = parseMoversTab(
+        [{
+          id: 'm1',
+          start_at: '2026-12-01T10:00:00Z',
+          short_text: 'Headline',
+          long_text: note,
+          type: 'announcement',
+        }],
+        errors
+      );
+      assert.equal(movers.length, 0, note);
+      assert.match(errors[0]!.message, /personal portfolio\/trading data/);
+    }
+  });
+
+  it('blocks all-caps personal names in parentheses (#128)', () => {
+    const notes = [
+      'Tesla (DAVE) sold 2 BTC',
+      'Blackrock (DAVE) bought 1 BTC',
+      'Coinbase (BOB) sold 2 BTC',
+      'Tesla (BOB) sold 2 BTC',
+      'Tesla (SAM) sold 2 BTC',
+      'Tesla (ANN) sold 2 BTC',
+      'Tesla (DJ) sold 2 BTC',
+      'Tesla (ELON) sold 2 BTC',
+      'Tesla (KARIN) sold 2 BTC',
+      'Tesla (D) sold 2 BTC',
+      'Tesla (ABCDEFGH) sold 2 BTC',
+      'Tesla (Dave) sold 2 BTC',
+      'Tesla (dave) sold 2 BTC',
+      'Tesla (Dave Smith) sold 2 BTC',
+      'Tesla (tsla) sold 2 BTC',
+      'Dave (TSLA) sold 2 BTC',
+      'Tesla (TSLA) (Dave) sold 2 BTC',
     ];
     for (const note of notes) {
       const errors: V2ImportError[] = [];

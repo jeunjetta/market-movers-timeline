@@ -1780,6 +1780,56 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
     assert.ok(elapsed < 1000, `privacy guard took ${elapsed} ms`);
   });
 
+  it('checks nested-bracket privacy scans grow linearly (#129)', () => {
+    const privacy = {
+      publicTickers: new Set(['TSLA']),
+    };
+    const nested = (count: number) => `${'[]'.repeat(count)} Tesla sold 2 BTC`;
+    const repeatedTickers = (count: number) =>
+      `Tesla ${'(TSLA) '.repeat(count)}sold 2 BTC`;
+
+    const measure = (text: string) => {
+      isPrivacyViolatingContent(text, privacy);
+      const started = process.hrtime.bigint();
+      isPrivacyViolatingContent(text, privacy);
+      return Number(process.hrtime.bigint() - started);
+    };
+
+    const nestedSmall = measure(nested(10000));
+    const nestedLarge = measure(nested(40000));
+    assert.ok(
+      nestedLarge < nestedSmall * 8 + 5_000_000,
+      `nested brackets grew from ${nestedSmall} ns to ${nestedLarge} ns`
+    );
+
+    const tickerSmall = measure(repeatedTickers(2000));
+    const tickerLarge = measure(repeatedTickers(8000));
+    assert.ok(
+      tickerLarge < tickerSmall * 8 + 5_000_000,
+      `repeated ticker brackets grew from ${tickerSmall} ns to ${tickerLarge} ns`
+    );
+  });
+
+  it('fails closed on oversized or too-deep privacy input (#129)', () => {
+    const oversized = `${'Tesla sold 2 BTC. '.repeat(8000)}`;
+    assert.ok(oversized.length > 100_000);
+    assert.match(
+      isPrivacyViolatingContent(oversized) ?? '',
+      /personal portfolio\/trading data/
+    );
+
+    const tooDeep = `${'('.repeat(64)}Tesla${')'.repeat(64)} sold 2 BTC`;
+    assert.match(
+      isPrivacyViolatingContent(tooDeep) ?? '',
+      /personal portfolio\/trading data/
+    );
+
+    assert.equal(isPrivacyViolatingContent('Tesla sold 2 BTC'), null);
+    assert.equal(isPrivacyViolatingContent('Tesla (TSLA) sold 2 BTC', {
+      publicTickers: new Set(['TSLA']),
+    }), null);
+  });
+
   it('allows an actors-tab organisation or regulator trade headline and still rejects a person', async () => {
     const store = await memoryStore();
     const headline = 'Strategy (MSTR) 8-K: bought 500 BTC for about $24.1M';

@@ -675,6 +675,27 @@ describe('v3 privacy guard', () => {
       assert.match(errorText(result.errors), /personal portfolio\/trading data/);
     }
   });
+
+  it('fails closed on oversized or too-deep nested-bracket input', async () => {
+    {
+      const { conn } = await openMemoryDb();
+      const tabs = baseTabs();
+      tabs.movers![0]!.long_text = `${'('.repeat(64)}Tesla${')'.repeat(64)} sold 2 BTC`;
+      const result = await loadV3Tabs(conn, tabs);
+      assert.equal(result.success, false);
+      assert.match(errorText(result.errors), /personal portfolio\/trading data/);
+      assert.equal(Number((await rows(conn, `SELECT count(*) AS n FROM movers`))[0]?.n), 0);
+    }
+
+    {
+      const { conn } = await openMemoryDb();
+      const tabs = baseTabs();
+      tabs.movers![0]!.long_text = `${'Tesla sold 2 BTC. '.repeat(8000)}`;
+      const result = await loadV3Tabs(conn, tabs);
+      assert.equal(result.success, false);
+      assert.match(errorText(result.errors), /personal portfolio\/trading data/);
+    }
+  });
 });
 
 describe('v3 sheet fetch', () => {

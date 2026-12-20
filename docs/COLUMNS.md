@@ -21,7 +21,7 @@ These sit at the end of `actors`, `movers`, `price_move`, `event_groups`, `sourc
 | `staging` | Marks a row that is not live yet, or is withdrawn. Blank / NULL means live. Soft-delete with `delete`; keep the row. | `new` / `review` / `edit` / `delete` / `archive`, or NULL (= live) | No |
 | `staging_note` | Free note, flag, or comment link for whoever checks the row. **Never public.** | Free text | No |
 
-Setting a node to `staging='delete'` also marks its edges `delete` (D14). A live edge may not point at a deleted row.
+Setting a node to `staging='delete'` also marks its edges `delete` (D14). Hard-deleting a node removes its edges. A live edge may not point at a deleted row.
 
 ### Audit (six columns)
 

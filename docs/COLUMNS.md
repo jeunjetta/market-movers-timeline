@@ -159,13 +159,13 @@ Plus staging and the six audit columns. On this table `verified_by` and `verifie
 
 ## `edges`
 
-Every connection, including citations. Replaces the v2 `links` table. `from_id` / `to_id` point at whatever table `from_type` / `to_type` names. A source never starts an edge. No self-loops. UNIQUE (`from_id`, `from_type`, `to_id`, `to_type`, `type`).
+Every connection, including citations. Replaces the v2 `links` table. `from_id` / `to_id` point at whatever table `from_type` / `to_type` names. No self-loops. UNIQUE (`from_id`, `from_type`, `to_id`, `to_type`, `type`).
 
 | Column | Intent | Allowed values | Required? |
 | --- | --- | --- | --- |
 | `id` | Stable edge id. Citation edges from the loader use `cite-<old source id>`. | Unique text | Yes |
 | `from_id` | Id of the start node. | Existing id in the table named by `from_type` | Yes |
-| `from_type` | Kind of start node. Cannot be `source`. | `mover` / `price_move` / `event_group` / `actor` / `verified` / `source` | Yes |
+| `from_type` | Kind of start node. | `mover` / `price_move` / `event_group` / `actor` / `verified` / `source` | Yes |
 | `to_id` | Id of the end node. | Existing id in the table named by `to_type` | Yes |
 | `to_type` | Kind of end node. | `mover` / `price_move` / `event_group` / `actor` / `verified` / `source` | Yes |
 | `type` | Relationship. See allowed shapes below. | `triggered_by` / `in_response_to` / `in_anticipation_of` / `member_of` / `involves` / `friend_of` / `motivated_by` / `cites` | Yes |
@@ -180,14 +180,16 @@ Plus staging and the six audit columns.
 
 | `type` | Allowed shape |
 | --- | --- |
-| `cites` | any `from_type` except `source` → `source`. `context_title` / `context_at` allowed only here. |
+| `cites` | any `from_type` → `source`. `context_title` / `context_at` allowed only here. |
 | `member_of` | `mover` or `price_move` → `event_group` |
 | `involves` | `mover` or `event_group` → `actor` |
 | `triggered_by` | `price_move` → `mover` |
 | `in_anticipation_of` | `mover` → `mover` |
-| `in_response_to` | any allowed `from_type` except `source`; `to_type` must not be `source` |
+| `in_response_to` | any allowed `from_type` → any allowed `to_type` |
 | `friend_of` | same as `in_response_to` |
 | `motivated_by` | same as `in_response_to` |
+
+`cites` is the natural edge for pointing at a source. That is guidance for editors, not a schema rule.
 
 The sheet `links` tab loads every type except `cites`. `cites` edges are built from the `sources` tab.
 

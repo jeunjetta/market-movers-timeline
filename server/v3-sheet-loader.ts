@@ -377,7 +377,6 @@ function compareSourceIds(a: string, b: string): number {
 }
 
 function edgeShapeError(edge: Pick<EdgeRow, 'from_id' | 'from_type' | 'to_id' | 'to_type' | 'type' | 'context_title' | 'context_at'>): string | null {
-  if (edge.from_type === 'source') return 'a source never starts an edge';
   if (edge.from_id === edge.to_id && edge.from_type === edge.to_type) return 'self-loop edges are not allowed';
   if (edge.type === 'cites') {
     if (edge.to_type !== 'source') {
@@ -397,9 +396,6 @@ function edgeShapeError(edge: Pick<EdgeRow, 'from_id' | 'from_type' | 'to_id' | 
   }
   if (edge.type === 'in_anticipation_of' && (edge.from_type !== 'mover' || edge.to_type !== 'mover')) {
     return 'in_anticipation_of edges must run from mover to mover';
-  }
-  if ((edge.type === 'in_response_to' || edge.type === 'friend_of' || edge.type === 'motivated_by') && edge.to_type === 'source') {
-    return `${edge.type} edges cannot point at a source`;
   }
   if (!EDGE_TYPES.has(edge.type)) return `unknown edge type "${edge.type}"`;
   return null;

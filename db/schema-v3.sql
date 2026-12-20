@@ -180,15 +180,14 @@ CREATE TABLE edges (
   confidence    SMALLINT CHECK (confidence IS NULL OR confidence BETWEEN 0 AND 100),
   context_title VARCHAR,                         -- cites only: per-citation title from the old sources row
   context_at    TIMESTAMPTZ,                     -- cites only: per-citation time from the old sources row
-  CHECK (from_type <> 'source'),                 -- a source never starts an edge
   CHECK (from_id <> to_id OR from_type <> to_type),
   CHECK (
-       (type = 'cites'              AND to_type = 'source' AND from_type <> 'source')
+       (type = 'cites'              AND to_type = 'source')
     OR (type = 'member_of'          AND from_type IN ('mover','price_move') AND to_type = 'event_group')
     OR (type = 'involves'           AND from_type IN ('mover','event_group') AND to_type = 'actor')
     OR (type = 'triggered_by'       AND from_type = 'price_move' AND to_type = 'mover')
     OR (type = 'in_anticipation_of' AND from_type = 'mover' AND to_type = 'mover')
-    OR (type IN ('in_response_to','friend_of','motivated_by') AND to_type <> 'source')
+    OR (type IN ('in_response_to','friend_of','motivated_by'))
   ),
   CHECK (type = 'cites' OR (context_title IS NULL AND context_at IS NULL)),
   UNIQUE (from_id, from_type, to_id, to_type, type),

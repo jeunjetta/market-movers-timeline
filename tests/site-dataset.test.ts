@@ -157,6 +157,10 @@ describe('site dataset read flag', () => {
     assert.equal(health.marketEventsCount, json.events.length);
     assert.equal(health.datasetSource, undefined);
     assert.equal(health.datasetError, undefined);
+
+    const headed = await fetch(`${base}/api/health`, { method: 'HEAD' });
+    assert.equal(headed.status, 200);
+    assert.equal(await headed.text(), '');
   });
 
   it('serves live v3 rows when the flag is true or 1', async () => {
@@ -191,11 +195,17 @@ describe('site dataset read flag', () => {
       status: string;
       marketEventsCount: number;
       datasetSource?: string;
+      db?: { connected: boolean };
     };
     assert.equal(health.ok, true);
     assert.equal(health.status, 'ok');
     assert.equal(health.marketEventsCount, 1);
     assert.equal(health.datasetSource, 'v3');
+    assert.equal(health.db?.connected, true);
+
+    const headed = await fetch(`${base}/api/health`, { method: 'HEAD' });
+    assert.equal(headed.status, 200);
+    assert.equal(await headed.text(), '');
 
     process.env.MMT_READ_V3 = '1';
     const again = (await (await fetch(`${base}/api/market/graph`)).json()) as MarketGraphDataset;
@@ -217,6 +227,7 @@ describe('site dataset read flag', () => {
     const store = new DuckDbStore(memoryConfig, { warn: () => undefined });
     stores.push(store);
     await assert.rejects(() => readV3SiteDataset(store), SiteDatasetError);
+    assert.equal((await store.getHealth()).connected, true);
 
     const base = await listen(store);
     const graph = await fetch(`${base}/api/market/graph`);
@@ -239,6 +250,7 @@ describe('site dataset read flag', () => {
       datasetSource?: string;
       datasetError?: string;
       meta?: unknown;
+      db?: { connected: boolean };
     };
     assert.equal(health.ok, false);
     assert.equal(health.status, 'degraded');
@@ -246,7 +258,12 @@ describe('site dataset read flag', () => {
     assert.equal(health.datasetSource, 'v3');
     assert.equal(health.datasetError, 'v3 dataset unavailable');
     assert.equal(health.meta, undefined);
+    assert.equal(health.db?.connected, false);
     assert.notEqual(health.marketEventsCount, marketGraphStore.getDataset().events.length);
+
+    const headed = await fetch(`${base}/api/health`, { method: 'HEAD' });
+    assert.equal(headed.status, 503);
+    assert.equal(await headed.text(), '');
   });
 
   it('returns 503 when the flag is on and the injected store cannot read v3', async () => {
@@ -255,7 +272,7 @@ describe('site dataset read flag', () => {
       dbStore: {
         getHealth: async () => ({
           backend: 'duckdb-memory',
-          connected: false,
+          connected: true,
           database: ':memory:',
         }),
       },
@@ -273,10 +290,16 @@ describe('site dataset read flag', () => {
       status: string;
       marketEventsCount: number | null;
       datasetSource?: string;
+      db?: { connected: boolean };
     };
     assert.equal(health.ok, false);
     assert.equal(health.status, 'degraded');
     assert.equal(health.marketEventsCount, null);
     assert.equal(health.datasetSource, 'v3');
+    assert.equal(health.db?.connected, false);
+
+    const headed = await fetch(`http://127.0.0.1:${address.port}/api/health`, { method: 'HEAD' });
+    assert.equal(headed.status, 503);
+    assert.equal(await headed.text(), '');
   });
 });

@@ -117,7 +117,7 @@ npm run build
 ```
 - Confirm `npm run build` succeeds cleanly (produces `dist/`).
 - Spot-check locally via `npm run dev` on port `3000`:
-  - `GET /api/health` returns `ok: true` and expected `marketEventsCount`.
+  - `GET /api/health` returns HTTP 200 with `ok: true` and the expected `marketEventsCount`. When `MMT_READ_V3` is on and the v3 read fails, health returns HTTP 503 with `ok: false` and `status: degraded`.
   - Chart, Search + `Zoom`, `Reset`, Network Graph modes, and `+ Add Event` all work cleanly.
 
 ### 2. Deploy to Cloud Run
@@ -146,7 +146,7 @@ To enable `POST /api/v2/import` on that service, add the admin token from Secret
 ```
 
 ### 3. Post-Deploy Smoke Check
-1. Open `https://<your-custom-domain>/api/health` — verify `ok: true`, `hasApiKey: true`, and `marketEventsCount > 0`.
+1. Open `https://<your-custom-domain>/api/health` — verify HTTP 200, `ok: true`, `hasApiKey: true`, and `marketEventsCount > 0`. When `MMT_READ_V3` is on and the v3 read fails, the same URL returns HTTP 503 with `ok: false` and `status: degraded`.
 2. Open the app in a browser (and on tablet/mobile) and verify:
    - Live Coinbase BTC curve renders full-width on load (`Real Coinbase candles (...)`).
    - Filtering + **Zoom** + **Reset** works cleanly.

@@ -51,8 +51,8 @@ function tempDir(prefix: string): string {
 function writeTabs(dir: string): void {
   const files: Record<string, string> = {
     'actors.csv': [
-      'id,name,entity_type,credibility,created_by,staging,staging_note',
-      'act-fed,Federal Reserve,regulator,high,,,',
+      'id,name,entity_type,credibility,created_by,staging,staging_note,ticker',
+      'act-fed,Federal Reserve,regulator,high,,,,',
     ].join('\n'),
     'movers.csv': [
       'id,start_at,short_text,long_text,type,created_by,staging,staging_note',

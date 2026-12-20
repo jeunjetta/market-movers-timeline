@@ -886,6 +886,7 @@ export class DuckDbStore implements PriceBarStore {
       this.#schema = 'v3';
       await this.#write.run(PRICE_BARS_DDL);
       await this.#ensureMoverCommentaryColumns();
+      await this.#ensureActorTickerColumn();
     } else {
       this.#schema = 'v2';
       for (const ddl of ALL_DDL) {
@@ -917,6 +918,12 @@ export class DuckDbStore implements PriceBarStore {
       [name]
     );
     return result.getRowObjectsJS().length > 0;
+  }
+
+  /** Add actors.ticker on v3 databases created before that column existed. */
+  async #ensureActorTickerColumn(): Promise<void> {
+    const write = this.#write as ConnectionLike;
+    await write.run('ALTER TABLE actors ADD COLUMN IF NOT EXISTS ticker VARCHAR');
   }
 
   /** Add #120 mover columns on databases created before those columns existed. */

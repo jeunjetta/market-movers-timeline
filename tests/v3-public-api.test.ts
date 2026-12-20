@@ -50,10 +50,10 @@ afterEach(async () => {
 
 const FIXTURE_TABS = {
   actors: [
-    'id,name,entity_type,tags,clerk_user_id,created_by,updated_by,verified_by,staging,staging_note',
-    'act-karin,Karin,person,,,Market Hound,,,',
-    'act-user,Signed in,person,registered_user,user_should_hide,Karin,,,',
-    'act-review,Review desk,organisation,,,Karin,,,review,hold actor',
+    'id,name,entity_type,tags,clerk_user_id,created_by,updated_by,verified_by,staging,staging_note,ticker',
+    'act-karin,Karin,person,,,Market Hound,,,,,',
+    'act-user,Signed in,person,registered_user,user_should_hide,Karin,,,,,',
+    'act-review,Review desk,organisation,,,Karin,,,review,hold actor,',
   ].join('\n'),
   movers: [
     'id,start_at,short_text,long_text,type,created_by,updated_by,verified_by,staging,staging_note',

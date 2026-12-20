@@ -145,6 +145,7 @@ interface ActorRow extends AuditFields {
   clerk_user_id: string | null;
   credibility: 'high' | 'medium' | 'low' | 'unknown' | null;
   bio: string | null;
+  ticker: string | null;
 }
 
 interface MoverRow extends AuditFields {
@@ -469,6 +470,7 @@ function seedActor(
     clerk_user_id: null,
     credibility: null,
     bio: null,
+    ticker: null,
     staging: null,
     staging_note: null,
     created_by: SYSTEM_IMPORT_ACTOR_ID,
@@ -620,6 +622,7 @@ function parseActors(
       clerk_user_id: getString(row, 'clerk_user_id'),
       credibility,
       bio: getString(row, 'bio'),
+      ticker: getString(row, 'ticker'),
       ...staging,
       created_by: SYSTEM_IMPORT_ACTOR_ID,
       updated_by: null,
@@ -1409,16 +1412,16 @@ async function insertActors(conn: V3SqlConnection, actors: ActorRow[]): Promise<
   for (const actor of actors) {
     await conn.run(
       `INSERT INTO actors (
-         id, name, entity_type, tags, clerk_user_id, credibility, bio,
+         id, name, entity_type, tags, clerk_user_id, credibility, bio, ticker,
          staging, staging_note, created_by, updated_by, verified_by, created_at, updated_at, verified_at
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
       [
         actor.id, actor.name, actor.entity_type, listValue(actor.tags), actor.clerk_user_id,
-        actor.credibility, actor.bio, actor.staging, actor.staging_note, actor.created_by,
+        actor.credibility, actor.bio, actor.ticker, actor.staging, actor.staging_note, actor.created_by,
         actor.updated_by, actor.verified_by, actor.created_at, actor.updated_at, actor.verified_at,
       ],
       [
-        VARCHAR, VARCHAR, VARCHAR, LIST(VARCHAR), VARCHAR, VARCHAR, VARCHAR,
+        VARCHAR, VARCHAR, VARCHAR, LIST(VARCHAR), VARCHAR, VARCHAR, VARCHAR, VARCHAR,
         VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR,
       ]
     );

@@ -53,6 +53,7 @@ People, organisations, regulators, verifiers, agents, and signed-in site users. 
 | `clerk_user_id` | Clerk user id, only for registered site users. Never show this on the public site. | Unique text, or blank | No |
 | `credibility` | How reliable this actor is as a source. | `high` / `medium` / `low` / `unknown`, or blank | No |
 | `bio` | Short public description. | Free text | No |
+| `ticker` | Optional bare market ticker, with no exchange prefix. Class shares such as `BRK.B` are allowed. The privacy guard reads this field on live organisation and regulator rows. | Text such as `COIN`, `TSLA`, or `BRK.B`, or blank | No |
 
 Plus staging and the six audit columns.
 
@@ -271,6 +272,7 @@ Compared with the v2 sheet / v2 tables in `docs/SCHEMA.md`:
 - `edges`, including type `cites` and node kinds `verified` / `source`.
 - `sources.publisher`; one `sources` row per URL.
 - `actors.tags`, `actors.clerk_user_id`; `entity_type` value `system`.
+- `actors.ticker` (optional bare ticker; ADR-012).
 - `staging` and `staging_note` on every table except `price_bars`.
 - Six audit columns on every table except `price_bars`.
 - `event_groups.start_at` and `end_at` are required.

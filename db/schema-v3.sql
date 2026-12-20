@@ -60,6 +60,7 @@ CREATE TABLE actors (
   clerk_user_id  VARCHAR UNIQUE,                -- Clerk user id (user_...), only for registered users
   credibility    VARCHAR CHECK (credibility IS NULL OR credibility IN ('high','medium','low','unknown')),
   bio            VARCHAR,
+  ticker         VARCHAR,                       -- optional bare ticker, e.g. COIN, TSLA, BRK.B
   -- staging + audit
   staging      VARCHAR CHECK (staging IS NULL OR staging IN ('new','review','edit','delete','archive')),  -- NULL = live
   staging_note VARCHAR,

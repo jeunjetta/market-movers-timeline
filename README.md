@@ -44,7 +44,7 @@ Names only. Never commit `.env` files or keys.
 | `APP_URL` | Public URL of the app, used for CORS. |
 | `DISABLE_HMR` | Set to `true` to turn off Vite hot reload in development. |
 | `GOOGLE_DRIVE_API_KEY` | Google Drive API key. Only the template's Drive routes read it, and those are removed in #14, so the timeline app does not need it. |
-| `MMT_READ_V3` | Server-only. `true` or `1` makes `/api/market/graph` and the SSE stream read live v3 rows. Unset or any other value keeps the JSON dataset. |
+| `MMT_READ_V3` | Server-only. `true` or `1` makes `/api/market/graph`, the SSE stream, and `/api/health` read live v3 rows. A failed v3 read makes `/api/health` return HTTP 503. Unset or any other value keeps the JSON dataset. |
 
 ## Deployment
 

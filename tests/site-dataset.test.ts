@@ -142,6 +142,21 @@ describe('site dataset read flag', () => {
     const graph = (await (await fetch(`${base}/api/market/graph`)).json()) as MarketGraphDataset;
     assert.equal(graph.events.length, json.events.length);
     assert.equal(graph.events.some((event) => event.id === 'm-move'), false);
+
+    const healthRes = await fetch(`${base}/api/health`);
+    assert.equal(healthRes.status, 200);
+    const health = (await healthRes.json()) as {
+      ok: boolean;
+      status: string;
+      marketEventsCount: number;
+      datasetSource?: string;
+      datasetError?: string;
+    };
+    assert.equal(health.ok, true);
+    assert.equal(health.status, 'ok');
+    assert.equal(health.marketEventsCount, json.events.length);
+    assert.equal(health.datasetSource, undefined);
+    assert.equal(health.datasetError, undefined);
   });
 
   it('serves live v3 rows when the flag is true or 1', async () => {
@@ -169,8 +184,18 @@ describe('site dataset read flag', () => {
     );
     assert.equal(graph.events.length < 100, true);
 
-    const health = (await (await fetch(`${base}/api/health`)).json()) as { marketEventsCount: number };
+    const healthRes = await fetch(`${base}/api/health`);
+    assert.equal(healthRes.status, 200);
+    const health = (await healthRes.json()) as {
+      ok: boolean;
+      status: string;
+      marketEventsCount: number;
+      datasetSource?: string;
+    };
+    assert.equal(health.ok, true);
+    assert.equal(health.status, 'ok');
     assert.equal(health.marketEventsCount, 1);
+    assert.equal(health.datasetSource, 'v3');
 
     process.env.MMT_READ_V3 = '1';
     const again = (await (await fetch(`${base}/api/market/graph`)).json()) as MarketGraphDataset;
@@ -203,8 +228,25 @@ describe('site dataset read flag', () => {
     const stream = await fetch(`${base}/api/market/stream`);
     assert.equal(stream.status, 503);
 
-    const health = await fetch(`${base}/api/health`);
-    assert.equal(health.status, 200);
+    const healthRes = await fetch(`${base}/api/health`);
+    assert.equal(healthRes.status, 503);
+    const healthRaw = await healthRes.text();
+    assert.equal(healthRaw.includes('MOTHERDUCK'), false);
+    const health = JSON.parse(healthRaw) as {
+      ok: boolean;
+      status: string;
+      marketEventsCount: number | null;
+      datasetSource?: string;
+      datasetError?: string;
+      meta?: unknown;
+    };
+    assert.equal(health.ok, false);
+    assert.equal(health.status, 'degraded');
+    assert.equal(health.marketEventsCount, null);
+    assert.equal(health.datasetSource, 'v3');
+    assert.equal(health.datasetError, 'v3 dataset unavailable');
+    assert.equal(health.meta, undefined);
+    assert.notEqual(health.marketEventsCount, marketGraphStore.getDataset().events.length);
   });
 
   it('returns 503 when the flag is on and the injected store cannot read v3', async () => {
@@ -224,5 +266,17 @@ describe('site dataset read flag', () => {
     assert.ok(address && typeof address === 'object');
     const graph = await fetch(`http://127.0.0.1:${address.port}/api/market/graph`);
     assert.equal(graph.status, 503);
+    const healthRes = await fetch(`http://127.0.0.1:${address.port}/api/health`);
+    assert.equal(healthRes.status, 503);
+    const health = (await healthRes.json()) as {
+      ok: boolean;
+      status: string;
+      marketEventsCount: number | null;
+      datasetSource?: string;
+    };
+    assert.equal(health.ok, false);
+    assert.equal(health.status, 'degraded');
+    assert.equal(health.marketEventsCount, null);
+    assert.equal(health.datasetSource, 'v3');
   });
 });

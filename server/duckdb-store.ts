@@ -682,6 +682,7 @@ function liveEndpointSql(idExpr: string, typeExpr: string): string {
 }
 
 const PUBLIC_EDGE_WHERE = `e.staging IS NULL
+  AND e.type <> 'other'
   AND ${liveEndpointSql('e.from_id', 'e.from_type')}
   AND ${liveEndpointSql('e.to_id', 'e.to_type')}`;
 
@@ -1990,6 +1991,7 @@ export class DuckDbStore implements PriceBarStore {
   /**
    * Live v3 edges whose both ends are live.
    * A live edge pointing at a staged or missing node is hidden.
+   * `other` edges stay hidden until a human reclassifies them.
    */
   async getPublicEdges(): Promise<PublicEdge[]> {
     const read = this.#requireRead();

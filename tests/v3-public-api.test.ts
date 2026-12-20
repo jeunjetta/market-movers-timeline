@@ -84,6 +84,7 @@ const FIXTURE_TABS = {
     'e-live,m-bot,mover,act-karin,actor,involves,Market Hound,Karin,Shiny Coin,,edge note',
     'e-staged-end,m-bot,mover,act-review,actor,involves,Karin,,,,dangling note',
     'e-review,m-human,mover,act-karin,actor,involves,Karin,,,review,hold edge',
+    'e-other,m-bot,mover,m-human,mover,other,Karin,,,,unreviewed other',
   ].join('\n'),
   sources: [
     'id,target_id,target_type,url,publisher,source_type,title,published_at,created_by,updated_by,verified_by,staging,staging_note',
@@ -160,7 +161,7 @@ const V3_PATHS = [
 
 describe('public /api/v3 routes', () => {
   it('returns live rows, UTC ISO times and display names', async () => {
-    const { store } = await openLoadedStore();
+    const { store, instance } = await openLoadedStore();
     const base = await listen(createAskHttpServer({ dbStore: store }));
 
     const moversRes = await fetch(`${base}/api/v3/movers`);
@@ -209,6 +210,11 @@ describe('public /api/v3 routes', () => {
     assert.equal(edgeIds.includes('e-live'), true);
     assert.equal(edgeIds.includes('e-staged-end'), false);
     assert.equal(edgeIds.includes('e-review'), false);
+    assert.equal(edgeIds.includes('e-other'), false);
+    const held = await instance.connect();
+    const otherRow = (await held.runAndReadAll(`SELECT staging FROM edges WHERE id = 'e-other'`)).getRowObjectsJS()[0] as { staging: string };
+    held.closeSync();
+    assert.equal(otherRow.staging, 'review');
     assert.equal(edgesJson.edges.find((row) => row.id === 'e-live')?.created_by_name, 'Market Hound');
     assertPublicPayload(edgesBody, '/api/v3/edges');
 

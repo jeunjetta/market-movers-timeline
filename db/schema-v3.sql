@@ -190,6 +190,7 @@ CREATE TABLE edges (
     OR (type IN ('in_response_to','friend_of','motivated_by','other'))
   ),
   CHECK (type = 'cites' OR (context_title IS NULL AND context_at IS NULL)),
+  CHECK (type <> 'other' OR staging IS NOT NULL),  -- other stays off public reads until a human reclassifies it
   UNIQUE (from_id, from_type, to_id, to_type, type),
   staging      VARCHAR CHECK (staging IS NULL OR staging IN ('new','review','edit','delete','archive')),  -- NULL = live
   staging_note VARCHAR,

@@ -437,6 +437,8 @@ describe('v3 edge-shape checks', () => {
       [loaded.id, loaded.from_type, loaded.to_type, loaded.type],
       ['src-other-mover', 'source', 'mover', 'other']
     );
+    const staged = (await rows(conn, `SELECT staging FROM edges WHERE id = 'src-other-mover'`))[0]!;
+    assert.equal(staged.staging, 'review');
   });
 
   it('accepts in_anticipation_of from price_move to mover', async () => {
@@ -771,6 +773,20 @@ describe('v3 loader validation branches', () => {
             from_type: 'actor',
             to_id: 'm1',
             to_type: 'mover',
+            type: 'in_anticipation_of',
+          }],
+        },
+        match: /in_anticipation_of/,
+      },
+      {
+        data: {
+          ...baseTabs(),
+          links: [{
+            id: 'reversed-anticipate',
+            from_id: 'm1',
+            from_type: 'mover',
+            to_id: 'pm1',
+            to_type: 'price_move',
             type: 'in_anticipation_of',
           }],
         },

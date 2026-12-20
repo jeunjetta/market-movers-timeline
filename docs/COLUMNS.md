@@ -4,7 +4,7 @@ Plain-English guide to every column in the v3 data model. For Karin, and for the
 
 **Source of truth:** [`db/schema-v3.sql`](../db/schema-v3.sql). Also used: [`docs/SCHEMA.md`](./SCHEMA.md), ADR-009 in [`docs/DESIGN_CHOICES.md`](./DESIGN_CHOICES.md), [`docs/v3-decisions.md`](./v3-decisions.md), and the v3 loader (`server/v3-sheet-loader.ts`).
 
-The database has **zero foreign keys**. The loader checks that every referenced id exists. Public reads keep only live rows (`staging IS NULL`). Store times as UTC (`TIMESTAMPTZ`, or Unix ms on `price_bars`). The site shows US Eastern with an `ET` label.
+The database has **zero foreign keys**. The loader checks that every referenced id exists. Public reads keep only live rows (`staging IS NULL`), and they never return an `other` edge. Store times as UTC (`TIMESTAMPTZ`, or Unix ms on `price_bars`). The site shows US Eastern with an `ET` label.
 
 Public routes return null actor names for staged actors and for names containing `@` or `＠` (PR #112). All times are stored and returned by the API in UTC; the site displays US Eastern (PR #113 and #114).
 
@@ -192,7 +192,7 @@ Plus staging and the six audit columns.
 
 `cites` is the natural edge for pointing at a source. That is guidance for editors, not a schema rule.
 
-An edge typed `other` is a catch-all for a relationship that no existing type fits, for example a future visitor suggestion. Every `other` edge should be reviewed by a human, who decides whether it fits an existing type or whether a new specific type is needed.
+An edge typed `other` is a catch-all for a relationship that no existing type fits, for example a future visitor suggestion. Every `other` edge should be reviewed by a human, who decides whether it fits an existing type or whether a new specific type is needed. A blank `staging` on an `other` edge loads as `review`, and `other` cannot be live (`staging` must be set). Public reads, including `GET /api/v3/edges`, never return `type='other'`.
 
 The sheet `links` tab loads every type except `cites`. `cites` edges are built from the `sources` tab.
 

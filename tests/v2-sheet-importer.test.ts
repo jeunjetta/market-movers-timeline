@@ -1360,6 +1360,7 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
       'Tesla (TSLA) sold 2 BTC',
       'Tesla also sold 2 BTC',
       "Strategy's 8-K: bought 500 BTC",
+      'publicly listed companies have collectively sold 10 BTC',
       'El Salvador bought 500 BTC',
       'Circle bought 1000 BTC',
       "Strategy's MSCI exit took effect at Monday's close; Strategy also bought 1,195 BTC for $71.5M",
@@ -1528,6 +1529,78 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
       'Employees of publicly listed companies sold 10 BTC',
       'Employees of publicly listed companies have sold 10 BTC',
       'Employees of publicly listed companies have collectively sold 10 BTC',
+    ];
+    for (const note of notes) {
+      const errors: V2ImportError[] = [];
+      const movers = parseMoversTab(
+        [{
+          id: 'm1',
+          start_at: '2026-12-01T10:00:00Z',
+          short_text: 'Headline',
+          long_text: note,
+          type: 'announcement',
+        }],
+        errors
+      );
+      assert.equal(movers.length, 0, note);
+      assert.match(errors[0]!.message, /personal portfolio\/trading data/);
+    }
+  });
+
+  it('blocks each QC and Metsuke person-institution joiner (#128)', () => {
+    // Metsuke examples (`Dave (Tesla) sold`, `Tesla (Dave) sold`, `Dave - Tesla`,
+    // `Dave—Tesla`, `Dave alongside Tesla sold`) are asserted with the trade
+    // quantity the privacy rule matches: `sold <N> BTC`.
+    const notes = [
+      'Dave and Tesla sold 2 BTC',
+      'Dave & Tesla sold 2 BTC',
+      'Dave (Tesla) sold 2 BTC',
+      'Tesla (Dave) sold 2 BTC',
+      'Dave [Tesla] sold 2 BTC',
+      'Dave - Tesla sold 2 BTC',
+      'Dave—Tesla sold 2 BTC',
+      'Dave – Tesla – sold 2 BTC',
+      'Dave alongside Tesla sold 2 BTC',
+      'Dave plus Tesla sold 2 BTC',
+      'Dave Tesla sold 2 BTC',
+      'Dave / Tesla sold 2 BTC',
+      'Dave besides Tesla sold 2 BTC',
+      'Dave beside Tesla sold 2 BTC',
+      'Dave vs Tesla sold 2 BTC',
+      'Dave at Tesla sold 2 BTC',
+      'Dave from Coinbase bought 1 BTC',
+      'an employee at BlackRock sold 2 BTC',
+      'my friend at Coinbase bought 1 BTC',
+      'dave at tesla sold 2 BTC',
+      'Dave, at Tesla, sold 2 BTC',
+      'Mr Smith at Tesla sold 2 BTC',
+      'Ｄａｖｅ at Tesla sold 2 BTC',
+      'Dave\u200b at Tesla sold 2 BTC',
+      'Dаve at Tesla sold 2 BTC',
+      'Yesterday, Dave at Tesla sold 2 BTC',
+      'Breaking: Dave at Tesla sold 2 BTC',
+      '"Dave at Tesla sold 2 BTC"',
+      'Market note. Dave at Tesla sold 2 BTC',
+      'Dave at Tesla sold 2 ETH',
+      'Dave at Tesla sold 2 shares',
+      'Dave at Tesla sold 2 coins',
+      'Dave at Tesla sold 0.5 BTC',
+      'Dave at Tesla sold 1,200 BTC',
+      'Dave at Tesla (the CFO) sold 2 BTC',
+      'Dave at Tesla also sold 2 BTC',
+      "Dave at Tesla's sold 2 BTC",
+      "Dave's Tesla sold 2 BTC",
+      "Tesla's CFO Dave sold 2 BTC",
+      'I sold 2 BTC',
+      'we sold 2 BTC',
+      'my friend sold 2 BTC',
+      'our desk sold 2 BTC',
+      'Tesla employee Dave sold 2 BTC',
+      'Employees of publicly listed companies sold 10 BTC',
+      'Employees of publicly listed companies have sold 10 BTC',
+      'Employees of publicly listed companies have collectively sold 10 BTC',
+      'Staff of listed companies sold 10 BTC',
+      'Workers at public companies sold 10 BTC',
     ];
     for (const note of notes) {
       const errors: V2ImportError[] = [];

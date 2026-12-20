@@ -592,6 +592,12 @@ describe('v3 privacy guard', () => {
     const blocked = [
       'Dave at Tesla sold 2 BTC',
       'Dave and Tesla sold 2 BTC',
+      'Dave & Tesla sold 2 BTC',
+      'Dave (Tesla) sold 2 BTC',
+      'Tesla (Dave) sold 2 BTC',
+      'Dave - Tesla sold 2 BTC',
+      'Dave—Tesla sold 2 BTC',
+      'Dave alongside Tesla sold 2 BTC',
       'Dave Tesla sold 2 BTC',
       'Employees of publicly listed companies sold 10 BTC',
       'I bought 2 BTC',

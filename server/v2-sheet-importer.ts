@@ -271,7 +271,8 @@ const OWN_QUANTITY_PATTERN = new RegExp(String.raw`\bown\s+${TRADE_QUANTITY}\s*$
 const BOUGHT_SOLD_HOLDING_SOURCE = String.raw`\b(?:bought|sold|holding)\s+${TRADE_QUANTITY}\s*${TRADE_ASSET}\b`;
 const FIRST_PERSON_SUBJECT = /\b(?:i|we|my|our|mine|ours)\b/i;
 const TRAILING_TRADE_PUNCTUATION = /[\s:;,.\u2013\u2014\u2026-]+$/u;
-const TRAILING_TRADE_PARENTHETICAL = /\s*\([^)]*\)\s*$/u;
+/** Ticker filler such as `(MSTR)` or `(TSLA)`. A person name in parentheses stays in the subject. */
+const TRAILING_TRADE_PARENTHETICAL = /\s*\(\s*[A-Z][A-Z0-9.]{0,7}\s*\)\s*$/u;
 const TRAILING_TRADE_FORM = /\s+\d{1,2}-[A-Za-z]{1,3}\s*$/u;
 const TRAILING_TRADE_POSSESSIVE = /['’]s$/u;
 const TRAILING_TRADE_ADVERB = /\s+also\s*$/i;
@@ -422,7 +423,7 @@ function subjectBeforeVerbIsPublicInstitution(textBefore: string, extra?: Readon
  * Each `bought`, `sold`, or `holding <N> <asset>` match is personal unless the
  * public institution is the subject of that verb's own clause (split on `;`, `.`,
  * or a newline). Words after the verb, and possessives in an earlier clause, do
- * not count. Filler such as `(MSTR)`, `8-K:`, `also`, or `have collectively` may sit
+ * not count. Filler such as `(MSTR)`, `(TSLA)`, `8-K:`, `also`, or `have collectively` may sit
  * between the name and the verb. Collective subjects such as `publicly listed companies`,
  * `listed companies`, and `public companies` count. Calendar and market possessives such
  * as `Monday's` are not personal.

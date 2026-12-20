@@ -2,7 +2,7 @@
  * Runtime HTTP & API Server (`server/index.ts`)
  *
  * Serves:
- * - `GET    /api/health`                      -> Server & model health check, market event count, `meta`, `db` (DuckDB / MotherDuck status, `v2Counts` when connected)
+ * - `GET    /api/health`                      -> Server & model health check, served event count, `meta`, `db` (DuckDB / MotherDuck status, `v2Counts` when connected). With `MMT_READ_V3` on, the count is the v3 dataset; a failed v3 read returns HTTP 503.
  * - `GET    /api/v2/movers`                   -> Public v2 mover rows (`?limit=` clamped 1..500, default 100)
  * - `GET    /api/v3/movers`                   -> Public live v3 movers with display names (`?limit=` clamped 1..500, default 100)
  * - `GET    /api/v3/event-groups`             -> Public live v3 event groups
@@ -230,33 +230,11 @@ function asV3SiteStore(store: ApiDbStore): V3SiteStore | null {
   return null;
 }
 
-const emptyV3Store: V3SiteStore = {
-  ready: async () => false,
-  getAllPublicMovers: async () => [],
-  getPublicPriceMoves: async () => [],
-  getPublicEdges: async () => [],
-  getPublicActors: async () => [],
-  getPublicSources: async () => [],
-  getPublicVerified: async () => [],
-  getPublicEventGroups: async () => [],
-  getBars: async () => ({ t: [], c: [], source: null, latestFetchedAtMs: null }),
-};
-
 async function loadSiteDataset(store: ApiDbStore) {
+  if (!isV3ReadEnabled()) return marketGraphStore.getDataset();
   const v3 = asV3SiteStore(store);
-  if (isV3ReadEnabled() && !v3) {
-    throw new SiteDatasetError('v3 store unavailable');
-  }
-  return readSiteDataset({ store: v3 ?? emptyV3Store });
-}
-
-/** Health stays up if the v3 read fails; the graph route is the one that returns 503. */
-async function servedDatasetOrJson(store: ApiDbStore) {
-  try {
-    return await loadSiteDataset(store);
-  } catch {
-    return marketGraphStore.getDataset();
-  }
+  if (!v3) throw new SiteDatasetError('v3 store unavailable');
+  return readSiteDataset({ store: v3 });
 }
 
 const V2_IMPORT_DISABLED_ERROR = 'Import endpoint is disabled (admin token not configured)';
@@ -576,23 +554,37 @@ export function createApiHandler(
           // A v2 count failure must not fail the health check or flip `connected`.
         }
       }
-      const served = await servedDatasetOrJson(dbStore);
+      const v3On = isV3ReadEnabled();
+      let served: Awaited<ReturnType<typeof loadSiteDataset>> | null = null;
+      let datasetError: string | null = null;
+      try {
+        served = await loadSiteDataset(dbStore);
+      } catch {
+        datasetError = 'v3 dataset unavailable';
+      }
+      const healthy = served !== null;
       sendJson(
         res,
-        200,
+        healthy ? 200 : 503,
         {
-          ok: true,
-          status: 'ok',
+          ok: healthy,
+          status: healthy ? 'ok' : 'degraded',
           model: config.modelName,
           hasApiKey: config.hasApiKey,
           authConfigured: isClerkSecretConfigured(),
-          marketEventsCount: served.events.length,
+          marketEventsCount: served ? served.events.length : null,
+          ...(v3On ? { datasetSource: 'v3' } : {}),
+          ...(datasetError ? { datasetError } : {}),
           db,
-          meta: buildMeta({
-            dataset: served,
-            pricesFetchedAt: marketGraphStore.getPricesFetchedAt(),
-            schemaVersion: CURRENT_SCHEMA_VERSION,
-          }),
+          ...(served
+            ? {
+                meta: buildMeta({
+                  dataset: served,
+                  pricesFetchedAt: marketGraphStore.getPricesFetchedAt(),
+                  schemaVersion: CURRENT_SCHEMA_VERSION,
+                }),
+              }
+            : {}),
         },
         req
       );

@@ -185,6 +185,14 @@ for (const subject of COLLECTIVE_COMPANY_SUBJECTS) BUILTIN_PUBLIC_INSTITUTIONS.a
 
 const COLLECTIVE_FILLER_WORDS = new Set(['have', 'has', 'had', 'collectively']);
 
+/** Prepositions whose object is not the grammatical subject of a following trade verb. */
+const SUBJECT_PREPOSITIONS = new Set([
+  'at', 'from', 'of', 'with', 'in', 'on', 'by', 'for', 'to',
+  'into', 'onto', 'upon', 'about', 'against', 'among', 'between',
+  'through', 'during', 'without', 'within', 'over', 'under', 'near',
+  'via', 'after', 'before',
+]);
+
 const PUBLIC_INSTITUTION_ENTITY_TYPES = new Set(['organization', 'organisation', 'regulator']);
 
 /**
@@ -343,11 +351,19 @@ function commonInstitutionIsCapitalized(words: string[]): boolean {
   return /^[A-Z]/.test(words[0] ?? '');
 }
 
+/** True when `words[start]` begins a prepositional object rather than the clause subject. */
+function precededByPreposition(words: string[], start: number): boolean {
+  if (start <= 0) return false;
+  return SUBJECT_PREPOSITIONS.has(words[start - 1]!.toLowerCase());
+}
+
 function subjectBeforeVerbIsPublicInstitution(textBefore: string, extra?: ReadonlySet<string>): boolean {
   const words = stripTradeSubjectFiller(clauseImmediatelyBefore(textBefore)).match(/[A-Za-z0-9]+/g) ?? [];
-  const tail = words.slice(-6);
+  const tailStart = Math.max(0, words.length - 6);
+  const tail = words.slice(tailStart);
   if (tail.some((_, start) => {
     const slice = tail.slice(start);
+    if (precededByPreposition(words, tailStart + start)) return false;
     return subjectIsPublicInstitution(slice.join(' '), extra) && commonInstitutionIsCapitalized(slice);
   })) return true;
   return collectiveCompanySubject(words);
@@ -364,8 +380,12 @@ function collectiveCompanySubject(words: string[]): boolean {
     rest.pop();
   }
   if (rest.length === words.length) return false;
-  const tail = rest.slice(-6);
-  return tail.some((_, start) => COLLECTIVE_COMPANY_SUBJECTS.has(normalizeInstitutionName(tail.slice(start).join(' '))));
+  const tailStart = Math.max(0, rest.length - 6);
+  const tail = rest.slice(tailStart);
+  return tail.some((_, start) => {
+    if (precededByPreposition(rest, tailStart + start)) return false;
+    return COLLECTIVE_COMPANY_SUBJECTS.has(normalizeInstitutionName(tail.slice(start).join(' ')));
+  });
 }
 
 /**
@@ -379,6 +399,7 @@ function collectiveCompanySubject(words: string[]): boolean {
  * as `Monday's` are not personal.
  * `Strategy`, `Circle`, `Ark`, `Riot`, and `Block` must be capitalized.
  * A personal name, a first-person subject, or a personal possessive stays blocked.
+ * An institution inside a prepositional phrase (`Dave at Tesla sold`) is not the subject.
  * Comma-grouped quantities such as `1,200` and `10,000` count as one number.
  */
 function tradeQuantityIsPersonal(text: string, extra?: ReadonlySet<string>): boolean {

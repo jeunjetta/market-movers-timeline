@@ -1354,6 +1354,8 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
       'BlackRock holding 1,200 BTC in IBIT',
       'Tesla sold 1000 BTC in Q2',
       'Tesla sold 10,000 BTC in Q2',
+      'Tesla sold 2 BTC',
+      'MicroStrategy bought 500 BTC',
       "Strategy's 8-K: bought 500 BTC",
       'El Salvador bought 500 BTC',
       'Circle bought 1000 BTC',
@@ -1504,6 +1506,11 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
       'my stop at 90k',
       'fans of Tesla have sold 10 BTC',
       'have collectively sold 10 BTC',
+      'Dave at Tesla sold 2 BTC',
+      'Dave from Coinbase bought 1 BTC',
+      'an employee at BlackRock sold 2 BTC',
+      'my friend at Coinbase bought 1 BTC',
+      'I bought 2 BTC',
     ];
     for (const note of notes) {
       const errors: V2ImportError[] = [];

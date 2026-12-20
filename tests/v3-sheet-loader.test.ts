@@ -587,6 +587,30 @@ describe('v3 privacy guard', () => {
     assert.match(errorText(result.errors), /personal portfolio\/trading data/);
     assert.equal(Number((await rows(conn, `SELECT count(*) AS n FROM movers`))[0]?.n), 0);
   });
+
+  it('blocks a named person at an institution and still allows an institutional subject', async () => {
+    const blocked = [
+      'Dave at Tesla sold 2 BTC',
+      'I bought 2 BTC',
+      'my friend at Coinbase bought 1 BTC',
+    ];
+    for (const note of blocked) {
+      const { conn } = await openMemoryDb();
+      const tabs = baseTabs();
+      tabs.movers![0]!.long_text = note;
+      const result = await loadV3Tabs(conn, tabs);
+      assert.equal(result.success, false, note);
+      assert.match(errorText(result.errors), /personal portfolio\/trading data/);
+      assert.equal(Number((await rows(conn, `SELECT count(*) AS n FROM movers`))[0]?.n), 0);
+    }
+
+    const { conn } = await openMemoryDb();
+    const tabs = baseTabs();
+    tabs.movers![0]!.long_text = 'Tesla sold 2 BTC';
+    const allowed = await loadV3Tabs(conn, tabs);
+    assert.equal(allowed.success, true, errorText(allowed.errors));
+    assert.equal(Number((await rows(conn, `SELECT count(*) AS n FROM movers`))[0]?.n), 1);
+  });
 });
 
 describe('v3 sheet fetch', () => {

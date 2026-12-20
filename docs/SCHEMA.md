@@ -2,6 +2,8 @@
 
 Production-ready DDL for the Market Movers Timeline persistence layer. The schema is designed for MotherDuck Cloud (`md:market-movers-db`) with full compatibility for local DuckDB (`:memory:` or file-backed via `DUCKDB_PATH`).
 
+**v3 columns:** plain-English intent, allowed values, and required flags for every v3 column are in [`docs/COLUMNS.md`](./COLUMNS.md). The v3 DDL is [`db/schema-v3.sql`](../db/schema-v3.sql).
+
 ---
 
 ## Environment Variables

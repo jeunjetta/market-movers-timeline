@@ -591,6 +591,9 @@ describe('v3 privacy guard', () => {
   it('blocks a named person at an institution and still allows an institutional subject', async () => {
     const blocked = [
       'Dave at Tesla sold 2 BTC',
+      'Dave and Tesla sold 2 BTC',
+      'Dave Tesla sold 2 BTC',
+      'Employees of publicly listed companies sold 10 BTC',
       'I bought 2 BTC',
       'my friend at Coinbase bought 1 BTC',
     ];

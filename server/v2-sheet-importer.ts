@@ -183,14 +183,18 @@ const COLLECTIVE_COMPANY_SUBJECTS = new Set([
 ]);
 for (const subject of COLLECTIVE_COMPANY_SUBJECTS) BUILTIN_PUBLIC_INSTITUTIONS.add(subject);
 
-const COLLECTIVE_FILLER_WORDS = new Set(['have', 'has', 'had', 'collectively']);
-
-/** Prepositions whose object is not the grammatical subject of a following trade verb. */
+/** Prepositions that can open a leading adjunct before the real subject. */
 const SUBJECT_PREPOSITIONS = new Set([
   'at', 'from', 'of', 'with', 'in', 'on', 'by', 'for', 'to',
   'into', 'onto', 'upon', 'about', 'against', 'among', 'between',
   'through', 'during', 'without', 'within', 'over', 'under', 'near',
   'via', 'after', 'before',
+]);
+
+const SUBJECT_ARTICLES = new Set(['a', 'an', 'the']);
+const SUBJECT_LEAD_ADJUNCTS = new Set([
+  'yesterday', 'today', 'tomorrow', 'breaking',
+  'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
 ]);
 
 const PUBLIC_INSTITUTION_ENTITY_TYPES = new Set(['organization', 'organisation', 'regulator']);
@@ -351,41 +355,66 @@ function commonInstitutionIsCapitalized(words: string[]): boolean {
   return /^[A-Z]/.test(words[0] ?? '');
 }
 
-/** True when `words[start]` begins a prepositional object rather than the clause subject. */
-function precededByPreposition(words: string[], start: number): boolean {
-  if (start <= 0) return false;
-  return SUBJECT_PREPOSITIONS.has(words[start - 1]!.toLowerCase());
+function stripTrailingCollectiveFillers(text: string): string {
+  let rest = text.trim();
+  let previous = '';
+  while (rest !== previous) {
+    previous = rest;
+    rest = rest.replace(/(?:^|\s+)(?:have|has|had|collectively)\s*$/i, '').trim();
+  }
+  return rest;
 }
 
-function subjectBeforeVerbIsPublicInstitution(textBefore: string, extra?: ReadonlySet<string>): boolean {
-  const words = stripTradeSubjectFiller(clauseImmediatelyBefore(textBefore)).match(/[A-Za-z0-9]+/g) ?? [];
-  const tailStart = Math.max(0, words.length - 6);
-  const tail = words.slice(tailStart);
-  if (tail.some((_, start) => {
-    const slice = tail.slice(start);
-    if (precededByPreposition(words, tailStart + start)) return false;
-    return subjectIsPublicInstitution(slice.join(' '), extra) && commonInstitutionIsCapitalized(slice);
-  })) return true;
-  return collectiveCompanySubject(words);
+function lastSubjectSegment(clause: string): string {
+  const parts = clause.split(/[,:]/);
+  return (parts[parts.length - 1] ?? '').trim();
+}
+
+function dropLeadingSubjectNoise(words: string[]): string[] {
+  let start = 0;
+  while (start < words.length) {
+    const token = words[start]!;
+    const lower = token.toLowerCase();
+    if (SUBJECT_ARTICLES.has(lower) || SUBJECT_LEAD_ADJUNCTS.has(lower) || /^\d+$/.test(token)) {
+      start += 1;
+      continue;
+    }
+    break;
+  }
+  return words.slice(start);
+}
+
+function institutionPhrase(words: string[], extra?: ReadonlySet<string>): boolean {
+  return subjectIsPublicInstitution(words.join(' '), extra) && commonInstitutionIsCapitalized(words);
 }
 
 /**
- * `publicly listed companies have collectively sold …` keeps the company phrase as the
- * subject. The filler words are ignored only when what remains is one of those phrases,
- * so `fans of Tesla have sold` stays blocked.
+ * A leading prepositional adjunct may sit before the subject (`At Monday's close Strategy`).
+ * The adjunct must contain a content word after the preposition, so `At Tesla sold` stays blocked.
  */
-function collectiveCompanySubject(words: string[]): boolean {
-  const rest = [...words];
-  while (rest.length > 0 && COLLECTIVE_FILLER_WORDS.has(rest[rest.length - 1]!.toLowerCase())) {
-    rest.pop();
+function trailingInstitutionAfterLeadingPp(words: string[], extra?: ReadonlySet<string>): boolean {
+  if (words.length < 3 || !SUBJECT_PREPOSITIONS.has(words[0]!.toLowerCase())) return false;
+  for (let len = Math.min(6, words.length - 2); len >= 1; len--) {
+    const slice = words.slice(words.length - len);
+    if (institutionPhrase(slice, extra)) return true;
   }
-  if (rest.length === words.length) return false;
-  const tailStart = Math.max(0, rest.length - 6);
-  const tail = rest.slice(tailStart);
-  return tail.some((_, start) => {
-    if (precededByPreposition(rest, tailStart + start)) return false;
-    return COLLECTIVE_COMPANY_SUBJECTS.has(normalizeInstitutionName(tail.slice(start).join(' ')));
-  });
+  return false;
+}
+
+/**
+ * The public institution must be the grammatical subject of the verb: the whole
+ * remaining phrase after filler, a leading clause, an article, a count, or a
+ * leading adjunct. A person beside the institution (`Dave Tesla`, `Dave and Tesla`)
+ * is not that subject, so the line stays blocked.
+ */
+function subjectBeforeVerbIsPublicInstitution(textBefore: string, extra?: ReadonlySet<string>): boolean {
+  const clause = stripTrailingCollectiveFillers(
+    stripTradeSubjectFiller(clauseImmediatelyBefore(textBefore))
+  );
+  const words = dropLeadingSubjectNoise(lastSubjectSegment(clause).match(/[A-Za-z0-9]+/g) ?? []);
+  if (words.length === 0) return false;
+  if (institutionPhrase(words, extra)) return true;
+  return trailingInstitutionAfterLeadingPp(words, extra);
 }
 
 /**
@@ -399,7 +428,8 @@ function collectiveCompanySubject(words: string[]): boolean {
  * as `Monday's` are not personal.
  * `Strategy`, `Circle`, `Ark`, `Riot`, and `Block` must be capitalized.
  * A personal name, a first-person subject, or a personal possessive stays blocked.
- * An institution inside a prepositional phrase (`Dave at Tesla sold`) is not the subject.
+ * The institution must be the whole subject phrase. A person beside it
+ * (`Dave at Tesla sold`, `Dave and Tesla sold`) is not the subject.
  * Comma-grouped quantities such as `1,200` and `10,000` count as one number.
  */
 function tradeQuantityIsPersonal(text: string, extra?: ReadonlySet<string>): boolean {

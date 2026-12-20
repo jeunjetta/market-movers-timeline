@@ -437,8 +437,6 @@ describe('v3 edge-shape checks', () => {
       [loaded.id, loaded.from_type, loaded.to_type, loaded.type],
       ['src-other-mover', 'source', 'mover', 'other']
     );
-    const staged = (await rows(conn, `SELECT staging FROM edges WHERE id = 'src-other-mover'`))[0]!;
-    assert.equal(staged.staging, 'review');
   });
 
   it('accepts in_anticipation_of from price_move to mover', async () => {

@@ -217,19 +217,12 @@ describe('schema-v3 DDL', () => {
         ('src-b', 'https://example.com/b', 'act-system-import')
     `);
     await conn.run(`
-      INSERT INTO edges (id, from_id, from_type, to_id, to_type, type, created_by, staging) VALUES
-        ('e-src-mover', 'src-a', 'source', 'm1', 'mover', 'in_response_to', 'act-system-import', NULL),
-        ('e-src-src', 'src-a', 'source', 'src-b', 'source', 'cites', 'act-system-import', NULL),
-        ('e-mover-src', 'm1', 'mover', 'src-a', 'source', 'friend_of', 'act-system-import', NULL),
-        ('e-other', 'src-a', 'source', 'm1', 'mover', 'other', 'act-system-import', 'review')
+      INSERT INTO edges (id, from_id, from_type, to_id, to_type, type, created_by) VALUES
+        ('e-src-mover', 'src-a', 'source', 'm1', 'mover', 'in_response_to', 'act-system-import'),
+        ('e-src-src', 'src-a', 'source', 'src-b', 'source', 'cites', 'act-system-import'),
+        ('e-mover-src', 'm1', 'mover', 'src-a', 'source', 'friend_of', 'act-system-import'),
+        ('e-other', 'src-a', 'source', 'm1', 'mover', 'other', 'act-system-import')
     `);
-    await assert.rejects(
-      () => conn.run(`
-        INSERT INTO edges (id, from_id, from_type, to_id, to_type, type, created_by)
-        VALUES ('e-other-live', 'm1', 'mover', 'src-a', 'source', 'other', 'act-system-import')
-      `),
-      /CHECK constraint failed/
-    );
     await conn.run(`
       INSERT INTO price_move (id, ticker, start_at, created_by)
       VALUES ('pm1', 'BTC-USD', '2026-12-01T10:00:00Z', 'act-system-import')

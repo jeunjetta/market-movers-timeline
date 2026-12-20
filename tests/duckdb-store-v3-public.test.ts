@@ -168,8 +168,7 @@ async function seedPublicFixture(instance: DuckDBInstance): Promise<void> {
       VALUES
         ('e-live', 'm-live', 'mover', 'act-live', 'actor', 'involves', '${CREATED_BY}', NULL, 'edge note'),
         ('e-staged-end', 'm-live', 'mover', 'act-review', 'actor', 'involves', '${CREATED_BY}', NULL, 'points at review'),
-        ('e-staged-from', 'm-delete', 'mover', 'act-live', 'actor', 'involves', '${CREATED_BY}', NULL, 'from deleted mover'),
-        ('e-other', 'm-live', 'mover', 'act-live', 'actor', 'other', '${CREATED_BY}', 'review', 'unreviewed other')
+        ('e-staged-from', 'm-delete', 'mover', 'act-live', 'actor', 'involves', '${CREATED_BY}', NULL, 'from deleted mover')
     `);
     for (const staging of STAGING_VALUES) {
       await conn.run(
@@ -243,7 +242,7 @@ describe('public v3 live-row reads', () => {
     );
 
     assert.equal(await store.getTableCount('movers'), 6);
-    assert.equal(await store.getTableCount('edges'), 9);
+    assert.equal(await store.getTableCount('edges'), 8);
     assert.deepEqual(await store.getV2TableCounts(), {
       movers: 1,
       verified: 1,

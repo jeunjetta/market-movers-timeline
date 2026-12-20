@@ -1182,9 +1182,6 @@ function parseLinks(
       errors.push({ tab: 'links', row: rowNum, field: 'type', message: shape });
       continue;
     }
-    if (edge.type === 'other' && edge.staging === null) {
-      edge.staging = 'review';
-    }
     edges.push(edge);
   }
   return edges;

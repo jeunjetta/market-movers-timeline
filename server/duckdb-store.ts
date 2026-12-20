@@ -1849,9 +1849,21 @@ export class DuckDbStore implements PriceBarStore {
    * Actor ids, Clerk ids and `staging_note` stay off the public read.
    */
   async getPublicMovers(limit = 100): Promise<PublicMover[]> {
+    return this.#readPublicMovers(clampMoversLimit(limit));
+  }
+
+  /**
+   * Every live public mover, for the site dataset. The public `/api/v3/movers`
+   * route stays capped at 500; the timeline read must not drop older rows.
+   */
+  async getAllPublicMovers(): Promise<PublicMover[]> {
+    return this.#readPublicMovers(null);
+  }
+
+  async #readPublicMovers(limit: number | null): Promise<PublicMover[]> {
     const read = this.#requireRead();
     this.#requireV3();
-    const capped = clampMoversLimit(limit);
+    const limitSql = limit === null ? '' : ' LIMIT $1';
     const result = await read.runAndReadAll(
       `SELECT m.id, m.content_hash, m.start_at, m.start_variance, m.end_at, m.end_variance,
               m.short_text, m.long_text, m.type, m.num_views, m.potential_impact,
@@ -1860,9 +1872,8 @@ export class DuckDbStore implements PriceBarStore {
        FROM movers m
        ${auditNameJoins('m')}
        WHERE m.staging IS NULL
-       ORDER BY m.start_at DESC, m.id ASC
-       LIMIT $1`,
-      [capped]
+       ORDER BY m.start_at DESC, m.id ASC${limitSql}`,
+      limit === null ? [] : [limit]
     );
     return result.getRowObjectsJS().map((row) => ({
       id: String(row.id),

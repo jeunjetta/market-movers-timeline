@@ -46,6 +46,8 @@ import { isClerkSecretConfigured, publicClerkPublishableKey, requireAuth, type A
 import { loadServerConfig, resolveRuntimeApiKey, type ServerConfig } from './config.js';
 import { buildMeta, withMeta } from './build-meta.js';
 import { CURRENT_SCHEMA_VERSION, marketGraphStore } from './market-graph-store.js';
+import { readSiteDataset, SiteDatasetError, type V3SiteStore } from './site-dataset.js';
+import { isV3ReadEnabled } from './v3-read-flag.js';
 import { researchMarketEventOnline } from './market-research.js';
 import {
   getDefaultPriceService,
@@ -105,13 +107,14 @@ const MIME_TYPES: Record<string, string> = {
 
 
 /** Dataset plus freshness/build metadata, as served by the graph endpoint and SSE stream. */
-function datasetWithMeta() {
+function datasetWithMeta(dataset: ReturnType<typeof marketGraphStore.getDataset>) {
   return withMeta({
-    dataset: marketGraphStore.getDataset(),
+    dataset,
     pricesFetchedAt: marketGraphStore.getPricesFetchedAt(),
     schemaVersion: CURRENT_SCHEMA_VERSION,
   });
 }
+
 
 function buildCorsHeaders(req?: http.IncomingMessage): Record<string, string> {
   const origin = req?.headers?.origin;
@@ -207,6 +210,53 @@ export interface ApiHandlerOptions {
   priceService?: MultiTickerPriceService;
   /** Database health source for `/api/health` (injectable for tests); defaults to the shared DuckDB / MotherDuck store. */
   dbStore?: ApiDbStore;
+}
+
+function asV3SiteStore(store: ApiDbStore): V3SiteStore | null {
+  const candidate = store as Partial<V3SiteStore>;
+  if (
+    typeof candidate.ready === 'function' &&
+    typeof candidate.getAllPublicMovers === 'function' &&
+    typeof candidate.getPublicPriceMoves === 'function' &&
+    typeof candidate.getPublicEdges === 'function' &&
+    typeof candidate.getPublicActors === 'function' &&
+    typeof candidate.getPublicSources === 'function' &&
+    typeof candidate.getPublicVerified === 'function' &&
+    typeof candidate.getPublicEventGroups === 'function' &&
+    typeof candidate.getBars === 'function'
+  ) {
+    return candidate as V3SiteStore;
+  }
+  return null;
+}
+
+const emptyV3Store: V3SiteStore = {
+  ready: async () => false,
+  getAllPublicMovers: async () => [],
+  getPublicPriceMoves: async () => [],
+  getPublicEdges: async () => [],
+  getPublicActors: async () => [],
+  getPublicSources: async () => [],
+  getPublicVerified: async () => [],
+  getPublicEventGroups: async () => [],
+  getBars: async () => ({ t: [], c: [], source: null, latestFetchedAtMs: null }),
+};
+
+async function loadSiteDataset(store: ApiDbStore) {
+  const v3 = asV3SiteStore(store);
+  if (isV3ReadEnabled() && !v3) {
+    throw new SiteDatasetError('v3 store unavailable');
+  }
+  return readSiteDataset({ store: v3 ?? emptyV3Store });
+}
+
+/** Health stays up if the v3 read fails; the graph route is the one that returns 503. */
+async function servedDatasetOrJson(store: ApiDbStore) {
+  try {
+    return await loadSiteDataset(store);
+  } catch {
+    return marketGraphStore.getDataset();
+  }
 }
 
 const V2_IMPORT_DISABLED_ERROR = 'Import endpoint is disabled (admin token not configured)';
@@ -526,6 +576,7 @@ export function createApiHandler(
           // A v2 count failure must not fail the health check or flip `connected`.
         }
       }
+      const served = await servedDatasetOrJson(dbStore);
       sendJson(
         res,
         200,
@@ -535,10 +586,10 @@ export function createApiHandler(
           model: config.modelName,
           hasApiKey: config.hasApiKey,
           authConfigured: isClerkSecretConfigured(),
-          marketEventsCount: marketGraphStore.getDataset().events.length,
+          marketEventsCount: served.events.length,
           db,
           meta: buildMeta({
-            dataset: marketGraphStore.getDataset(),
+            dataset: served,
             pricesFetchedAt: marketGraphStore.getPricesFetchedAt(),
             schemaVersion: CURRENT_SCHEMA_VERSION,
           }),
@@ -762,22 +813,37 @@ export function createApiHandler(
 
     // --- MarketMoversTimeline Graph & Live Sync API ---
     if (pathname === '/api/market/graph' && method === 'GET') {
-      sendJson(res, 200, datasetWithMeta(), req);
+      try {
+        sendJson(res, 200, datasetWithMeta(await loadSiteDataset(dbStore)), req);
+      } catch (err) {
+        const status = err instanceof SiteDatasetError ? err.status : 503;
+        sendJson(res, status, { error: 'v3 dataset unavailable' }, req);
+      }
       return true;
     }
 
     if (pathname === '/api/market/stream' && method === 'GET') {
+      let initial;
+      try {
+        initial = datasetWithMeta(await loadSiteDataset(dbStore));
+      } catch {
+        sendJson(res, 503, { error: 'v3 dataset unavailable' }, req);
+        return true;
+      }
       res.writeHead(200, {
         'Content-Type': 'text/event-stream; charset=utf-8',
         'Cache-Control': 'no-cache, no-transform',
         Connection: 'keep-alive',
         ...buildCorsHeaders(req),
       });
-      res.write(`event: init\ndata: ${JSON.stringify(datasetWithMeta())}\n\n`);
+      res.write(`event: init\ndata: ${JSON.stringify(initial)}\n\n`);
 
-      const unsubscribe = marketGraphStore.subscribe(() => {
-        res.write(`event: update\ndata: ${JSON.stringify(datasetWithMeta())}\n\n`);
-      });
+      const v3On = isV3ReadEnabled();
+      const unsubscribe = v3On
+        ? () => undefined
+        : marketGraphStore.subscribe(() => {
+            res.write(`event: update\ndata: ${JSON.stringify(datasetWithMeta(marketGraphStore.getDataset()))}\n\n`);
+          });
 
       const heartbeat = setInterval(() => {
         res.write(': heartbeat\n\n');

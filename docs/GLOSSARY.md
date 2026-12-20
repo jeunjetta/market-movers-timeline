@@ -12,7 +12,7 @@ Canonical vocabulary for **MarketMoversTimeline**. Use these exact terms in UI c
 | **Causal Edge** | Directed event-to-event relationship explaining market sequence: `triggered`, `amplified`, `preceded`, or `mitigated`. | `MarketGraphEdge` (`src/types/market-graph.ts`) |
 | **Entity Relation** | Relationship between two entities: `affiliated_with`, `acquaintance_of`, `competes_with`, or `collaborates_with`. | `EntityRelation` (`src/types/market-graph.ts`) |
 | **Discovered Link** | Unlinked pair of events sharing actors within 45 days surfaced heuristically for 1-click confirmation into a real Causal Edge. | `DiscoveredLink`, `discoverPotentialRelationships` (`src/lib/graph-analytics.ts`) |
-| **Graph Dataset** | Canonical versioned payload stored on disk (`data/market_graph.json`) and served via `/api/market/graph` and SSE `/api/market/stream`. | `MarketGraphDataset` (`server/market-graph-store.ts`) |
+| **Graph Dataset** | Canonical versioned payload served via `/api/market/graph` and SSE `/api/market/stream`. The JSON file is the default; `MMT_READ_V3=true` or `1` serves the mapped v3 dataset instead. | `MarketGraphDataset` (`server/market-graph-store.ts`, `server/site-dataset.ts`) |
 
 ## Price & Time Series Concepts
 

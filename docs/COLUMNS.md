@@ -70,10 +70,10 @@ One catalyst, claim, or market-moving event. Timeline events come from this tabl
 | `end_variance` | Uncertainty around `end_at`, in seconds. | Integer `>= 0`, or blank | No |
 | `short_text` | Headline / short label. | Non-empty text | Yes |
 | `long_text` | Full description. | Non-empty text | Yes |
-| `type` | Kind of mover (`announcement`, `rumor`, `speech`, `data_release`, …). Used as the UI category fallback, and `rumor` or `speech` marks commentary (#103). | Non-empty text | Yes |
+| `type` | Kind of mover (`announcement`, `rumor`, `speech`, `data_release`, …). UI `category` is this value (#103). | Non-empty text | Yes |
 | `num_views` | Optional engagement count. | Integer `>= 0`, or blank | No |
-| `potential_impact` | How large an impact this mover might have. UI severity fallback when no linked `price_move` (#103). | `high` / `medium` / `low` / `unknown`, or blank | No |
-| `perceived_impact_pathway` | How the mover is believed to reach the price. Feeds UI `whoBenefits` with `edges.skew` (#103). | Free text | No |
+| `potential_impact` | How large an impact this mover might have. UI `severity` is this value; NULL maps to `unknown` (#103). | `high` / `medium` / `low` / `unknown`, or blank | No |
+| `perceived_impact_pathway` | How the mover is believed to reach the price. Feeds UI `whoBenefits` with `skew` on `involves` edges (#103). | Free text | No |
 
 Plus staging and the six audit columns.
 
@@ -94,16 +94,16 @@ A measured move in one ticker. These are annotations on the movers they belong t
 | `price_before` | Price at `start_at` (ADR-009). | Number, or blank | No |
 | `price_after` | Price at `end_at` (ADR-009). | Number, or blank | No |
 | `price_delta` | Absolute change: `price_after - price_before`. Sheet formulas may fill this. | Number, or blank | No |
-| `price_delta_pct` | Percent change: `price_delta / price_before * 100`. The loader also accepts legacy `pct_move`. UI severity uses the absolute value of a linked move (#103). | Number, or blank | No |
+| `price_delta_pct` | Percent change: `price_delta / price_before * 100`. UI moves use this value on `price_move` rows linked by `triggered_by` (#103). | Number, or blank | No |
 | `bounce_back` | Whether price retraced after `end_at`, over a window the same length as the move (ADR-009). `yes` = has retraced at least 50%; `partial` = 25% to under 50%; `no` = under 25%. | `yes` / `partial` / `no`, or blank | No |
 
-Plus staging and the six audit columns. The old `mark_for_delete` column is gone; use `staging='delete'`. Do not load a scratch `price_move` column N named `staging`.
+Plus staging and the six audit columns. The old `mark_for_delete` column is gone; use `staging='delete'`. On the current `price_move` tab, column M is `staging` and column N is `staging_note`. The loader matches header names, not letters.
 
 ---
 
 ## `event_groups`
 
-A named cluster of related movers or price moves. Membership is a `member_of` edge, not a list column. The group name (`short_text`) is the UI category when the mover belongs to a group (#103).
+A named cluster of related movers or price moves. Membership is a `member_of` edge, not a list column. Event groups stay a separate grouping; they are not the UI `category` (#103).
 
 | Column | Intent | Allowed values | Required? |
 | --- | --- | --- | --- |
@@ -139,7 +139,7 @@ The current sheet `sources` tab still has `target_id` and `target_type` (`mover`
 
 ## `verified`
 
-A fact-check of one mover. History is append-only: several rows per mover are allowed. Latest = the row with the greatest `verified_at` for that mover. UI `status` is that latest `conclusion`, or `unverified` if there is none (#103).
+A fact-check of one mover. History is append-only: several rows per mover are allowed. Latest live row = the live row with the greatest `verified_at` for that mover. UI `status` is that latest live `conclusion`, or `unverified` if there is none (#103).
 
 | Column | Intent | Allowed values | Required? |
 | --- | --- | --- | --- |
@@ -167,7 +167,7 @@ Every connection, including citations. Replaces the v2 `links` table. `from_id` 
 | `to_id` | Id of the end node. | Existing id in the table named by `to_type` | Yes |
 | `to_type` | Kind of end node. | `mover` / `price_move` / `event_group` / `actor` / `verified` / `source` | Yes |
 | `type` | Relationship. See allowed shapes below. | `triggered_by` / `in_response_to` / `in_anticipation_of` / `member_of` / `involves` / `friend_of` / `motivated_by` / `cites` | Yes |
-| `skew` | Direction of the claimed effect. Feeds UI `whoBenefits` with `movers.perceived_impact_pathway` (#103). | `positive` / `negative` / `neutral` / `mixed`, or blank | No |
+| `skew` | Direction of the claimed effect. UI `whoBenefits` uses `skew` on `involves` edges, with `movers.perceived_impact_pathway` (#103). | `positive` / `negative` / `neutral` / `mixed`, or blank | No |
 | `confidence` | How sure the author is of this edge. | Integer `0`–`100`, or blank | No |
 | `context_title` | Per-citation title. Only on `cites`. | Free text, or blank | No |
 | `context_at` | Per-citation time (UTC). Only on `cites`. | Timestamp, or blank | No |
@@ -193,7 +193,7 @@ The sheet `links` tab loads every type except `cites`. `cites` edges are built f
 
 ## `price_bars` (brief)
 
-Machine-loaded closed candles. Not editorial, not in the sheet, no staging, no audit block. UI BTC 1h / 24h moves are read from these bars (#103).
+Machine-loaded closed candles. Not editorial, not in the sheet, no staging, no audit block. UI BTC 1h / 24h moves are read from these bars at the mover's time; missing bars stay null and the UI hides them (#103).
 
 | Column | Intent | Allowed values | Required? |
 | --- | --- | --- | --- |
@@ -248,14 +248,14 @@ Compared with the v2 sheet / v2 tables in `docs/SCHEMA.md`:
 - `verified` composite primary key (`id_mover`, `id_verifier`, `created_at`). `verified` now has its own `id`.
 - `mark_for_delete` (replaced by `staging='delete'`).
 - `is_public` on actors (D1: every name is public).
-- Scratch `price_move` column N `staging` is not loaded.
+- An older scratch `price_move` column named `staging` is not the live staging field. On the current tab, M is `staging` and N is `staging_note`.
 
 **Renamed / moved**
 
 - `links` → `edges`.
 - Old `verified.created_at` (when the check happened) → `verified.verified_at`.
 - Old `sources.title` / `published_at` on repeated URLs → `edges.context_title` / `context_at` on the `cites` edge.
-- Sheet `pct_move` still loads into `price_delta_pct`.
+- Percent change is stored as `price_delta_pct`.
 
 **Added**
 
@@ -269,15 +269,45 @@ Compared with the v2 sheet / v2 tables in `docs/SCHEMA.md`:
 
 ---
 
+## Sheet vs database
+
+The loader reads CSV **header names**, not column letters. Tabs: `movers`, `verified`, `price_move`, `event_groups`, `actors`, `links`, `sources`.
+
+| Sheet | Database |
+| --- | --- |
+| `links` tab | Loads into `edges`. `cites` is rejected on this tab. |
+| `sources.target_id` / `target_type` | Become `cites` edges (`from` = the target, `to` = the unique source). Not stored on `sources`. |
+| `verified.id_verifier` | v2-only. Used only when `verified_by` is blank; stored as `verified.verified_by` (actor id). |
+| `verified.created_at` | v2-only as the check time. Used as `verified.verified_at` when `verified_at` is blank. |
+| `price_move.price_delta_pct` | Stored as `price_delta_pct`. |
+| `price_move` columns M / N | M = `staging`, N = `staging_note` (Karin). Other tabs: use the header row. |
+
+Columns the current sheet often lacks, and how the loader fills them:
+
+| Database column | Loader fill / default |
+| --- | --- |
+| `movers.content_hash` | Sheet value if the header is present; otherwise NULL. |
+| `actors.tags` | Split the sheet cell on `\|` or `,`. If blank: `['agent']` for `act-market-hound` / `act-shiny-coin`, `['system']` for `act-system-import`, otherwise `[]`. Missing seed actors are inserted with those tags. |
+| `actors.clerk_user_id` | Sheet value if present; otherwise NULL. |
+| `sources.publisher` | Always the URL host, `www.` stripped. Not read from the sheet. |
+| `verified.id` | Sheet `id` if present; otherwise `ver-<id_mover>` for the first row of that mover, then `ver-<id_mover>-2`, `-3`, … |
+| `verified.verified_at` | Sheet `verified_at`, else sheet `created_at`, else load time. |
+| `edges.context_title` / `context_at` | NULL on `links` rows. On `cites` edges: the old sources row's `title` and `published_at`. |
+| `created_by` | Sheet name or id, resolved to `actors.id`. Blank → `act-system-import`. |
+| `created_at` | Sheet timestamp if present; otherwise load time. |
+| `updated_by` / `updated_at` / `verified_by` / `verified_at` | Sheet values when present; otherwise NULL. On `verified`, `verified_by` is required (`verified_by` or `id_verifier`). |
+
+---
+
 ## Old UI fields → v3
 
-Karin's mapping for #103. The T5 mapper is not in the tree yet; this is the decided source for each old field.
+Karin's final mapping for #103. The T5 mapper is not in the tree yet; this is the decided source for each old field.
 
 | Old UI field | v3 source |
 | --- | --- |
-| `severity` | Absolute value of the linked `price_move.price_delta_pct`. Fallback: `movers.potential_impact`. |
-| `category` | Linked `event_groups.short_text` (the group name). Fallback: `movers.type`. |
-| `btcMove1hPct` / `btcMove24hPct` | Linked `price_move`, plus BTC 1h and 24h moves from `price_bars`. |
-| `whoBenefits` | `movers.perceived_impact_pathway`, plus `edges.skew`. |
-| `status` | Latest `verified.conclusion` for that mover; if none, `unverified`. |
-| `isCommentary` | True when `movers.type` is `rumor` or `speech`. |
+| `severity` | `movers.potential_impact` only. NULL → `unknown`. |
+| `category` | `movers.type`. Event groups stay a separate grouping. |
+| moves (`btcMove1hPct` / `btcMove24hPct` and linked moves) | `price_delta_pct` of `price_move` rows linked by `triggered_by` edges, plus BTC 1h / 24h from `price_bars` at the mover's time. Null when no bars; the UI hides those. |
+| `whoBenefits` | `movers.perceived_impact_pathway` text, plus `skew` on `involves` edges. |
+| `status` | Latest live `verified.conclusion`; else `unverified`. |
+| `isCommentary` | Dropped. No v3 source. |

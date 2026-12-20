@@ -622,6 +622,59 @@ describe('v3 privacy guard', () => {
     assert.equal(allowed.success, true, errorText(allowed.errors));
     assert.equal(Number((await rows(conn, `SELECT count(*) AS n FROM movers`))[0]?.n), 1);
   });
+
+  it('uses actors-tab tickers and joined institution subjects', async () => {
+    const tickerActors = [
+      { id: 'act-fed', name: 'Federal Reserve', entity_type: 'regulator', credibility: 'high', created_by: '', staging: '', staging_note: '' },
+      { id: 'act-tesla', name: 'Tesla (TSLA)', entity_type: 'organisation', credibility: 'high', created_by: '', staging: '', staging_note: '' },
+    ];
+
+    {
+      const { conn } = await openMemoryDb();
+      const tabs = baseTabs();
+      tabs.actors = tickerActors;
+      tabs.movers![0]!.long_text = 'Tesla (TSLA) sold 2 BTC';
+      const result = await loadV3Tabs(conn, tabs);
+      assert.equal(result.success, true, errorText(result.errors));
+      assert.equal(Number((await rows(conn, `SELECT count(*) AS n FROM movers`))[0]?.n), 1);
+    }
+
+    {
+      const { conn } = await openMemoryDb();
+      const tabs = baseTabs();
+      tabs.movers![0]!.long_text = 'Tesla (TSLA) sold 2 BTC';
+      const result = await loadV3Tabs(conn, tabs);
+      assert.equal(result.success, false);
+      assert.match(errorText(result.errors), /personal portfolio\/trading data/);
+    }
+
+    {
+      const { conn } = await openMemoryDb();
+      const tabs = baseTabs();
+      tabs.actors = tickerActors;
+      tabs.movers![0]!.long_text = 'Tesla (DAVE) sold 2 BTC';
+      const result = await loadV3Tabs(conn, tabs);
+      assert.equal(result.success, false);
+      assert.match(errorText(result.errors), /personal portfolio\/trading data/);
+    }
+
+    {
+      const { conn } = await openMemoryDb();
+      const tabs = baseTabs();
+      tabs.movers![0]!.long_text = 'Tesla and Coinbase sold 2 BTC';
+      const result = await loadV3Tabs(conn, tabs);
+      assert.equal(result.success, true, errorText(result.errors));
+    }
+
+    {
+      const { conn } = await openMemoryDb();
+      const tabs = baseTabs();
+      tabs.movers![0]!.long_text = 'Dave and Tesla sold 2 BTC';
+      const result = await loadV3Tabs(conn, tabs);
+      assert.equal(result.success, false);
+      assert.match(errorText(result.errors), /personal portfolio\/trading data/);
+    }
+  });
 });
 
 describe('v3 sheet fetch', () => {

@@ -305,12 +305,11 @@ const TRADE_ASSET = String.raw`(?:btc|eth|shares?|coins?|units?)`;
 const OWN_QUANTITY_PATTERN = new RegExp(String.raw`\bown\s+${TRADE_QUANTITY}\s*${TRADE_ASSET}\b`, 'i');
 const BOUGHT_SOLD_HOLDING_SOURCE = String.raw`\b(?:bought|sold|holding)\s+${TRADE_QUANTITY}\s*${TRADE_ASSET}\b`;
 const FIRST_PERSON_SUBJECT = /\b(?:i|we|my|our|mine|ours)\b/i;
-const TRAILING_TRADE_PUNCTUATION = /[\s:;,.\u2013\u2014\u2026-]+$/u;
-/** Trailing parenthetical, stripped only when it is a ticker from the actors tab. */
-const TRAILING_TRADE_PARENTHETICAL = /^(.*\S)\s*\(\s*([A-Z][A-Z0-9]{0,7})\s*\)\s*$/u;
-const TRAILING_TRADE_FORM = /\s+\d{1,2}-[A-Za-z]{1,3}\s*$/u;
-const TRAILING_TRADE_POSSESSIVE = /['’]s$/u;
-const TRAILING_TRADE_ADVERB = /\s+also\s*$/i;
+/** Spreadsheet cells stay well below this. Longer privacy input fails closed. */
+const MAX_PRIVACY_CONTENT_LENGTH = 100_000;
+/** Nested `()`, `[]`, or `{}` deeper than this fails closed. */
+const MAX_BRACKET_DEPTH = 32;
+const TRAILING_PUNCTUATION_CHARS = new Set([':', ';', ',', '.', '-', '\u2013', '\u2014', '\u2026']);
 const NON_PERSON_POSSESSIVE = new Set([
   'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
   'today', 'yesterday', 'tomorrow',
@@ -328,26 +327,114 @@ function clauseImmediatelyBefore(textBefore: string): string {
   return textBefore;
 }
 
-function stripActorsTicker(text: string, tickers?: ReadonlySet<string>): string {
-  if (!tickers || tickers.size === 0) return text;
-  const match = text.match(TRAILING_TRADE_PARENTHETICAL);
-  if (!match) return text;
-  if (!tickers.has(match[2]!)) return text;
-  return match[1]!;
+function isAsciiSpace(char: string): boolean {
+  return char === ' ' || char === '\t' || char === '\n' || char === '\r' || char === '\f' || char === '\v';
+}
+
+function skipTrailingSpace(text: string, end: number): number {
+  let i = end;
+  while (i > 0 && isAsciiSpace(text[i - 1]!)) i -= 1;
+  return i;
+}
+
+function consumeTrailingPunctuation(text: string, end: number): number {
+  let i = end;
+  while (i > 0) {
+    const char = text[i - 1]!;
+    if (isAsciiSpace(char) || TRAILING_PUNCTUATION_CHARS.has(char)) {
+      i -= 1;
+      continue;
+    }
+    break;
+  }
+  return i;
+}
+
+function consumeTrailingPossessive(text: string, end: number): number {
+  if (end >= 2 && (text[end - 2] === "'" || text[end - 2] === '’') && text[end - 1] === 's') {
+    return end - 2;
+  }
+  return end;
+}
+
+function consumeTrailingAdverb(text: string, end: number): number {
+  const i = skipTrailingSpace(text, end);
+  if (i < 4) return end;
+  const word = text.slice(i - 4, i);
+  if (word.toLowerCase() !== 'also') return end;
+  const before = i - 4;
+  if (before === 0 || !isAsciiSpace(text[before - 1]!)) return end;
+  return skipTrailingSpace(text, before);
+}
+
+function consumeTrailingForm(text: string, end: number): number {
+  let i = skipTrailingSpace(text, end);
+  let letters = 0;
+  while (i > 0 && letters < 3 && /[A-Za-z]/.test(text[i - 1]!)) {
+    i -= 1;
+    letters += 1;
+  }
+  if (letters < 1 || i === 0 || text[i - 1] !== '-') return end;
+  i -= 1;
+  let digits = 0;
+  while (i > 0 && digits < 2 && text[i - 1]! >= '0' && text[i - 1]! <= '9') {
+    i -= 1;
+    digits += 1;
+  }
+  if (digits < 1 || i === 0 || !isAsciiSpace(text[i - 1]!)) return end;
+  return skipTrailingSpace(text, i);
+}
+
+function consumeTrailingTicker(text: string, end: number, tickers?: ReadonlySet<string>): number {
+  if (!tickers || tickers.size === 0) return end;
+  let i = skipTrailingSpace(text, end);
+  if (i === 0 || text[i - 1] !== ')') return end;
+  i -= 1;
+  i = skipTrailingSpace(text, i);
+  const tickerEnd = i;
+  while (i > 0 && tickerEnd - i < 8 && /[A-Z0-9]/.test(text[i - 1]!)) i -= 1;
+  const ticker = text.slice(i, tickerEnd);
+  if (!/^[A-Z][A-Z0-9]{0,7}$/.test(ticker) || !tickers.has(ticker)) return end;
+  i = skipTrailingSpace(text, i);
+  if (i === 0 || text[i - 1] !== '(') return end;
+  i -= 1;
+  const before = skipTrailingSpace(text, i);
+  if (before === 0) return end;
+  return before;
+}
+
+function maxBracketDepth(text: string): number {
+  let depth = 0;
+  let max = 0;
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i]!;
+    if (char === '(' || char === '[' || char === '{') {
+      depth += 1;
+      if (depth > max) max = depth;
+      if (max > MAX_BRACKET_DEPTH) return max;
+    } else if ((char === ')' || char === ']' || char === '}') && depth > 0) {
+      depth -= 1;
+    }
+  }
+  return max;
+}
+
+function privacyInputExceedsBounds(text: string): boolean {
+  return text.length > MAX_PRIVACY_CONTENT_LENGTH || maxBracketDepth(text) > MAX_BRACKET_DEPTH;
 }
 
 function stripTradeSubjectFiller(text: string, tickers?: ReadonlySet<string>): string {
-  let rest = text;
-  let previous = '';
-  while (rest !== previous) {
-    previous = rest;
-    rest = stripActorsTicker(rest, tickers)
-      .replace(TRAILING_TRADE_FORM, '')
-      .replace(TRAILING_TRADE_ADVERB, '')
-      .replace(TRAILING_TRADE_PUNCTUATION, '')
-      .replace(TRAILING_TRADE_POSSESSIVE, '');
+  let end = text.length;
+  while (end > 0) {
+    const before = end;
+    end = consumeTrailingTicker(text, end, tickers);
+    end = consumeTrailingForm(text, end);
+    end = consumeTrailingAdverb(text, end);
+    end = consumeTrailingPunctuation(text, end);
+    end = consumeTrailingPossessive(text, end);
+    if (end === before) break;
   }
-  return rest;
+  return text.slice(0, end);
 }
 
 /**
@@ -532,6 +619,9 @@ export function isPrivacyViolatingFieldName(key: string): string | null {
 }
 
 export function isPrivacyViolatingContent(text: string, options?: PrivacyCheckOptions): string | null {
+  if (privacyInputExceedsBounds(text)) {
+    return `Content appears to contain personal portfolio/trading data`;
+  }
   const institutions = options?.publicInstitutions;
   const tickers = options?.publicTickers;
   if (possessiveHoldingIsPersonal(text, institutions) || tradeQuantityIsPersonal(text, institutions, tickers)) {

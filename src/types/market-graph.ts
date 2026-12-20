@@ -79,6 +79,20 @@ export interface EventSourceRef {
   url?: string;
 }
 
+/** One live fact-check. Times stay UTC on the dataset; the site formats US Eastern. */
+export interface EventVerificationCheck {
+  id: string;
+  /** Public display name, or `Unknown` when the server returned null. Never an id or email. */
+  verifierName: string;
+  conclusion: EventStatus;
+  confidence: number;
+  /** UTC ISO timestamp from the API. */
+  verifiedAt: string;
+  verifiedAtMs: number;
+  displayTimeEt: string;
+  shortText: string;
+}
+
 export interface MarketEventNode {
   id: string;
   kind: 'event';
@@ -115,6 +129,12 @@ export interface MarketEventNode {
   sources: EventSourceRef[];
   addedBy: 'sheet' | 'user' | 'search' | 'import';
   createdAt: string;
+  /** v3 creator display name. Absent on the JSON feed. */
+  createdByName?: string;
+  /** Latest live verification, or null when the mover has none. Absent on the JSON feed. */
+  latestVerification?: EventVerificationCheck | null;
+  /** Full live verification history, newest first. Absent on the JSON feed. */
+  verificationHistory?: EventVerificationCheck[];
 }
 
 export interface DateGraphNode {

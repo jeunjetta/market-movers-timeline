@@ -7,7 +7,14 @@ import { afterEach, describe, it } from 'node:test';
 import { DuckDBInstance } from '@duckdb/node-api';
 import { DuckDbStore, type DuckDbStoreConfig, type InstanceLike } from '../server/duckdb-store.js';
 import { applyV3Schema, loadV3Sheet } from '../server/v3-sheet-loader.js';
-import { btcMoveFromBars, mapV3ToDataset, publicActorName } from '../src/lib/v3-dataset-map.js';
+import {
+  btcMoveFromBars,
+  displayActorName,
+  mapV3ToDataset,
+  publicActorName,
+  UNKNOWN_DISPLAY_NAME,
+  verificationChecksForMover,
+} from '../src/lib/v3-dataset-map.js';
 
 const memoryConfig: DuckDbStoreConfig = {
   backend: 'duckdb-memory',
@@ -122,6 +129,75 @@ describe('v3 dataset map helpers', () => {
     assert.equal(publicActorName(null), null);
   });
 
+  it('falls back to Unknown and never to an id or email', () => {
+    assert.equal(displayActorName('Market Hound'), 'Market Hound');
+    assert.equal(displayActorName('Karin'), 'Karin');
+    assert.equal(displayActorName(null), UNKNOWN_DISPLAY_NAME);
+    assert.equal(displayActorName('desk@example.com'), UNKNOWN_DISPLAY_NAME);
+    assert.equal(displayActorName('desk＠example.com'), UNKNOWN_DISPLAY_NAME);
+    assert.equal(displayActorName('  Shiny Coin  '), 'Shiny Coin');
+  });
+
+  it('returns latest verification first, with conclusion and confidence', () => {
+    const checks = verificationChecksForMover('m-move', [
+      {
+        id: 'ver-old',
+        id_mover: 'm-move',
+        conclusion: 'pending',
+        confidence: 40,
+        verified_at: '2026-12-01T12:00:00Z',
+        verified_by_name: 'Market Hound',
+        short_text: 'Older check',
+      },
+      {
+        id: 'ver-new',
+        id_mover: 'm-move',
+        conclusion: 'confirmed',
+        confidence: 90,
+        verified_at: '2026-12-02T12:00:00Z',
+        verified_by_name: 'Karin',
+        short_text: 'Latest check',
+      },
+      {
+        id: 'ver-mail',
+        id_mover: 'm-move',
+        conclusion: 'pending',
+        confidence: 10,
+        verified_at: '2026-12-01T11:00:00Z',
+        verified_by_name: 'desk@example.com',
+      },
+      {
+        id: 'ver-staged',
+        id_mover: 'm-move',
+        conclusion: 'refuted',
+        confidence: 10,
+        verified_at: '2026-12-03T12:00:00Z',
+        verified_by_name: 'Hidden desk',
+        staging: 'review',
+      },
+      {
+        id: 'ver-bad-confidence',
+        id_mover: 'm-move',
+        conclusion: 'pending',
+        confidence: 140,
+        verified_at: '2026-12-01T10:00:00Z',
+        verified_by_name: 'Karin',
+      },
+    ]);
+    assert.deepEqual(
+      checks.map((check) => check.id),
+      ['ver-new', 'ver-old', 'ver-mail']
+    );
+    assert.equal(checks[0]?.verifierName, 'Karin');
+    assert.equal(checks[0]?.conclusion, 'confirmed');
+    assert.equal(checks[0]?.confidence, 90);
+    assert.equal(checks[0]?.verifiedAt, '2026-12-02T12:00:00Z');
+    assert.match(checks[0]?.displayTimeEt ?? '', /(?:EST|EDT)/);
+    assert.equal(checks[2]?.verifierName, UNKNOWN_DISPLAY_NAME);
+    assert.equal(JSON.stringify(checks).includes('desk@example.com'), false);
+    assert.equal(JSON.stringify(checks).includes('Hidden desk'), false);
+  });
+
   it('returns null BTC moves when the horizon bar is missing', () => {
     const start = Date.parse('2026-12-01T10:00:00.000Z');
     const bars = [{ tsMs: start, close: 100 }];
@@ -184,11 +260,25 @@ describe('v3 dataset map from fixture CSVs', () => {
     assert.deepEqual(moved.entities, ['Federal Reserve']);
     assert.equal(moved.sources[0]?.url, 'https://example.com/live');
     assert.match(moved.displayTimeAedt, /AEDT/);
+    assert.equal(moved.createdByName, 'Market Hound');
+    assert.equal(moved.latestVerification?.verifierName, 'Market Hound');
+    assert.equal(moved.latestVerification?.conclusion, 'confirmed');
+    assert.equal(moved.latestVerification?.confidence, 90);
+    assert.deepEqual(
+      moved.verificationHistory?.map((check) => check.id),
+      ['ver-new', 'ver-old']
+    );
+    assert.equal(moved.verificationHistory?.[1]?.conclusion, 'pending');
+    assert.equal(moved.verificationHistory?.[1]?.confidence, 40);
+    assert.match(moved.latestVerification?.displayTimeEt ?? '', /(?:EST|EDT)/);
 
     const impact = dataset.events.find((event) => event.id === 'm-impact')!;
     assert.equal(impact.category, 'filing');
     assert.equal(impact.severity, 'medium');
     assert.equal(impact.status, 'unverified');
+    assert.equal(impact.createdByName, 'Market Hound');
+    assert.equal(impact.latestVerification, null);
+    assert.deepEqual(impact.verificationHistory, []);
     assert.equal(impact.btcMove1hPct, null);
     assert.equal(impact.btcMove24hPct, null);
     assert.equal(impact.priceMoves[0]?.priceDeltaPct, 1.4);
@@ -218,6 +308,9 @@ describe('v3 dataset map from fixture CSVs', () => {
     assert.equal(serialized.includes('Hidden source'), false);
     assert.equal(serialized.includes('whoBenefits'), true);
     assert.equal(serialized.includes('isCommentary'), true);
+    assert.equal(serialized.includes('created_by'), false);
+    assert.equal(serialized.includes('verified_by'), false);
+    assert.equal(serialized.includes('act-market-hound'), false);
   });
 
   it('drops staged rows even when a caller passes them in', () => {
@@ -258,8 +351,79 @@ describe('v3 dataset map from fixture CSVs', () => {
     assert.equal(dataset.events[0]?.severity, 'unknown');
     assert.equal(dataset.events[0]?.whoBenefits, '');
     assert.equal(dataset.events[0]?.isCommentary, false);
+    assert.equal(dataset.events[0]?.createdByName, UNKNOWN_DISPLAY_NAME);
     assert.equal(JSON.stringify(dataset).includes('visitor@example.com'), false);
     assert.equal(JSON.stringify(dataset).includes('secret'), false);
+  });
+
+  it('maps creator and verifier names, and hides email-like names', () => {
+    const dataset = mapV3ToDataset({
+      movers: [
+        {
+          id: 'm-bot',
+          start_at: '2026-12-02T10:00:00Z',
+          short_text: 'Bot headline',
+          long_text: 'Bot body',
+          type: 'announcement',
+          created_by_name: 'Market Hound',
+        },
+        {
+          id: 'm-mail',
+          start_at: '2026-12-03T10:00:00Z',
+          short_text: 'Mail headline',
+          long_text: 'Mail body',
+          type: 'announcement',
+          created_by_name: 'desk@example.com',
+        },
+        {
+          id: 'm-null',
+          start_at: '2026-12-04T10:00:00Z',
+          short_text: 'Null headline',
+          long_text: 'Null body',
+          type: 'announcement',
+          created_by_name: null,
+        },
+      ],
+      priceMoves: [],
+      edges: [],
+      actors: [],
+      sources: [],
+      verified: [
+        {
+          id: 'ver-bot',
+          id_mover: 'm-bot',
+          conclusion: 'confirmed',
+          confidence: 88,
+          verified_at: '2026-12-02T15:00:00Z',
+          verified_by_name: 'Shiny Coin',
+          short_text: 'Bot check',
+        },
+        {
+          id: 'ver-mail',
+          id_mover: 'm-mail',
+          conclusion: 'pending',
+          confidence: 20,
+          verified_at: '2026-12-03T15:00:00Z',
+          verified_by_name: null,
+        },
+      ],
+      eventGroups: [],
+      priceBars: [],
+      nowMs: Date.parse('2026-12-10T00:00:00.000Z'),
+    });
+    const bot = dataset.events.find((event) => event.id === 'm-bot')!;
+    const mail = dataset.events.find((event) => event.id === 'm-mail')!;
+    const missing = dataset.events.find((event) => event.id === 'm-null')!;
+    assert.equal(bot.createdByName, 'Market Hound');
+    assert.equal(bot.latestVerification?.verifierName, 'Shiny Coin');
+    assert.equal(bot.latestVerification?.conclusion, 'confirmed');
+    assert.equal(bot.latestVerification?.confidence, 88);
+    assert.equal(mail.createdByName, UNKNOWN_DISPLAY_NAME);
+    assert.equal(mail.latestVerification?.verifierName, UNKNOWN_DISPLAY_NAME);
+    assert.equal(missing.createdByName, UNKNOWN_DISPLAY_NAME);
+    const serialized = JSON.stringify(dataset);
+    assert.equal(serialized.includes('desk@example.com'), false);
+    assert.equal(serialized.includes('act-'), false);
   });
 
   it('keeps severity on potential_impact when a large linked move is present', () => {
@@ -302,18 +466,21 @@ describe('v3 dataset map from fixture CSVs', () => {
           id: 'ver-a',
           id_mover: 'm-low',
           conclusion: 'pending',
+          confidence: 40,
           verified_at: '2026-12-01T12:00:00Z',
         },
         {
           id: 'ver-b',
           id_mover: 'm-low',
           conclusion: 'inconclusive',
+          confidence: 55,
           verified_at: '2026-12-01T12:00:00Z',
         },
         {
           id: 'ver-bad',
           id_mover: 'm-low',
           conclusion: 'maybe',
+          confidence: 10,
           verified_at: 'not-a-time',
         },
       ],

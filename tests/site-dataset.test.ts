@@ -171,8 +171,13 @@ describe('site dataset read flag', () => {
     );
     assert.equal(mapped.events[0]?.btcMove1hPct, 1);
     assert.equal(mapped.events[0]?.status, 'confirmed');
+    assert.equal(mapped.events[0]?.createdByName, 'Market Hound');
+    assert.equal(mapped.events[0]?.latestVerification?.verifierName, 'Market Hound');
+    assert.equal(mapped.events[0]?.latestVerification?.conclusion, 'confirmed');
+    assert.equal(mapped.events[0]?.latestVerification?.confidence, 90);
     assert.equal(JSON.stringify(mapped).includes('staging_note'), false);
     assert.equal(JSON.stringify(mapped).includes('hold mover'), false);
+    assert.equal(JSON.stringify(mapped).includes('created_by'), false);
 
     const base = await listen(store);
     const graphRes = await fetch(`${base}/api/market/graph`);

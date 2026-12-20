@@ -33,7 +33,58 @@ export function formatEasternClock(value: number | string | Date | null | undefi
   return `${month} ${day}, ${year} ${hour}:${minute} ${dayPeriod} ${timeZoneName}`;
 }
 
-/** Compact build/schema label, e.g. `v1.0.0+abc1234 · s16`. */
+export const SYDNEY_ZONE = 'Australia/Sydney';
+
+const SYDNEY_PARTS = new Intl.DateTimeFormat('en-AU', {
+  timeZone: SYDNEY_ZONE,
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  hour12: true,
+  timeZoneName: 'short',
+});
+
+function instantMs(value: number | string | Date | null | undefined): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const ms = value instanceof Date ? value.getTime() : typeof value === 'number' ? value : Date.parse(value);
+  if (!Number.isFinite(ms)) return null;
+  const date = new Date(ms);
+  return Number.isFinite(date.getTime()) ? ms : null;
+}
+
+/** Sydney abbreviation for one instant, from Intl (`AEST` or `AEDT`). */
+export function sydneyZoneAbbr(value: number | string | Date | null | undefined): string {
+  const ms = instantMs(value);
+  if (ms === null) return '';
+  const name = SYDNEY_PARTS.formatToParts(new Date(ms)).find((part) => part.type === 'timeZoneName')?.value;
+  return name ?? '';
+}
+
+/**
+ * Format an instant in Australia/Sydney with the abbreviation Intl returns for that date.
+ * Returns `—` when the instant is invalid.
+ */
+export function formatSydneyClock(value: number | string | Date | null | undefined): string {
+  const ms = instantMs(value);
+  if (ms === null) return NO_TIME;
+  const parts: Record<string, string> = {};
+  for (const part of SYDNEY_PARTS.formatToParts(new Date(ms))) parts[part.type] = part.value;
+  const { month, day, year, hour, minute, dayPeriod, timeZoneName } = parts;
+  if (!month || !day || !year || !hour || !minute || !dayPeriod || !timeZoneName) return NO_TIME;
+  return `${day} ${month} ${year}, ${hour}:${minute} ${dayPeriod} ${timeZoneName}`;
+}
+
+/** Ledger CSV header for the Sydney column, derived from the rows being exported. */
+export function sydneyCsvHeader(timestamps: readonly number[]): string {
+  const abbrs = [...new Set(timestamps.map((ms) => sydneyZoneAbbr(ms)).filter(Boolean))].sort();
+  if (abbrs.length === 1) return `Date/time (${abbrs[0]})`;
+  if (abbrs.length > 1) return `Date/time (${abbrs.join('/')})`;
+  return 'Date/time (Australia/Sydney)';
+}
+
+/** Compact build/schema label, e.g. `v1.0.0+abc1234 · s17`. */
 export function formatBuildLabel(meta: Pick<MarketGraphMeta, 'buildVersion' | 'schemaVersion'> | null | undefined): string {
   if (!meta) return NO_TIME;
   return `${meta.buildVersion} · s${meta.schemaVersion}`;

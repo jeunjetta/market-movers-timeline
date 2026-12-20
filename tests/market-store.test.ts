@@ -29,13 +29,15 @@ const sentinel: MarketEventNode = {
   category: 'hack',
   rawCategory: 'hack',
   impactDirection: 'negative',
-  severity: 4,
+  severity: 'high',
   btcPriceAtTime: 50000,
   btcMove1hPct: -1.5,
   btcMove24hPct: -4.25,
   actorRaw: 'Binance',
   summary: 'Sentinel kept across boot',
-  whoBenefits: '—',
+  perceivedImpactPathway: '',
+  actorSkews: [],
+  priceMoves: [],
   entities: ['Binance'],
   sources: [],
   addedBy: 'user',
@@ -45,7 +47,7 @@ const sentinel: MarketEventNode = {
 fs.writeFileSync(
   dataFile,
   JSON.stringify({
-    version: 16,
+    version: 17,
     updatedAt: '2026-12-01T00:00:00.000Z',
     events: [sentinel],
     edges: [
@@ -82,7 +84,9 @@ describe('store boot', () => {
     assert.equal(booted.events[0]?.id, 'sentinel-kept');
     assert.equal(booted.events[0]?.btcMove24hPct, -4.25);
     assert.equal(booted.edges.length, 0);
-    assert.ok(booted.version >= 16);
+    assert.ok(booted.version >= 17);
+    assert.equal('whoBenefits' in (booted.events[0] ?? {}), false);
+    assert.equal('isCommentary' in (booted.events[0] ?? {}), false);
   });
 });
 
@@ -103,7 +107,7 @@ describe('market graph mutations', () => {
         btcPriceAtTime: '$42,000.4' as unknown as number,
         btcMove1hPct: '-1.25%' as unknown as number,
         btcMove24hPct: 0,
-        severity: 0 as MarketEventNode['severity'],
+        severity: 0 as unknown as MarketEventNode['severity'],
         entities: [' Federal Reserve ', ''],
         summary: 'Desk added catalyst',
       },
@@ -116,7 +120,7 @@ describe('market graph mutations', () => {
     );
 
     assert.equal(event.impactDirection, 'mixed');
-    assert.equal(event.severity, 1);
+    assert.equal(event.severity, 'unknown');
     assert.equal(event.btcPriceAtTime, 42000.4);
     assert.equal(event.btcMove1hPct, -1.25);
     assert.deepEqual(event.entities, ['Federal Reserve']);
@@ -147,10 +151,10 @@ describe('market graph mutations', () => {
       date: '2026-12-13',
       btcMove24hPct: 1.5,
       btcPriceAtTime: 500,
-      severity: 99 as MarketEventNode['severity'],
+      severity: 99 as unknown as MarketEventNode['severity'],
     });
     assert.equal(positive.event.impactDirection, 'positive');
-    assert.equal(positive.event.severity, 5);
+    assert.equal(positive.event.severity, 'high');
     assert.equal(positive.event.displayTimeEt, 'Sun 13 Dec 2026 07:00 EST');
 
     const summer = marketGraphStore.addEvent({
@@ -329,7 +333,7 @@ describe('market graph mutations', () => {
     assert.ok(saved);
     assert.equal(saved.btcMove24hPct, -12.5);
     assert.equal(saved.btcMove1hPct, -3.2);
-    assert.equal(saved.severity, 5);
+    assert.equal(saved.severity, 'high');
     assert.equal(saved.displayTimeEt, 'Sun 6 Dec 2026 13:00 EST');
     assert.equal(imported.addedEdges, 3);
     assert.ok(imported.dataset.edges.some((edge) => edge.id === 'edge-structured'));

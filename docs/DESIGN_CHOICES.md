@@ -75,6 +75,11 @@ Node Full-Stack Server (server.ts → server/index.ts)
   7. **Delta-fetch for `price_bars`**: Subsequent fetches only request bars newer than the latest stored timestamp per ticker, falling back gracefully to full fetch if the DB is empty or disconnected.
 - **Consequences**: Historical price bars are durable and queryable without hitting upstream APIs. The schema supports future features (community submissions after Clerk auth #48, multi-ticker correlation analysis) while remaining compatible with local DuckPGQ graph algorithms. See `docs/SCHEMA.md` for full DDL, environment variable reference, and example queries.
 
+### ADR-010: v3 rows mapped onto the timeline dataset
+- **Context**: The site dataset still comes from the spreadsheet JSON feed. T5 (#103) adds a pure mapper so live v3 rows can become that dataset. Karin confirmed Code Ninja's field map.
+- **Decision**: `src/lib/v3-dataset-map.ts` maps live rows only. Severity is `movers.potential_impact` (`high` / `medium` / `low` / `unknown`); a null value becomes `unknown` and the UI hides that badge. Severity is never derived from a price percent. Category is `movers.type` as-is. `event_groups` stay a separate grouping filter. Moves are `price_delta_pct` of live `price_move` rows linked by `triggered_by`, plus BTC 1h and 24h percents from `price_bars` at the mover time; missing bars stay null and the UI hides empty values. The dataset has no `whoBenefits` or `isCommentary`. The UI shows `perceived_impact_pathway` and the skew on live `involves` edges. Status is the latest live `verified.conclusion`, or `unverified`. Sydney labels use `Australia/Sydney` and the abbreviation Intl returns for that instant.
+- **Consequences**: The mapper does no I/O. Switching the site onto v3 stays a later change (#104).
+
 ### ADR-009: How `price_move` Columns Are Calculated
 - **Context**: `price_move` stores a measured move in a ticker (see `docs/SCHEMA.md`), but the docs did not fix how its price columns are derived, how a point-in-time row sets its bounds, how timestamps are written in the source Google Sheet, or how a row is withdrawn. Karin approved the rules below on 19 Dec 2026. This record does not replace ADR-002. ADR-002 still governs the live chart's Coinbase `6h` and `1h` candles.
 - **Decision**:

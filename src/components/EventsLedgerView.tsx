@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, Download, ExternalLink } from 'lucide-react';
 import {
-  CATEGORY_META,
+  categoryMeta,
+  severityRank,
   type DisplayTimezone,
   type MarketEventNode,
   type MarketGraphEdge,
@@ -57,7 +58,7 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
         case 'move24h':
           return ((a.btcMove24hPct ?? -999) - (b.btcMove24hPct ?? -999)) * dir;
         case 'severity':
-          return (a.severity - b.severity) * dir;
+          return (severityRank(a.severity) - severityRank(b.severity)) * dir;
       }
     });
   }, [events, sortKey, sortDir]);
@@ -73,8 +74,9 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
 
   const exportCsv = () => {
     const selectedHeader = ledgerCsvTimes(
-      sortedEvents[0] ?? { displayTimeUtc: '', displayTimeAedt: '', displayTimeEt: '' },
-      timezone
+      sortedEvents[0] ?? { displayTimeUtc: '', displayTimeAedt: '', displayTimeEt: '', timestampMs: Number.NaN },
+      timezone,
+      sortedEvents.map((event) => event.timestampMs)
     ).selectedHeader;
     const headers = [
       selectedHeader,
@@ -82,7 +84,7 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
       'Event',
       'Category',
       'Actor / player',
-      'Who benefits / competing solution',
+      'Perceived impact pathway',
       'BTC price at the time',
       'BTC move after 1h (%)',
       'BTC move after 24h (%)',
@@ -99,7 +101,9 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
         e.summary,
         e.rawCategory,
         e.actorRaw || e.entities.join('; '),
-        e.whoBenefits,
+        [e.perceivedImpactPathway, ...(e.actorSkews ?? []).map((item) => `${item.name}: ${item.skew}`)]
+          .filter(Boolean)
+          .join(' · '),
         e.btcPriceAtTime !== null ? e.btcPriceAtTime.toString() : '',
         e.btcMove1hPct !== null ? `${e.btcMove1hPct}%` : '',
         e.btcMove24hPct !== null ? `${e.btcMove24hPct}%` : '',
@@ -165,7 +169,7 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
                   Date ({timezone}) {renderSortIcon('timestamp')}
                 </button>
               </th>
-              <th className="py-2.5 px-3 min-w-[260px]">Event & Who Benefits</th>
+              <th className="py-2.5 px-3 min-w-[260px]">Event & pathway</th>
               <th className="py-2.5 px-3 whitespace-nowrap">Category</th>
               <th className="py-2.5 px-3 min-w-[150px]">Players / Entities</th>
               <th className="py-2.5 px-3 text-right whitespace-nowrap">
@@ -189,7 +193,7 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
           </thead>
           <tbody className="divide-y divide-[#EDF1F5] text-xs">
             {sortedEvents.map((ev) => {
-              const cat = CATEGORY_META[ev.category];
+              const cat = categoryMeta(ev.category);
               const isSelected = selectedEventId === ev.id;
               const isCompared = compareEventIds.includes(ev.id);
               const links = linkCountByEvent.get(ev.id) ?? 0;
@@ -220,10 +224,18 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
                     <div className="text-[11px] text-[#526478] mt-0.5 line-clamp-2" title={ev.summary || undefined}>
                       {ev.summary}
                     </div>
-                    {ev.whoBenefits && (
+                    {ev.perceivedImpactPathway && (
                       <div className="text-[10.5px] text-[#0F766E] mt-1 line-clamp-1">
-                        Benefits: {ev.whoBenefits}
+                        {ev.perceivedImpactPathway}
                       </div>
+                    )}
+                    {(ev.actorSkews?.length ?? 0) > 0 && (
+                      <div className="text-[10.5px] text-[#2546A6] mt-0.5 line-clamp-1">
+                        {ev.actorSkews.map((item) => `${item.name}: ${item.skew}`).join(' · ')}
+                      </div>
+                    )}
+                    {ev.severity !== 'unknown' && (
+                      <div className="text-[10.5px] text-[#2546A6] mt-0.5">Impact {ev.severity}</div>
                     )}
                   </td>
 
@@ -268,7 +280,7 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
                           : 'text-[#64748B]'
                     }`}
                   >
-                    {formatPct(ev.btcMove1hPct)}
+                    {ev.btcMove1hPct === null ? '' : formatPct(ev.btcMove1hPct)}
                   </td>
 
                   <td
@@ -280,7 +292,7 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
                           : 'text-[#64748B]'
                     }`}
                   >
-                    {formatPct(ev.btcMove24hPct)}
+                    {ev.btcMove24hPct === null ? '' : formatPct(ev.btcMove24hPct)}
                   </td>
 
                   <td className="py-2.5 px-3 text-center font-mono text-[11px] text-[#526478] align-top">

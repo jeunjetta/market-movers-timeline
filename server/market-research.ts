@@ -6,6 +6,7 @@ import type {
   SearchEventCandidate,
   WebResearchResult,
 } from '../src/types/market-graph.js';
+import { normalizeSeverity } from '../src/types/market-graph.js';
 import { normalizeCategory } from './seed-market-data.js';
 
 const VALID_DIRECTIONS = new Set<ImpactDirection>(['negative', 'positive', 'mixed']);
@@ -92,9 +93,7 @@ export function sanitizeResearchCandidates(
     const dirRaw = String(rec.impactDirection ?? 'negative').toLowerCase() as ImpactDirection;
     const impactDirection: ImpactDirection = VALID_DIRECTIONS.has(dirRaw) ? dirRaw : 'negative';
 
-    const sevNum = Number(rec.severity ?? 3);
-    const severity = (Math.min(5, Math.max(1, Math.round(Number.isFinite(sevNum) ? sevNum : 3))) ||
-      3) as 1 | 2 | 3 | 4 | 5;
+    const severity = normalizeSeverity(rec.severity ?? 3);
 
     const btcPriceAtTime =
       typeof rec.btcPriceAtTime === 'number' && Number.isFinite(rec.btcPriceAtTime) && rec.btcPriceAtTime > 0
@@ -149,8 +148,8 @@ export function sanitizeResearchCandidates(
       btcMove1hPct,
       btcMove24hPct,
       summary: String(rec.summary ?? '').trim().slice(0, 400) || clippedTitle,
-      whoBenefits:
-        String(rec.whoBenefits ?? '').trim().slice(0, 240) ||
+      perceivedImpactPathway:
+        String(rec.perceivedImpactPathway ?? rec.whoBenefits ?? '').trim().slice(0, 240) ||
         'Market participants positioned for the shift in liquidity or policy.',
       entities,
       suggestedLinks,
@@ -174,7 +173,7 @@ export async function researchMarketEventOnline(
   const ai = createGeminiClient(apiKey);
   // Provide top 40 high-severity / recent events as linkable anchors
   const anchorEvents = [...existingEvents]
-    .filter((e) => e.severity >= 4)
+    .filter((e) => e.severity === 'high')
     .slice(-40);
   const existingCatalog = anchorEvents
     .map((e) => `- ${e.id} | ${e.date} | ${e.shortLabel} (${e.category})`)
@@ -201,12 +200,12 @@ Instructions:
       "date": "YYYY-MM-DD",
       "category": "macro-fed | macro-europe | market-liquidation | etf-flows | payments-rails | policy-regulation | security-regulation | hack | on-chain-whale | corporate | ipo | stocks | exchange-rules | derivatives | banking | politics",
       "impactDirection": "negative | positive | mixed",
-      "severity": 4,
+      "severity": "high",
       "btcPriceAtTime": 62000,
       "btcMove1hPct": -1.5,
       "btcMove24hPct": -4.2,
       "summary": "2-sentence factual summary of what happened.",
-      "whoBenefits": "Who benefits, competing solutions, or market transmission mechanism.",
+      "perceivedImpactPathway": "Perceived impact pathway, or the market transmission mechanism.",
       "entities": ["Entity 1", "Entity 2"],
       "suggestedLinks": [
         {

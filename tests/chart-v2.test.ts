@@ -32,7 +32,7 @@ const ev = (
   id: string,
   category: MarketEventNode['category'],
   day: number,
-  severity: Ev['severity'] = 3,
+  severity: Ev['severity'] = 'medium',
   move: number | null = null
 ): Ev => ({
   id,
@@ -125,7 +125,7 @@ describe('progressive marker density', () => {
         'e' + i,
         'stocks',
         i + 1,
-        (i === 0 ? 4 : (i % 5) + 1) as Ev['severity'],
+        (i === 0 ? 'high' : i % 2 === 0 ? 'medium' : 'low') as Ev['severity'],
         i === 0 ? -9 : null
       )
     );

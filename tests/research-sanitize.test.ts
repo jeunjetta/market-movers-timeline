@@ -61,7 +61,7 @@ describe('research response sanitising', () => {
           btcMove1hPct: -1.234,
           btcMove24hPct: Number.NaN,
           summary: '',
-          whoBenefits: '',
+          perceivedImpactPathway: '',
           entities: [' Binance ', '', 'Coinbase'],
           suggestedLinks: [
             { targetEventId: 'evt-anchor', direction: 'incoming', type: 'sideways', reason: 'C'.repeat(200) },
@@ -83,12 +83,12 @@ describe('research response sanitising', () => {
     assert.equal(first.date, '2026-12-05');
     assert.equal(first.category, 'hack');
     assert.equal(first.impactDirection, 'negative');
-    assert.equal(first.severity, 5);
+    assert.equal(first.severity, 'high');
     assert.equal(first.btcPriceAtTime, 41679);
     assert.equal(first.btcMove1hPct, -1.23);
     assert.equal(first.btcMove24hPct, null);
     assert.equal(first.summary, first.title);
-    assert.match(first.whoBenefits, /Market participants/);
+    assert.match(first.perceivedImpactPathway, /Market participants/);
     assert.deepEqual(first.entities, ['Binance', 'Coinbase']);
     assert.equal(first.suggestedLinks.length, 1);
     assert.equal(first.suggestedLinks[0]?.targetEventId, 'evt-anchor');
@@ -96,14 +96,14 @@ describe('research response sanitising', () => {
     assert.equal(first.suggestedLinks[0]?.direction, 'incoming');
     assert.equal(first.suggestedLinks[0]?.type, 'preceded');
     assert.equal(first.suggestedLinks[0]?.reason.length, 140);
-    assert.equal(candidates[1]?.severity, 1);
+    assert.equal(candidates[1]?.severity, 'unknown');
     assert.equal(candidates[1]?.btcPriceAtTime, null);
     assert.equal(candidates[1]?.btcMove24hPct, 2);
 
     const fromEventsKey = sanitizeResearchCandidates({ events: [{ title: 'From events', date: '2026-12-01' }] }, []);
     assert.equal(fromEventsKey[0]?.title, 'From events');
     const fromArray = sanitizeResearchCandidates([{ title: 'From array', date: '2026-12-02', severity: Number.NaN }], []);
-    assert.equal(fromArray[0]?.severity, 3);
+    assert.equal(fromArray[0]?.severity, 'unknown');
     assert.deepEqual(sanitizeResearchCandidates(null, []), []);
   });
 

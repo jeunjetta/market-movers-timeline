@@ -6,7 +6,7 @@ Canonical vocabulary for **MarketMoversTimeline**. Use these exact terms in UI c
 
 | Term | Meaning | Code Symbol / Location |
 | --- | --- | --- |
-| **Market Event Node** | A dated market catalyst (occurred or scheduled) with optional Coinbase BTC price, `1h Δ`, `24h Δ`, severity (`1–5`), category, entities, and source links. | `MarketEventNode` (`src/types/market-graph.ts`) |
+| **Market Event Node** | A dated market catalyst with optional Coinbase BTC price, `1h Δ`, `24h Δ`, severity (`high` / `medium` / `low` / `unknown`), category, entities, and source links. v3 movers map through `mapV3ToDataset`. | `MarketEventNode` (`src/types/market-graph.ts`) |
 | **Date Node** | A calendar-day graph node (`date:YYYY-MM-DD`) connecting all events that occurred on the same date via `occurred_on` edges. | `DateGraphNode` (`src/lib/graph-analytics.ts`) |
 | **Entity Node** | A person, organisation, regulator, or market group (`entity:<slug>`) connected to events (`involves`) and other entities. | `EntityGraphNode`, `EntityProfile` (`src/types/market-graph.ts`) |
 | **Causal Edge** | Directed event-to-event relationship explaining market sequence: `triggered`, `amplified`, `preceded`, or `mitigated`. | `MarketGraphEdge` (`src/types/market-graph.ts`) |
@@ -27,8 +27,8 @@ Canonical vocabulary for **MarketMoversTimeline**. Use these exact terms in UI c
 
 | Term | Meaning | Code Symbol / Location |
 | --- | --- | --- |
-| **Signal Mode** | Noise filter on the timeline: **Key Movers** (default; hides low-impact commentary), **Major Shocks** (severity 5 or ≥7% 24h move), or **All Rows** (unfiltered). | `SignalFilterMode`, `isEventMatchingSignal` (`src/lib/graph-analytics.ts`) |
-| **Commentary Row** | Spreadsheet row containing analyst chatter, rumor commentary, or low-impact running notes; suppressed in Key Movers unless paired with a large BTC move (`≥5% 24h` or `≥2% 1h`). | `isCommentary` (`server/seed-market-data.ts`) |
+| **Signal Mode** | Noise filter on the timeline: **Key Movers** (default; hides quiet low-impact rows), **Major Shocks** (high severity or ≥7% 24h move), or **All Rows** (unfiltered). | `SignalFilterMode`, `isEventMatchingSignal` (`src/lib/graph-analytics.ts`) |
+| **Event Group** | A v3 grouping of movers. It is a filter, not a category. Category stays `movers.type`. | `EventGroupMembership`, `eventGroups` (`src/lib/v3-dataset-map.ts`) |
 | **Storyline Lens** | One-click narrative filter (`All Movers`, `Cryptography & AI Scare`, `Nov Liquidation Slide`, `Fed & Macro`, `Upcoming Risks`) that filters events, adjusts the chart window, and shows a **Crux Summary**. | `STORYLINE_LENSES`, `matchesStorylineLens` (`src/lib/graph-analytics.ts`) |
 | **Semantic Search** | Keyword search with synonym expansion (e.g., `cryptography`, `RSA`, `RSI`, `encryption`, `AI hack` → matches `PQC`, `lattice`, `BQP`, `NSA/CISA`, `Shkreli`, `Dan Roberts`). | `SEARCH_SYNONYM_GROUPS`, `matchesEventSearch` (`src/lib/graph-analytics.ts`) |
 | **Key Catalyst Pins** | Collision-free numbered circles (`1`–`6`, ≥38px apart) placed above the chart and mapped to full-sentence clickable rows directly beneath the SVG. | `cleanCallouts` (`src/components/MarketTimeline.tsx`) |
@@ -45,7 +45,7 @@ Canonical vocabulary for **MarketMoversTimeline**. Use these exact terms in UI c
 | Term | Meaning | Code Symbol / Location |
 | --- | --- | --- |
 | **Seed Spreadsheet** | Primary workbook (`public/assets/aistudio/Crypto_and_Stock_Market_event_timeline___players_22e005c6`) used to bootstrap `data/market_graph.json` on first run or reset. | `ATTACHED_SPREADSHEET_PATH` (`server/seed-market-data.ts`) |
-| **Schema Version** | Monotonic integer (`CURRENT_SCHEMA_VERSION = 16`) in `market_graph.json`; a stored file below that version is rebuilt from the spreadsheet on startup. | `CURRENT_SCHEMA_VERSION` (`server/market-graph-store.ts`) |
+| **Schema Version** | Monotonic integer (`CURRENT_SCHEMA_VERSION = 17`) in `market_graph.json`; a stored file below that version is rebuilt from the spreadsheet on startup. | `CURRENT_SCHEMA_VERSION` (`server/market-graph-store.ts`) |
 | **Auto-Sync Feed** | Optional remote CSV/JSON URL (e.g., published Google Sheet) polled on a configurable minute interval and merged into the live graph. | `configureAndSyncFeed`, `syncFromFeedUrl` (`server/market-graph-store.ts`) |
 | **Online Research** | Gemini-powered web search (`@google/genai` with Google Search grounding) that extracts a structured `MarketEventNode` + suggested causal links ready to add in real time. | `researchMarketEventOnline` (`server/market-research.ts`) |
 | **Public institution trade headline** | A `bought`, `sold`, or `holding <N> <asset>` line may be imported only when a public institution is the subject of that verb's own clause (`;`, `.`, or a newline). Filing filler such as `(MSTR)`, `8-K:`, or `also`, and collective filler such as `have collectively`, may intervene. Collective subjects such as `publicly listed companies`, `listed companies`, and `public companies` count. A later mention, an earlier clause, a personal name as the subject, a lowercase common word (`strategy`, `circle`, `ark`, `riot`, `block`), and every `own <N> <asset>` line stay blocked. Calendar possessives such as `Monday's` are not personal. | `tradeQuantityIsPersonal` (`server/v2-sheet-importer.ts`) |

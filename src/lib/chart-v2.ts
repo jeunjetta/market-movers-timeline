@@ -4,7 +4,7 @@
  * zoom-window maths. Kept free of ECharts and the DOM so they are unit-tested.
  */
 
-import { CATEGORY_GROUPS, CATEGORY_META, type MarketEventNode } from '../types/market-graph.js';
+import { CATEGORY_GROUPS, categoryMeta, severityRank, type MarketEventNode } from '../types/market-graph.js';
 import { toEtWallMs } from './et-ticks.js';
 
 const DAY_MS = 86_400_000;
@@ -57,8 +57,7 @@ export function chartV2Renderer(search: string | null | undefined): 'canvas' | '
 }
 
 export function laneForEvent(ev: Pick<MarketEventNode, 'category'>): LaneKey {
-  const group = CATEGORY_META[ev.category]?.group;
-  return (group ?? 'markets') as LaneKey;
+  return categoryMeta(ev.category).group as LaneKey;
 }
 
 export function laneIndex(key: LaneKey): number {
@@ -131,7 +130,7 @@ function importance(
   ev: Pick<MarketEventNode, 'severity' | 'btcMove24hPct' | 'btcMove1hPct'>
 ): number {
   const move = Math.max(Math.abs(ev.btcMove24hPct ?? 0), Math.abs(ev.btcMove1hPct ?? 0) * 2);
-  return ev.severity * 10 + Math.min(move, 9.9);
+  return severityRank(ev.severity) * 10 + Math.min(move, 9.9);
 }
 
 export interface VisibleMarkers<T> {

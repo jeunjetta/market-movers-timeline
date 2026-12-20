@@ -11,7 +11,8 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import {
-  CATEGORY_META,
+  categoryMeta,
+  severityRank,
   RELATION_LABELS,
   type EntityKind,
   type EntityProfile,
@@ -209,7 +210,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
       y: number,
       isFocus = false
     ): PositionedCard => {
-      const cat = CATEGORY_META[ev.category];
+      const cat = categoryMeta(ev.category);
       const delta = ev.btcMove24hPct ?? ev.btcMove1hPct;
       const shortDate = formatShortDate(eventEasternDate(ev));
       const footerParts = [cat.shortLabel];
@@ -351,7 +352,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
         // Right column: Key Events involving this entity
         const linkedEvs = [...(entityEventCounts.get(lower) ?? [])]
           .sort((a, b) => {
-            if (b.severity !== a.severity) return b.severity - a.severity;
+            if (b.severity !== a.severity) return severityRank(b.severity) - severityRank(a.severity);
             return b.timestampMs - a.timestampMs;
           })
           .slice(0, 7);
@@ -427,7 +428,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
       // Mode 1C: Focused on an Event (Default!)
       const focusEv =
         (selectedEventId ? eventMap.get(selectedEventId) : null) ??
-        events.find((e) => e.severity >= 5) ??
+        events.find((e) => severityRank(e.severity) >= 5) ??
         events[0];
 
       if (!focusEv) {

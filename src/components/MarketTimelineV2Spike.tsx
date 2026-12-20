@@ -33,7 +33,7 @@ import type {
   CustomSeriesRenderItemParams,
   CustomSeriesRenderItemReturn,
 } from 'echarts';
-import type { MarketEventNode, PricePoint } from '../types/market-graph';
+import { severityRank, type MarketEventNode, type PricePoint } from '../types/market-graph';
 import { formatBtcPrice, formatPct } from '../lib/graph-analytics';
 import { fullEventTitle } from '../lib/event-title';
 import {
@@ -230,7 +230,7 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
           name: ev.title,
           value: [toEtWallMs(ev.timestampMs), laneIndex(lane.key)],
           symbol: markerSymbol(ev.impactDirection),
-          symbolSize: markerSize(ev.severity) + (isSelected ? 6 : 0),
+          symbolSize: markerSize(severityRank(ev.severity)) + (isSelected ? 6 : 0),
           itemStyle: {
             color: upcoming ? '#FFFFFF' : lane.color,
             borderColor: isSelected ? INK : lane.color,
@@ -816,15 +816,22 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
                 className="mt-2 space-y-1 text-xs text-[#334155]"
                 data-testid="chart-v2-detail-full"
               >
-                {cardEvent.whoBenefits ? (
+                {cardEvent.perceivedImpactPathway ? (
                   <p>
-                    <span className="font-semibold">Who benefits:</span> {cardEvent.whoBenefits}
+                    <span className="font-semibold">Pathway:</span> {cardEvent.perceivedImpactPathway}
                   </p>
                 ) : null}
+                {(cardEvent.actorSkews?.length ?? 0) > 0 ? (
+                  <p>{cardEvent.actorSkews.map((item) => `${item.name}: ${item.skew}`).join(' · ')}</p>
+                ) : null}
                 <p className="tabular-nums">
-                  BTC at time {formatBtcPrice(cardEvent.btcPriceAtTime)} · 1h{' '}
-                  {formatPct(cardEvent.btcMove1hPct)} · 24h {formatPct(cardEvent.btcMove24hPct)}
+                  BTC at time {formatBtcPrice(cardEvent.btcPriceAtTime)}
+                  {cardEvent.btcMove1hPct === null ? '' : ` · 1h ${formatPct(cardEvent.btcMove1hPct)}`}
+                  {cardEvent.btcMove24hPct === null ? '' : ` · 24h ${formatPct(cardEvent.btcMove24hPct)}`}
                 </p>
+                {cardEvent.severity !== 'unknown' ? (
+                  <p className="text-[#2546A6]">Impact {cardEvent.severity}</p>
+                ) : null}
                 {cardEvent.sources.length ? (
                   <ul className="list-disc pl-4">
                     {cardEvent.sources.slice(0, 4).map((s, i) => {

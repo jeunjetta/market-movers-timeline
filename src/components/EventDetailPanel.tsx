@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import {
-  CATEGORY_META,
+  categoryMeta,
   RELATION_LABELS,
   type DiscoveredLink,
   type DisplayTimezone,
@@ -198,7 +198,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[#E5ECF2]">
           {compareEvents.map((ev) => {
-            const cat = CATEGORY_META[ev.category];
+            const cat = categoryMeta(ev.category);
             return (
               <div key={ev.id} className="p-4 flex flex-col justify-between gap-3">
                 <div>
@@ -232,34 +232,38 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
                         {formatBtcPrice(ev.btcPriceAtTime)}
                       </span>
                     </div>
-                    <div>
-                      <span className="block text-[10px] font-sans text-[#64748B]">1h Move</span>
-                      <span
-                        className={`font-semibold ${
-                          (ev.btcMove1hPct ?? 0) < 0
-                            ? 'text-[#BE123C]'
-                            : (ev.btcMove1hPct ?? 0) > 0
-                              ? 'text-[#0F766E]'
-                              : 'text-[#64748B]'
-                        }`}
-                      >
-                        {formatPct(ev.btcMove1hPct)}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="block text-[10px] font-sans text-[#64748B]">24h Move</span>
-                      <span
-                        className={`font-semibold ${
-                          (ev.btcMove24hPct ?? 0) < 0
-                            ? 'text-[#BE123C]'
-                            : (ev.btcMove24hPct ?? 0) > 0
-                              ? 'text-[#0F766E]'
-                              : 'text-[#64748B]'
-                        }`}
-                      >
-                        {formatPct(ev.btcMove24hPct)}
-                      </span>
-                    </div>
+                    {ev.btcMove1hPct !== null && (
+                      <div>
+                        <span className="block text-[10px] font-sans text-[#64748B]">1h Move</span>
+                        <span
+                          className={`font-semibold ${
+                            ev.btcMove1hPct < 0
+                              ? 'text-[#BE123C]'
+                              : ev.btcMove1hPct > 0
+                                ? 'text-[#0F766E]'
+                                : 'text-[#64748B]'
+                          }`}
+                        >
+                          {formatPct(ev.btcMove1hPct)}
+                        </span>
+                      </div>
+                    )}
+                    {ev.btcMove24hPct !== null && (
+                      <div>
+                        <span className="block text-[10px] font-sans text-[#64748B]">24h Move</span>
+                        <span
+                          className={`font-semibold ${
+                            ev.btcMove24hPct < 0
+                              ? 'text-[#BE123C]'
+                              : ev.btcMove24hPct > 0
+                                ? 'text-[#0F766E]'
+                                : 'text-[#64748B]'
+                          }`}
+                        >
+                          {formatPct(ev.btcMove24hPct)}
+                        </span>
+                      </div>
+                    )}
                   </div>
                   <div>
                     <span className="block text-[10px] text-[#64748B] mb-1">
@@ -527,7 +531,8 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
                         : ''
                   }
                 >
-                  {formatBtcPrice(ev.btcPriceAtTime)} · {formatPct(ev.btcMove24hPct)}
+                  {formatBtcPrice(ev.btcPriceAtTime)}
+                  {ev.btcMove24hPct === null ? '' : ` · ${formatPct(ev.btcMove24hPct)}`}
                 </span>
               </div>
               <p
@@ -556,7 +561,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
     );
   }
 
-  const cat = CATEGORY_META[selectedEvent.category];
+  const cat = categoryMeta(selectedEvent.category);
   const openedTitle = fullEventTitle(selectedEvent);
   const isCompared = compareEventIds.includes(selectedEvent.id);
   const incoming = edges.filter((e) => e.target === selectedEvent.id && eventMap.has(e.source));
@@ -650,38 +655,42 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
               {formatBtcPrice(selectedEvent.btcPriceAtTime)}
             </span>
           </div>
-          <div>
-            <span className="block text-[10px] font-sans uppercase tracking-wider text-[#64748B]">
-              1h Move
-            </span>
-            <span
-              className={`text-sm font-bold ${
-                (selectedEvent.btcMove1hPct ?? 0) < 0
-                  ? 'text-[#BE123C]'
-                  : (selectedEvent.btcMove1hPct ?? 0) > 0
-                    ? 'text-[#0F766E]'
-                    : 'text-[#64748B]'
-              }`}
-            >
-              {formatPct(selectedEvent.btcMove1hPct)}
-            </span>
-          </div>
-          <div>
-            <span className="block text-[10px] font-sans uppercase tracking-wider text-[#64748B]">
-              24h Move
-            </span>
-            <span
-              className={`text-sm font-bold ${
-                (selectedEvent.btcMove24hPct ?? 0) < 0
-                  ? 'text-[#BE123C]'
-                  : (selectedEvent.btcMove24hPct ?? 0) > 0
-                    ? 'text-[#0F766E]'
-                    : 'text-[#64748B]'
-              }`}
-            >
-              {formatPct(selectedEvent.btcMove24hPct)}
-            </span>
-          </div>
+          {selectedEvent.btcMove1hPct !== null && (
+            <div>
+              <span className="block text-[10px] font-sans uppercase tracking-wider text-[#64748B]">
+                1h Move
+              </span>
+              <span
+                className={`text-sm font-bold ${
+                  selectedEvent.btcMove1hPct < 0
+                    ? 'text-[#BE123C]'
+                    : selectedEvent.btcMove1hPct > 0
+                      ? 'text-[#0F766E]'
+                      : 'text-[#64748B]'
+                }`}
+              >
+                {formatPct(selectedEvent.btcMove1hPct)}
+              </span>
+            </div>
+          )}
+          {selectedEvent.btcMove24hPct !== null && (
+            <div>
+              <span className="block text-[10px] font-sans uppercase tracking-wider text-[#64748B]">
+                24h Move
+              </span>
+              <span
+                className={`text-sm font-bold ${
+                  selectedEvent.btcMove24hPct < 0
+                    ? 'text-[#BE123C]'
+                    : selectedEvent.btcMove24hPct > 0
+                      ? 'text-[#0F766E]'
+                      : 'text-[#64748B]'
+                }`}
+              >
+                {formatPct(selectedEvent.btcMove24hPct)}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Local ±4d Trajectory */}
@@ -718,13 +727,42 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
         </div>
         )}
 
-        {/* Who Benefits / Competing Solution */}
-        {selectedEvent.whoBenefits && (
+        {(selectedEvent.perceivedImpactPathway || (selectedEvent.actorSkews?.length ?? 0) > 0) && (
           <div className="p-3 rounded-lg bg-[#F4F8FB] border border-[#E2EAF2]">
             <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#334155] mb-1">
-              Who Benefits / Competing Solution
+              Perceived impact pathway
             </h3>
-            <p className="text-xs text-[#1E293B] leading-relaxed">{selectedEvent.whoBenefits}</p>
+            {selectedEvent.perceivedImpactPathway && (
+              <p className="text-xs text-[#1E293B] leading-relaxed">{selectedEvent.perceivedImpactPathway}</p>
+            )}
+            {(selectedEvent.actorSkews?.length ?? 0) > 0 && (
+              <p className="text-xs text-[#2546A6] leading-relaxed mt-1">
+                {selectedEvent.actorSkews.map((item) => `${item.name}: ${item.skew}`).join(' · ')}
+              </p>
+            )}
+          </div>
+        )}
+        {selectedEvent.severity !== 'unknown' && (
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#2546A6]">
+            Impact {selectedEvent.severity}
+          </p>
+        )}
+        {(selectedEvent.priceMoves ?? []).some((move) => move.priceDeltaPct !== null || move.bounceBack) && (
+          <div>
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#526478] mb-1.5">
+              Linked price moves
+            </h3>
+            <ul className="text-xs text-[#1E293B] space-y-0.5 tabular-nums">
+              {(selectedEvent.priceMoves ?? [])
+                .filter((move) => move.priceDeltaPct !== null || move.bounceBack)
+                .map((move) => (
+                  <li key={move.id}>
+                    {move.ticker}
+                    {move.priceDeltaPct === null ? '' : ` ${formatPct(move.priceDeltaPct)}`}
+                    {move.bounceBack ? ` · bounce ${move.bounceBack}` : ''}
+                  </li>
+                ))}
+            </ul>
           </div>
         )}
 

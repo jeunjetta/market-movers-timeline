@@ -1,3 +1,4 @@
+/** Spreadsheet categories still used by the current JSON feed. v3 movers use `movers.type` as-is. */
 export type MarketEventCategory =
   | 'macro-fed'
   | 'macro-europe'
@@ -20,7 +21,40 @@ export type MarketEventCategory =
 
 export type ImpactDirection = 'negative' | 'positive' | 'mixed';
 
-export type EventStatus = 'occurred' | 'scheduled' | 'watch' | 'estimated' | 'hypothesis';
+export type EventStatus =
+  | 'occurred'
+  | 'scheduled'
+  | 'watch'
+  | 'estimated'
+  | 'hypothesis'
+  | 'confirmed'
+  | 'refuted'
+  | 'inconclusive'
+  | 'pending'
+  | 'unverified';
+
+/** `movers.potential_impact`. Never derived from a price move. Unknown hides the badge. */
+export type EventSeverity = 'high' | 'medium' | 'low' | 'unknown';
+
+export type PriceMoveBounce = 'yes' | 'partial' | 'no';
+
+export interface EventPriceMove {
+  id: string;
+  ticker: string;
+  priceDeltaPct: number | null;
+  bounceBack: PriceMoveBounce | null;
+}
+
+export interface EventActorSkew {
+  name: string;
+  skew: string;
+}
+
+export interface EventGroupMembership {
+  id: string;
+  shortText: string;
+  memberIds: string[];
+}
 
 export type ConfidenceLevel = 'fact' | 'reported' | 'speculation';
 
@@ -58,17 +92,21 @@ export interface MarketEventNode {
   status: EventStatus;
   confidence: ConfidenceLevel;
   confidenceNote?: string;
-  category: MarketEventCategory;
+  category: string;
   rawCategory: string;
   impactDirection: ImpactDirection;
-  severity: 1 | 2 | 3 | 4 | 5;
-  isCommentary?: boolean;
+  severity: EventSeverity;
   btcPriceAtTime: number | null;
   btcMove1hPct: number | null;
   btcMove24hPct: number | null;
   actorRaw: string;
   summary: string;
-  whoBenefits: string;
+  /** `movers.perceived_impact_pathway`. Empty when the source row has none. */
+  perceivedImpactPathway: string;
+  /** Skew on live `involves` edges, shown with the pathway. */
+  actorSkews: EventActorSkew[];
+  /** Linked live `price_move` annotations. Not timeline events. */
+  priceMoves: EventPriceMove[];
   entities: string[];
   sources: EventSourceRef[];
   addedBy: 'sheet' | 'user' | 'search' | 'import';
@@ -158,6 +196,8 @@ export interface MarketGraphDataset {
   entityRelations: EntityRelation[];
   prices: PricePoint[];
   sync: SyncConfig;
+  /** v3 event groups. A grouping filter, not a category. */
+  eventGroups?: EventGroupMembership[];
 }
 
 export interface DiscoveredLink {
@@ -175,14 +215,14 @@ export interface SearchEventCandidate {
   title: string;
   shortLabel: string;
   date: string;
-  category: MarketEventCategory;
+  category: string;
   impactDirection: ImpactDirection;
-  severity: 1 | 2 | 3 | 4 | 5;
+  severity: EventSeverity;
   btcPriceAtTime: number | null;
   btcMove1hPct: number | null;
   btcMove24hPct: number | null;
   summary: string;
-  whoBenefits: string;
+  perceivedImpactPathway: string;
   entities: string[];
   suggestedLinks: {
     targetEventId: string;
@@ -370,6 +410,50 @@ export const CATEGORY_GROUPS: Array<{
   { key: 'tech', label: 'Equities & IPOs', color: '#7E22CE' },
   { key: 'rails', label: 'Rails & Regulation', color: '#15803D' },
 ];
+
+const UNKNOWN_CATEGORY: CategoryMeta = {
+  key: 'macro-fed',
+  label: '',
+  shortLabel: '',
+  group: 'markets',
+  color: '#2546A6',
+  softBg: '#F1F5F9',
+};
+
+/** Spreadsheet category styling, or a slate/indigo fallback for a v3 `movers.type`. */
+export function categoryMeta(category: string): CategoryMeta {
+  const known = (CATEGORY_META as Record<string, CategoryMeta | undefined>)[category];
+  if (known) return known;
+  const label = category.trim() || 'Uncategorised';
+  return { ...UNKNOWN_CATEGORY, label, shortLabel: label };
+}
+
+/** Rank used only for marker size and sort. `high` is the old severity 5 band. */
+export function severityRank(severity: EventSeverity): number {
+  if (severity === 'high') return 5;
+  if (severity === 'medium') return 3;
+  if (severity === 'low') return 2;
+  return 1;
+}
+
+/**
+ * Accept a v3 impact label, or a legacy 1–5 spreadsheet score.
+ * 4 and 5 become `high` so existing Key Movers pins stay visible.
+ */
+export function normalizeSeverity(raw: unknown): EventSeverity {
+  if (raw === 'high' || raw === 'medium' || raw === 'low' || raw === 'unknown') return raw;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return 'unknown';
+  if (n >= 4) return 'high';
+  if (n >= 3) return 'medium';
+  if (n >= 1) return 'low';
+  return 'unknown';
+}
+
+/** Timeline statuses that mean the catalyst has not happened yet. */
+export function isUpcomingStatus(status: string): boolean {
+  return status === 'scheduled' || status === 'watch' || status === 'estimated' || status === 'hypothesis';
+}
 
 export const RELATION_LABELS: Record<RelationType, string> = {
   triggered: 'Triggered',

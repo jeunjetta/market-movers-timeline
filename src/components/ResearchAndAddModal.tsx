@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import {
   CATEGORY_META,
+  categoryMeta,
+  type EventSeverity,
   RELATION_LABELS,
   type ConfidenceLevel,
   type EventStatus,
@@ -39,16 +41,16 @@ export interface ResearchAndAddModalProps {
     title: string;
     shortLabel?: string;
     date: string;
-    category: MarketEventCategory;
+    category: string;
     impactDirection: ImpactDirection;
-    severity: 1 | 2 | 3 | 4 | 5;
+    severity: EventSeverity;
     status?: EventStatus;
     confidence?: ConfidenceLevel;
     btcPriceAtTime: number | null;
     btcMove1hPct: number | null;
     btcMove24hPct: number | null;
     summary: string;
-    whoBenefits: string;
+    perceivedImpactPathway: string;
     entities: string[];
     sources?: { title: string; url?: string }[];
     addedBy: 'user' | 'search';
@@ -103,12 +105,12 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
   const [impactDirection, setImpactDirection] = useState<ImpactDirection>('negative');
   const [status, setStatus] = useState<EventStatus>('occurred');
   const [confidence, setConfidence] = useState<ConfidenceLevel>('reported');
-  const [severity, setSeverity] = useState<1 | 2 | 3 | 4 | 5>(4);
+  const [severity, setSeverity] = useState<EventSeverity>('high');
   const [btcPrice, setBtcPrice] = useState('');
   const [btcMove1h, setBtcMove1h] = useState('');
   const [btcMove24h, setBtcMove24h] = useState('');
   const [summary, setSummary] = useState('');
-  const [whoBenefits, setWhoBenefits] = useState('');
+  const [perceivedImpactPathway, setPerceivedImpactPathway] = useState('');
   const [entitiesRaw, setEntitiesRaw] = useState('');
   const [sourceUrl, setSourceUrl] = useState('');
   const [relatedEventId, setRelatedEventId] = useState('');
@@ -179,7 +181,7 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
         btcMove1hPct: c.btcMove1hPct,
         btcMove24hPct: c.btcMove24hPct,
         summary: c.summary,
-        whoBenefits: c.whoBenefits,
+        perceivedImpactPathway: c.perceivedImpactPathway,
         entities: c.entities,
         sources: result?.sources.slice(0, 3) ?? [],
         addedBy: 'search',
@@ -214,7 +216,7 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
         btcMove1hPct: btcMove1h.trim() ? Number(btcMove1h) : null,
         btcMove24hPct: btcMove24h.trim() ? Number(btcMove24h) : null,
         summary: summary.trim() || title.trim(),
-        whoBenefits: whoBenefits.trim(),
+        perceivedImpactPathway: perceivedImpactPathway.trim(),
         entities: entitiesRaw
           .split(',')
           .map((s) => s.trim())
@@ -234,7 +236,7 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
       });
       setTitle('');
       setSummary('');
-      setWhoBenefits('');
+      setPerceivedImpactPathway('');
       setEntitiesRaw('');
       setSourceUrl('');
       onClose();
@@ -404,7 +406,7 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                                 <div className="flex items-center gap-2 text-[11px] font-mono text-[#526478]">
                                   <span>{cand.date}</span>
                                   <span>·</span>
-                                  <span>{CATEGORY_META[cand.category].shortLabel}</span>
+                                  <span>{categoryMeta(cand.category).shortLabel}</span>
                                   {cand.btcPriceAtTime && (
                                     <>
                                       <span>·</span>
@@ -594,16 +596,16 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-[#334155] mb-1">
-                    Severity (1–5)
+                    Impact
                   </label>
                   <select
                     value={severity}
-                    onChange={(e) => setSeverity(Number(e.target.value) as 1 | 2 | 3 | 4 | 5)}
+                    onChange={(e) => setSeverity(e.target.value as EventSeverity)}
                     className="w-full px-2.5 py-2 text-xs font-mono border border-[#CBD5E1] rounded-lg bg-white"
                   >
-                    {[5, 4, 3, 2, 1].map((s) => (
-                      <option key={s} value={s}>
-                        {s} / 5
+                    {(['high', 'medium', 'low', 'unknown'] as const).map((level) => (
+                      <option key={level} value={level}>
+                        {level}
                       </option>
                     ))}
                   </select>
@@ -638,13 +640,13 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-[#334155] mb-1">
-                    Who Benefits / Competing Solution
+                    Perceived impact pathway
                   </label>
                   <input
                     type="text"
-                    value={whoBenefits}
-                    onChange={(e) => setWhoBenefits(e.target.value)}
-                    placeholder="e.g., Short sellers, competing hardware..."
+                    value={perceivedImpactPathway}
+                    onChange={(e) => setPerceivedImpactPathway(e.target.value)}
+                    placeholder="e.g., ETF desks sold into the print"
                     className="w-full px-3 py-2 text-xs border border-[#CBD5E1] rounded-lg"
                   />
                 </div>

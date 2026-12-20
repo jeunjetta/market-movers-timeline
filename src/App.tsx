@@ -2,12 +2,14 @@ import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useStat
 import { FileSpreadsheet, Globe, Plus, Search, X } from 'lucide-react';
 import {
   CATEGORY_GROUPS,
-  CATEGORY_META,
+  categoryMeta,
+  isUpcomingStatus,
+  severityRank,
   type ConfidenceLevel,
   type DisplayTimezone,
+  type EventSeverity,
   type EventStatus,
   type ImpactDirection,
-  type MarketEventCategory,
   type MarketGraphDataset,
   type MarketGraphMeta,
 } from './types/market-graph';
@@ -75,6 +77,7 @@ export default function App() {
   // Filters (default to Key Movers so running commentary & noisy rows stay hidden unless requested)
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [categoryGroup, setCategoryGroup] = useState<CategoryGroupKey>('all');
+  const [eventGroupId, setEventGroupId] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [signalMode, setSignalMode] = useState<SignalFilterMode>('movers');
   const [storylineLens, setStorylineLens] = useState<StorylineLensId>('all');
@@ -99,7 +102,7 @@ export default function App() {
       data.events.find((e) => /nsa\/cisa\/oncd/i.test(e.summary)) ??
       data.events.find((e) => /shkreli|41,?679/i.test(e.summary)) ??
       data.events.find((e) => /binance.*6\.3b|lazarus/i.test(e.summary)) ??
-      data.events.find((e) => e.severity >= 5) ??
+      data.events.find((e) => severityRank(e.severity) >= 5) ??
       data.events[0];
     return preferred?.id ?? null;
   }, []);
@@ -219,14 +222,18 @@ export default function App() {
       }
       if (hasSearch && !matchesEventSearch(ev, searchQuery)) return false;
       if (categoryGroup !== 'all') {
-        const meta = CATEGORY_META[ev.category];
+        const meta = categoryMeta(ev.category);
         if (meta.group !== categoryGroup) return false;
       }
-      if (statusFilter === 'occurred' && ev.status !== 'occurred') return false;
-      if (statusFilter === 'upcoming' && ev.status === 'occurred') return false;
+      if (eventGroupId !== 'all') {
+        const group = dataset.eventGroups?.find((item) => item.id === eventGroupId);
+        if (!group || !group.memberIds.includes(ev.id)) return false;
+      }
+      if (statusFilter === 'occurred' && isUpcomingStatus(ev.status)) return false;
+      if (statusFilter === 'upcoming' && !isUpcomingStatus(ev.status)) return false;
       return true;
     });
-  }, [dataset, categoryGroup, statusFilter, searchQuery, signalMode, storylineLens]);
+  }, [dataset, categoryGroup, eventGroupId, statusFilter, searchQuery, signalMode, storylineLens]);
 
   const filteredEventIdSet = useMemo(
     () => new Set(filteredEvents.map((e) => e.id)),
@@ -257,16 +264,16 @@ export default function App() {
     title: string;
     shortLabel?: string;
     date: string;
-    category: MarketEventCategory;
+    category: string;
     impactDirection: ImpactDirection;
-    severity: 1 | 2 | 3 | 4 | 5;
+    severity: EventSeverity;
     status?: EventStatus;
     confidence?: ConfidenceLevel;
     btcPriceAtTime: number | null;
     btcMove1hPct: number | null;
     btcMove24hPct: number | null;
     summary: string;
-    whoBenefits: string;
+    perceivedImpactPathway: string;
     entities: string[];
     sources?: { title: string; url?: string }[];
     addedBy: 'user' | 'search';
@@ -596,7 +603,7 @@ export default function App() {
                         : 'text-[#526478] hover:text-[#142130]'
                     }`}
                   >
-                    {tz}
+                    {tz === 'AEDT' ? 'Sydney' : tz}
                   </button>
                 ))}
               </div>
@@ -652,6 +659,36 @@ export default function App() {
                 </button>
               ))}
             </div>
+
+            {(dataset?.eventGroups?.length ?? 0) > 0 && (
+              <div className="flex flex-wrap items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setEventGroupId('all')}
+                  className={`px-2.5 py-1 text-xs font-medium rounded-md whitespace-nowrap ${
+                    eventGroupId === 'all'
+                      ? 'bg-[#142130] text-white'
+                      : 'text-[#526478] hover:bg-[#EDF2F7] hover:text-[#142130]'
+                  }`}
+                >
+                  All groups
+                </button>
+                {dataset?.eventGroups?.map((group) => (
+                  <button
+                    key={group.id}
+                    type="button"
+                    onClick={() => setEventGroupId(group.id)}
+                    className={`px-2.5 py-1 text-xs font-medium rounded-md whitespace-nowrap ${
+                      eventGroupId === group.id
+                        ? 'bg-[#2546A6] text-white'
+                        : 'text-[#526478] hover:bg-[#EDF2F7] hover:text-[#142130]'
+                    }`}
+                  >
+                    {group.shortText}
+                  </button>
+                ))}
+              </div>
+            )}
 
             <div className="flex items-center gap-1 text-xs">
               {(

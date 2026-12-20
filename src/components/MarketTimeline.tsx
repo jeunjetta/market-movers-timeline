@@ -13,7 +13,8 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import {
-  CATEGORY_META,
+  categoryMeta,
+  severityRank,
   RELATION_LABELS,
   type DisplayTimezone,
   type MarketEventNode,
@@ -447,7 +448,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     const ranked = [...plottedEvents]
       .filter(
         (p) =>
-          p.event.severity >= 4 ||
+          severityRank(p.event.severity) >= 4 ||
           p.event.id === selectedEventId ||
           storylineLens !== 'all' ||
           searchQuery.trim().length > 0
@@ -455,7 +456,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
       .sort((a, b) => {
         if (a.event.id === selectedEventId) return -1;
         if (b.event.id === selectedEventId) return 1;
-        if (b.event.severity !== a.event.severity) return b.event.severity - a.event.severity;
+        if (b.event.severity !== a.event.severity) return severityRank(b.event.severity) - severityRank(a.event.severity);
         return Math.abs(b.movePct ?? 0) - Math.abs(a.movePct ?? 0);
       });
 
@@ -536,7 +537,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
           </h2>
           <p className="text-xs text-[#5A6D82] tabular-nums">
             Real Coinbase candles ({visiblePrices.length} pts) · showing {visibleEvents.length} of{' '}
-            {totalUnfilteredCount} rows ({signalMode === 'all' ? 'unfiltered' : 'commentary hidden'})
+            {totalUnfilteredCount} rows ({signalMode === 'all' ? 'unfiltered' : 'quiet rows hidden'})
           </p>
         </div>
 
@@ -810,7 +811,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
               <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                 <span
                   className="w-2 h-2 rounded-full shrink-0"
-                  style={{ backgroundColor: CATEGORY_META[focusedEvent.category].color }}
+                  style={{ backgroundColor: categoryMeta(focusedEvent.category).color }}
                 />
                 <span className="font-mono text-[#334155] font-medium tabular-nums">
                   {formatEventTime(focusedEvent, timezone)}
@@ -818,9 +819,9 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                 <span className="text-[#CBD5E1]" aria-hidden="true">·</span>
                 <span
                   className="font-semibold"
-                  style={{ color: CATEGORY_META[focusedEvent.category].color }}
+                  style={{ color: categoryMeta(focusedEvent.category).color }}
                 >
-                  {CATEGORY_META[focusedEvent.category].shortLabel}
+                  {categoryMeta(focusedEvent.category).shortLabel}
                 </span>
               </div>
               <div className="flex items-center gap-3 font-mono text-[11px] tabular-nums">
@@ -836,7 +837,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                         : 'text-[#64748B]'
                   }
                 >
-                  1h {formatPct(focusedEvent.btcMove1hPct)}
+                  {focusedEvent.btcMove1hPct === null ? '' : `1h ${formatPct(focusedEvent.btcMove1hPct)}`}
                 </span>
                 <span
                   className={`font-semibold ${
@@ -847,7 +848,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                         : 'text-[#64748B]'
                   }`}
                 >
-                  24h {formatPct(focusedEvent.btcMove24hPct)}
+                  {focusedEvent.btcMove24hPct === null ? '' : `24h ${formatPct(focusedEvent.btcMove24hPct)}`}
                 </span>
               </div>
             </div>
@@ -1022,7 +1023,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
               const isHovered = hoveredEventId === event.id || scrubInfo?.nearest?.event.id === event.id;
               const isCompared = compareEventIds.includes(event.id);
               const inChain = activeChain ? activeChain.chainNodeIds.has(event.id) : false;
-              const cat = CATEGORY_META[event.category];
+              const cat = categoryMeta(event.category);
               const highlight = isSelected || isHovered || isCompared || inChain;
 
               if (!showCurveMarkers && !highlight) return null;
@@ -1078,7 +1079,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                   }}
                 >
                   {/* Subtle hairline drop to histogram for focused or high-severity catalysts */}
-                  {(highlight || event.severity >= 5) && (
+                  {(highlight || severityRank(event.severity) >= 5) && (
                     <line
                       x1={x}
                       x2={x}
@@ -1127,7 +1128,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
             {/* Zero-Overlap Numbered Key Catalyst Pins (1..6, mapped to full sentences below chart!) */}
             {cleanCallouts.map(({ event, x, py }, idx) => {
               const isSelected = event.id === selectedEventId;
-              const cat = CATEGORY_META[event.category];
+              const cat = categoryMeta(event.category);
               const badgeY = margin.top - 15;
               return (
                 <g
@@ -1359,7 +1360,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
               <div className="divide-y divide-[#EDF1F5]">
                 {cleanCallouts.map(({ event }, idx) => {
                   const isSelected = event.id === selectedEventId;
-                  const cat = CATEGORY_META[event.category];
+                  const cat = categoryMeta(event.category);
                   return (
                     <button
                       key={`legend-${event.id}`}
@@ -1437,7 +1438,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
               </div>
               <div className="space-y-2">
                 {dayEvents.map((ev) => {
-                  const cat = CATEGORY_META[ev.category];
+                  const cat = categoryMeta(ev.category);
                   const isSelected = selectedEventId === ev.id;
                   const isCompared = compareEventIds.includes(ev.id);
                   const incoming = edges.filter((e) => e.target === ev.id);

@@ -12,7 +12,9 @@ import type {
   MarketGraphEdge,
   PricePoint,
 } from '../types/market-graph';
+import { isUpcomingStatus, severityRank } from '../types/market-graph';
 import { easternParts, ET_ZONE } from './et-ticks';
+import { formatSydneyClock, sydneyCsvHeader } from './time-format';
 
 export function parseIsoDateMs(dateStr: string): number {
   const parts = dateStr.split('-').map(Number);
@@ -72,11 +74,16 @@ export function formatAxisDate(ms: number, spanDays: number): string {
 
 /** Ledger CSV time columns: the site's selected zone, then UTC alongside. */
 export function ledgerCsvTimes(
-  ev: Pick<MarketEventNode, 'displayTimeUtc' | 'displayTimeAedt' | 'displayTimeEt'>,
-  tz: DisplayTimezone
+  ev: Pick<MarketEventNode, 'displayTimeUtc' | 'displayTimeAedt' | 'displayTimeEt' | 'timestampMs'>,
+  tz: DisplayTimezone,
+  headerTimestamps: readonly number[] = [ev.timestampMs]
 ): { selectedHeader: string; selected: string; utc: string } {
   const selectedHeader =
-    tz === 'UTC' ? 'Date/time (UTC)' : tz === 'AEDT' ? 'Date/time (AEDT, UTC+11)' : 'Date/time (US Eastern)';
+    tz === 'UTC'
+      ? 'Date/time (UTC)'
+      : tz === 'AEDT'
+        ? sydneyCsvHeader(headerTimestamps)
+        : 'Date/time (US Eastern)';
   return {
     selectedHeader,
     selected: formatEventTime(ev, tz),
@@ -85,10 +92,17 @@ export function ledgerCsvTimes(
 }
 
 export function formatEventTime(
-  ev: Pick<MarketEventNode, 'displayTimeUtc' | 'displayTimeAedt' | 'displayTimeEt'>,
+  ev: Pick<MarketEventNode, 'displayTimeUtc' | 'displayTimeAedt' | 'displayTimeEt'> & {
+    timestampMs?: number;
+  },
   tz: DisplayTimezone
 ): string {
-  if (tz === 'AEDT') return ev.displayTimeAedt || ev.displayTimeUtc;
+  if (tz === 'AEDT') {
+    if (typeof ev.timestampMs === 'number' && Number.isFinite(ev.timestampMs)) {
+      return formatSydneyClock(ev.timestampMs);
+    }
+    return ev.displayTimeAedt || ev.displayTimeUtc;
+  }
   if (tz === 'ET') return ev.displayTimeEt || ev.displayTimeUtc;
   return ev.displayTimeUtc;
 }
@@ -383,7 +397,7 @@ export function discoverPotentialRelationships(
         (ent) => earlierEntities.has(ent.toLowerCase()) && ent !== 'Market'
       );
 
-      if (sharedEntities.length > 0 && (earlier.severity >= 3 || later.severity >= 3)) {
+      if (sharedEntities.length > 0 && (severityRank(earlier.severity) >= 3 || severityRank(later.severity) >= 3)) {
         const suggestedType =
           later.impactDirection === 'positive' && earlier.impactDirection === 'negative'
             ? 'mitigated'
@@ -426,7 +440,7 @@ export function getDatasetSummaryStats(dataset: MarketGraphDataset): {
     ...dataset.events.flatMap((e) => e.entities),
     ...dataset.entityProfiles.map((p) => p.name),
   ]).size;
-  const scheduledEvents = dataset.events.filter((e) => e.status !== 'occurred').length;
+  const scheduledEvents = dataset.events.filter((e) => isUpcomingStatus(e.status)).length;
   return {
     totalEvents: dataset.events.length,
     occurredEvents: dataset.events.length - scheduledEvents,
@@ -445,24 +459,19 @@ export function isEventMatchingSignal(ev: MarketEventNode, mode: SignalFilterMod
   const abs24 = Math.abs(ev.btcMove24hPct ?? 0);
   const abs1 = Math.abs(ev.btcMove1hPct ?? 0);
 
-  // Exclude running commentary / speculation chatter unless it triggered a genuine price shock
-  if (ev.isCommentary && abs24 < 5.0 && abs1 < 2.0) {
-    return false;
-  }
-
   if (mode === 'shocks') {
-    if (ev.status !== 'occurred') {
-      return ev.severity >= 5;
+    if (isUpcomingStatus(ev.status)) {
+      return severityRank(ev.severity) >= 5;
     }
-    return ev.severity >= 5 || abs24 >= 7.0 || abs1 >= 3.2;
+    return severityRank(ev.severity) >= 5 || abs24 >= 7.0 || abs1 >= 3.2;
   }
 
   // Default 'movers': Genuine market-moving catalysts only (no noisy low-impact dots)
-  if (ev.status !== 'occurred') {
-    return ev.severity >= 4;
+  if (isUpcomingStatus(ev.status)) {
+    return severityRank(ev.severity) >= 4;
   }
   return (
-    ev.severity >= 4 ||
+    severityRank(ev.severity) >= 4 ||
     abs24 >= 3.2 ||
     abs1 >= 1.5 ||
     ev.category === 'hack' ||
@@ -537,7 +546,8 @@ export function matchesEventSearch(ev: MarketEventNode, rawQuery: string): boole
   const q = rawQuery.trim().toLowerCase();
   if (!q) return true;
 
-  const hay = `${ev.title} ${ev.shortLabel} ${ev.summary} ${ev.actorRaw} ${ev.whoBenefits} ${ev.entities.join(' ')} ${ev.date} ${ev.rawCategory}`.toLowerCase();
+  const skewText = (ev.actorSkews ?? []).map((item) => `${item.name} ${item.skew}`).join(' ');
+  const hay = `${ev.title} ${ev.shortLabel} ${ev.summary} ${ev.actorRaw} ${ev.perceivedImpactPathway} ${skewText} ${ev.entities.join(' ')} ${ev.date} ${ev.rawCategory}`.toLowerCase();
 
   // Direct substring match
   if (hay.includes(q)) return true;
@@ -647,7 +657,7 @@ export const STORYLINE_LENSES: StorylineLens[] = [
 
 export function matchesStorylineLens(ev: MarketEventNode, lens: StorylineLensId): boolean {
   if (lens === 'all') return true;
-  const text = `${ev.title} ${ev.summary} ${ev.actorRaw} ${ev.whoBenefits} ${ev.rawCategory}`.toLowerCase();
+  const text = `${ev.title} ${ev.summary} ${ev.actorRaw} ${ev.perceivedImpactPathway} ${ev.rawCategory}`.toLowerCase();
 
   if (lens === 'crypto-ai-scare') {
     return (
@@ -661,7 +671,7 @@ export function matchesStorylineLens(ev: MarketEventNode, lens: StorylineLensId)
     return (
       ev.date >= '2026-10-28' &&
       ev.date <= '2026-11-26' &&
-      (ev.severity >= 4 || Math.abs(ev.btcMove24hPct ?? 0) >= 3.5 || ev.category === 'hack')
+      (severityRank(ev.severity) >= 4 || Math.abs(ev.btcMove24hPct ?? 0) >= 3.5 || ev.category === 'hack')
     );
   }
   if (lens === 'macro-rates') {
@@ -673,7 +683,7 @@ export function matchesStorylineLens(ev: MarketEventNode, lens: StorylineLensId)
     );
   }
   if (lens === 'upcoming') {
-    return ev.status !== 'occurred';
+    return isUpcomingStatus(ev.status);
   }
   return true;
 }

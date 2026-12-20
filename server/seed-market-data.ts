@@ -19,6 +19,8 @@ import type {
   MarketGraphEdge,
   PricePoint,
 } from '../src/types/market-graph.js';
+import { normalizeSeverity } from '../src/types/market-graph.js';
+import { formatSydneyClock } from '../src/lib/time-format.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -859,7 +861,7 @@ export function parseEventsSheetRows(
       date: parsedDate.date,
       timestampMs: parsedDate.timestampMs,
       displayTimeUtc: utcRaw,
-      displayTimeAedt: aedtRaw || utcRaw,
+      displayTimeAedt: formatSydneyClock(parsedDate.timestampMs),
       displayTimeEt: etRaw || utcRaw,
       status,
       confidence,
@@ -867,14 +869,15 @@ export function parseEventsSheetRows(
       category,
       rawCategory,
       impactDirection,
-      severity,
-      isCommentary,
+      severity: normalizeSeverity(severity),
       btcPriceAtTime: btcPrice,
       btcMove1hPct: move1h,
       btcMove24hPct: move24h,
       actorRaw,
       summary: eventText,
-      whoBenefits,
+      perceivedImpactPathway: whoBenefits === '—' ? '' : whoBenefits,
+      actorSkews: [],
+      priceMoves: [],
       entities,
       sources,
       addedBy,

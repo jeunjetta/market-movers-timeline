@@ -26,6 +26,7 @@ import {
   isPrivacyViolatingRow,
   parseCSV,
   publicInstitutionNamesFromActors,
+  publicTickersFromActors,
   V2SheetInputError,
   type PrivacyCheckOptions,
 } from './v2-sheet-importer.js';
@@ -1353,6 +1354,7 @@ export function parseV3Tabs(
 
   const privacy: PrivacyCheckOptions = {
     publicInstitutions: publicInstitutionNamesFromActors(data.actors ?? []),
+    publicTickers: publicTickersFromActors(data.actors ?? []),
   };
 
   const actors = parseActors(data.actors ?? [], loadedIso, errors, privacy);

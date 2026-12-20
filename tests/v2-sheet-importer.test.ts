@@ -16,6 +16,8 @@ import {
   fetchV2SheetTabs,
   v2SheetTabUrl,
   publicInstitutionNamesFromActors,
+  publicTickersFromActors,
+  isPrivacyViolatingContent,
   V2_TAB_NAMES,
   V2SheetInputError,
   type V2ImportError,
@@ -1354,7 +1356,15 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
       'BlackRock holding 1,200 BTC in IBIT',
       'Tesla sold 1000 BTC in Q2',
       'Tesla sold 10,000 BTC in Q2',
+      'Tesla sold 2 BTC',
+      'MicroStrategy bought 500 BTC',
+      'Yesterday Tesla sold 2 BTC',
+      'Tesla (TSLA) sold 2 BTC',
+      'MicroStrategy (MSTR) bought 500 BTC',
+      'Coinbase (COIN) sold 2 BTC',
+      'Tesla also sold 2 BTC',
       "Strategy's 8-K: bought 500 BTC",
+      'publicly listed companies have collectively sold 10 BTC',
       'El Salvador bought 500 BTC',
       'Circle bought 1000 BTC',
       "Strategy's MSCI exit took effect at Monday's close; Strategy also bought 1,195 BTC for $71.5M",
@@ -1365,6 +1375,12 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
       'A publicly listed company sold 10 BTC',
       'Public listed companies had collectively sold 10 BTC',
     ];
+    const actors = [
+      { id: 'tesla', name: 'Tesla (TSLA)', entity_type: 'organisation', role: 'EV & Robotics (TSLA)' },
+      { id: 'strategy', name: 'Strategy (MSTR)', entity_type: 'organisation' },
+      { id: 'mstr', name: 'MicroStrategy', entity_type: 'organisation', ticker: 'MSTR' },
+      { id: 'coinbase', name: 'Coinbase', entity_type: 'organisation', ticker: 'COIN' },
+    ];
     const errors: V2ImportError[] = [];
     const movers = parseMoversTab(
       notes.map((note, index) => ({
@@ -1374,7 +1390,11 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
         long_text: note,
         type: 'announcement',
       })),
-      errors
+      errors,
+      {
+        publicInstitutions: publicInstitutionNamesFromActors(actors),
+        publicTickers: publicTickersFromActors(actors),
+      }
     );
     assert.equal(errors.length, 0, errors.map((error) => `${error.row}: ${error.message}`).join('; '));
     assert.equal(movers.length, notes.length);
@@ -1504,6 +1524,25 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
       'my stop at 90k',
       'fans of Tesla have sold 10 BTC',
       'have collectively sold 10 BTC',
+      'Dave at Tesla sold 2 BTC',
+      'Dave from Coinbase bought 1 BTC',
+      'an employee at BlackRock sold 2 BTC',
+      'my friend at Coinbase bought 1 BTC',
+      'I bought 2 BTC',
+      'Dave and Tesla sold 2 BTC',
+      'Dave & Tesla sold 2 BTC',
+      'Dave plus Tesla sold 2 BTC',
+      'Dave Tesla sold 2 BTC',
+      'Dave / Tesla sold 2 BTC',
+      'Dave [Tesla] sold 2 BTC',
+      'Dave – Tesla – sold 2 BTC',
+      'Dave alongside Tesla sold 2 BTC',
+      'Dave besides Tesla sold 2 BTC',
+      'Dave beside Tesla sold 2 BTC',
+      'Dave vs Tesla sold 2 BTC',
+      'Employees of publicly listed companies sold 10 BTC',
+      'Employees of publicly listed companies have sold 10 BTC',
+      'Employees of publicly listed companies have collectively sold 10 BTC',
     ];
     for (const note of notes) {
       const errors: V2ImportError[] = [];
@@ -1522,6 +1561,225 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
     }
   });
 
+  it('blocks each QC and Metsuke person-institution joiner (#128)', () => {
+    // Metsuke examples (`Dave (Tesla) sold`, `Tesla (Dave) sold`, `Dave - Tesla`,
+    // `Dave—Tesla`, `Dave alongside Tesla sold`) are asserted with the trade
+    // quantity the privacy rule matches: `sold <N> BTC`.
+    const notes = [
+      'Dave and Tesla sold 2 BTC',
+      'Dave & Tesla sold 2 BTC',
+      'Dave (Tesla) sold 2 BTC',
+      'Tesla (Dave) sold 2 BTC',
+      'Dave [Tesla] sold 2 BTC',
+      'Dave - Tesla sold 2 BTC',
+      'Dave—Tesla sold 2 BTC',
+      'Dave – Tesla – sold 2 BTC',
+      'Dave alongside Tesla sold 2 BTC',
+      'Dave plus Tesla sold 2 BTC',
+      'Dave Tesla sold 2 BTC',
+      'Dave / Tesla sold 2 BTC',
+      'Dave besides Tesla sold 2 BTC',
+      'Dave beside Tesla sold 2 BTC',
+      'Dave vs Tesla sold 2 BTC',
+      'Dave at Tesla sold 2 BTC',
+      'Dave from Coinbase bought 1 BTC',
+      'an employee at BlackRock sold 2 BTC',
+      'my friend at Coinbase bought 1 BTC',
+      'dave at tesla sold 2 BTC',
+      'Dave, at Tesla, sold 2 BTC',
+      'Mr Smith at Tesla sold 2 BTC',
+      'Ｄａｖｅ at Tesla sold 2 BTC',
+      'Dave\u200b at Tesla sold 2 BTC',
+      'Dаve at Tesla sold 2 BTC',
+      'Yesterday, Dave at Tesla sold 2 BTC',
+      'Breaking: Dave at Tesla sold 2 BTC',
+      '"Dave at Tesla sold 2 BTC"',
+      'Market note. Dave at Tesla sold 2 BTC',
+      'Dave at Tesla sold 2 ETH',
+      'Dave at Tesla sold 2 shares',
+      'Dave at Tesla sold 2 coins',
+      'Dave at Tesla sold 0.5 BTC',
+      'Dave at Tesla sold 1,200 BTC',
+      'Dave at Tesla (the CFO) sold 2 BTC',
+      'Dave at Tesla also sold 2 BTC',
+      "Dave at Tesla's sold 2 BTC",
+      "Dave's Tesla sold 2 BTC",
+      "Tesla's CFO Dave sold 2 BTC",
+      'I sold 2 BTC',
+      'we sold 2 BTC',
+      'my friend sold 2 BTC',
+      'our desk sold 2 BTC',
+      'Tesla employee Dave sold 2 BTC',
+      'Employees of publicly listed companies sold 10 BTC',
+      'Employees of publicly listed companies have sold 10 BTC',
+      'Employees of publicly listed companies have collectively sold 10 BTC',
+      'Staff of listed companies sold 10 BTC',
+      'Workers at public companies sold 10 BTC',
+    ];
+    for (const note of notes) {
+      const errors: V2ImportError[] = [];
+      const movers = parseMoversTab(
+        [{
+          id: 'm1',
+          start_at: '2026-12-01T10:00:00Z',
+          short_text: 'Headline',
+          long_text: note,
+          type: 'announcement',
+        }],
+        errors
+      );
+      assert.equal(movers.length, 0, note);
+      assert.match(errors[0]!.message, /personal portfolio\/trading data/);
+    }
+  });
+
+  it('blocks all-caps personal names in parentheses (#128)', () => {
+    const notes = [
+      'Tesla (DAVE) sold 2 BTC',
+      'Blackrock (DAVE) bought 1 BTC',
+      'Coinbase (BOB) sold 2 BTC',
+      'Tesla (BOB) sold 2 BTC',
+      'Tesla (SAM) sold 2 BTC',
+      'Tesla (ANN) sold 2 BTC',
+      'Tesla (DJ) sold 2 BTC',
+      'Tesla (ELON) sold 2 BTC',
+      'Tesla (KARIN) sold 2 BTC',
+      'Tesla (D) sold 2 BTC',
+      'Tesla (ABCDEFGH) sold 2 BTC',
+      'Tesla (Dave) sold 2 BTC',
+      'Tesla (dave) sold 2 BTC',
+      'Tesla (Dave Smith) sold 2 BTC',
+      'Tesla (tsla) sold 2 BTC',
+      'Dave (TSLA) sold 2 BTC',
+      'Tesla (TSLA) (Dave) sold 2 BTC',
+    ];
+    for (const note of notes) {
+      const errors: V2ImportError[] = [];
+      const movers = parseMoversTab(
+        [{
+          id: 'm1',
+          start_at: '2026-12-01T10:00:00Z',
+          short_text: 'Headline',
+          long_text: note,
+          type: 'announcement',
+        }],
+        errors
+      );
+      assert.equal(movers.length, 0, note);
+      assert.match(errors[0]!.message, /personal portfolio\/trading data/);
+    }
+  });
+
+  it('strips a parenthetical only when the ticker is on an actors-tab institution (#128)', () => {
+    const actors = [
+      { id: 'tesla', name: 'Tesla (TSLA)', entity_type: 'organisation', role: 'EV & Robotics (TSLA)' },
+      { id: 'dave', name: 'Dave', entity_type: 'person', ticker: 'DAVE' },
+    ];
+    const privacy = {
+      publicInstitutions: publicInstitutionNamesFromActors(actors),
+      publicTickers: publicTickersFromActors(actors),
+    };
+    assert.equal(privacy.publicTickers.has('TSLA'), true);
+    assert.equal(privacy.publicTickers.has('DAVE'), false);
+    const extraTickers = publicTickersFromActors([
+      { name: 'Coinbase', entity_type: 'organisation', ticker: 'coin', bio: 'Exchange (COIN)', tags: ['spot'] },
+      { name: 'Example Authority', entity_type: 'regulator', tags: ['desk (SEC)'] },
+      { name: 'Alex', entity_type: 'person', bio: 'Trader (ALEX)', ticker: 'ALEX' },
+      { name: 'No Type' },
+    ]);
+    assert.equal(extraTickers.has('COIN'), true);
+    assert.equal(extraTickers.has('SEC'), true);
+    assert.equal(extraTickers.has('ALEX'), false);
+
+    const allowed: V2ImportError[] = [];
+    const allowedRows = parseMoversTab(
+      [{
+        id: 'm1',
+        start_at: '2026-12-01T10:00:00Z',
+        short_text: 'Public filing',
+        long_text: 'Tesla (TSLA) sold 2 BTC',
+        type: 'announcement',
+      }],
+      allowed,
+      privacy
+    );
+    assert.equal(allowed.length, 0, allowed.map((error) => error.message).join('; '));
+    assert.equal(allowedRows.length, 1);
+
+    for (const note of ['Tesla (DAVE) sold 2 BTC', 'Dave (TSLA) sold 2 BTC', 'Tesla (tsla) sold 2 BTC']) {
+      const blocked: V2ImportError[] = [];
+      const rows = parseMoversTab(
+        [{
+          id: 'm1',
+          start_at: '2026-12-01T10:00:00Z',
+          short_text: 'Headline',
+          long_text: note,
+          type: 'announcement',
+        }],
+        blocked,
+        privacy
+      );
+      assert.equal(rows.length, 0, note);
+      assert.match(blocked[0]!.message, /personal portfolio\/trading data/);
+    }
+
+    const noActors: V2ImportError[] = [];
+    const noActorRows = parseMoversTab(
+      [{
+        id: 'm1',
+        start_at: '2026-12-01T10:00:00Z',
+        short_text: 'Headline',
+        long_text: 'Tesla (TSLA) sold 2 BTC',
+        type: 'announcement',
+      }],
+      noActors
+    );
+    assert.equal(noActorRows.length, 0);
+    assert.match(noActors[0]!.message, /personal portfolio\/trading data/);
+  });
+
+  it('allows a joined subject only when every part is a public institution (#128)', () => {
+    const allowed = [
+      'Tesla and Coinbase sold 2 BTC',
+      'BlackRock and Fidelity bought 100 BTC',
+      'Fidelity and BlackRock bought 100 BTC',
+      'Tesla & Coinbase sold 2 BTC',
+    ];
+    for (const note of allowed) {
+      const errors: V2ImportError[] = [];
+      const movers = parseMoversTab(
+        [{ id: 'm1', start_at: '2026-12-01T10:00:00Z', short_text: 'Public filing', long_text: note, type: 'announcement' }],
+        errors
+      );
+      assert.equal(errors.length, 0, note);
+      assert.equal(movers.length, 1, note);
+    }
+
+    for (const note of [
+      'Dave and Tesla sold 2 BTC',
+      'Dave & Tesla sold 2 BTC',
+      'Tesla and Dave sold 2 BTC',
+      'Sources say Tesla sold 2 BTC',
+    ]) {
+      const errors: V2ImportError[] = [];
+      const movers = parseMoversTab(
+        [{ id: 'm1', start_at: '2026-12-01T10:00:00Z', short_text: 'Headline', long_text: note, type: 'announcement' }],
+        errors
+      );
+      assert.equal(movers.length, 0, note);
+      assert.match(errors[0]!.message, /personal portfolio\/trading data/);
+    }
+  });
+
+  it('checks repeated have filler in linear time (#128)', () => {
+    const text = `${'have '.repeat(40000)}sold 2 BTC`;
+    const started = Date.now();
+    const violation = isPrivacyViolatingContent(text);
+    const elapsed = Date.now() - started;
+    assert.equal(violation !== null, true);
+    assert.ok(elapsed < 1000, `privacy guard took ${elapsed} ms`);
+  });
+
   it('allows an actors-tab organisation or regulator trade headline and still rejects a person', async () => {
     const store = await memoryStore();
     const headline = 'Strategy (MSTR) 8-K: bought 500 BTC for about $24.1M';
@@ -1529,6 +1787,7 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
       actors: [
         { id: 'bitmine', name: 'BitMine', entity_type: 'organization' },
         { id: 'authority', name: 'Example Authority', entity_type: 'regulator' },
+        { id: 'strategy', name: 'Strategy (MSTR)', entity_type: 'organisation' },
         { id: 'alex', name: 'Alex', entity_type: 'person' },
       ],
       movers: [

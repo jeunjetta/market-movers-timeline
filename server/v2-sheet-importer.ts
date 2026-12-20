@@ -183,7 +183,19 @@ const COLLECTIVE_COMPANY_SUBJECTS = new Set([
 ]);
 for (const subject of COLLECTIVE_COMPANY_SUBJECTS) BUILTIN_PUBLIC_INSTITUTIONS.add(subject);
 
-const COLLECTIVE_FILLER_WORDS = new Set(['have', 'has', 'had', 'collectively']);
+/** Prepositions that can open a leading adjunct before the real subject. */
+const SUBJECT_PREPOSITIONS = new Set([
+  'at', 'from', 'of', 'with', 'in', 'on', 'by', 'for', 'to',
+  'into', 'onto', 'upon', 'about', 'against', 'among', 'between',
+  'through', 'during', 'without', 'within', 'over', 'under', 'near',
+  'via', 'after', 'before',
+]);
+
+const SUBJECT_ARTICLES = new Set(['a', 'an', 'the']);
+const SUBJECT_LEAD_ADJUNCTS = new Set([
+  'yesterday', 'today', 'tomorrow', 'breaking',
+  'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
+]);
 
 const PUBLIC_INSTITUTION_ENTITY_TYPES = new Set(['organization', 'organisation', 'regulator']);
 
@@ -196,6 +208,8 @@ const CAPITALIZED_COMMON_INSTITUTIONS = new Set(['strategy', 'circle', 'ark', 'r
 export type PrivacyCheckOptions = {
   /** Lowercased institution names from the actors tab, plus any caller-supplied names. */
   publicInstitutions?: ReadonlySet<string>;
+  /** Uppercased tickers taken from organisation and regulator actor rows. */
+  publicTickers?: ReadonlySet<string>;
 };
 
 function normalizeInstitutionName(value: string): string {
@@ -216,6 +230,39 @@ export function publicInstitutionNamesFromActors(rows: Record<string, unknown>[]
     if (name && name !== 'null' && name !== 'undefined') names.add(name);
   }
   return names;
+}
+
+const ACTOR_TICKER_TOKEN = /^[A-Z][A-Z0-9]{0,7}$/;
+const ACTOR_PAREN_TICKER = /\(\s*([A-Z][A-Z0-9]{0,7})\s*\)/g;
+const ACTOR_TICKER_FIELDS = ['name', 'role', 'bio', 'tags'] as const;
+
+function actorFieldText(value: unknown): string {
+  if (value == null) return '';
+  if (Array.isArray(value)) return value.map((item) => String(item)).join(' ');
+  return String(value);
+}
+
+/**
+ * Tickers from organisation and regulator actor rows.
+ * A ticker is an explicit `ticker` field or an all-caps parenthetical in
+ * `name`, `role`, `bio`, or `tags`. Person rows are ignored, so a personal
+ * name such as `DAVE` is never treated as a ticker.
+ */
+export function publicTickersFromActors(rows: Record<string, unknown>[]): Set<string> {
+  const tickers = new Set<string>();
+  for (const row of rows) {
+    const entityType = normalizeInstitutionName(String(row.entity_type ?? ''));
+    if (!PUBLIC_INSTITUTION_ENTITY_TYPES.has(entityType)) continue;
+    const explicit = actorFieldText(row.ticker).trim().toUpperCase();
+    if (ACTOR_TICKER_TOKEN.test(explicit)) tickers.add(explicit);
+    for (const field of ACTOR_TICKER_FIELDS) {
+      const text = actorFieldText(row[field]);
+      for (const match of text.matchAll(ACTOR_PAREN_TICKER)) {
+        tickers.add(match[1]!);
+      }
+    }
+  }
+  return tickers;
 }
 
 function isTreasuryNoun(noun: string): boolean {
@@ -259,7 +306,8 @@ const OWN_QUANTITY_PATTERN = new RegExp(String.raw`\bown\s+${TRADE_QUANTITY}\s*$
 const BOUGHT_SOLD_HOLDING_SOURCE = String.raw`\b(?:bought|sold|holding)\s+${TRADE_QUANTITY}\s*${TRADE_ASSET}\b`;
 const FIRST_PERSON_SUBJECT = /\b(?:i|we|my|our|mine|ours)\b/i;
 const TRAILING_TRADE_PUNCTUATION = /[\s:;,.\u2013\u2014\u2026-]+$/u;
-const TRAILING_TRADE_PARENTHETICAL = /\s*\([^)]*\)\s*$/u;
+/** Trailing parenthetical, stripped only when it is a ticker from the actors tab. */
+const TRAILING_TRADE_PARENTHETICAL = /^(.*\S)\s*\(\s*([A-Z][A-Z0-9]{0,7})\s*\)\s*$/u;
 const TRAILING_TRADE_FORM = /\s+\d{1,2}-[A-Za-z]{1,3}\s*$/u;
 const TRAILING_TRADE_POSSESSIVE = /['’]s$/u;
 const TRAILING_TRADE_ADVERB = /\s+also\s*$/i;
@@ -280,13 +328,20 @@ function clauseImmediatelyBefore(textBefore: string): string {
   return textBefore;
 }
 
-function stripTradeSubjectFiller(text: string): string {
+function stripActorsTicker(text: string, tickers?: ReadonlySet<string>): string {
+  if (!tickers || tickers.size === 0) return text;
+  const match = text.match(TRAILING_TRADE_PARENTHETICAL);
+  if (!match) return text;
+  if (!tickers.has(match[2]!)) return text;
+  return match[1]!;
+}
+
+function stripTradeSubjectFiller(text: string, tickers?: ReadonlySet<string>): string {
   let rest = text;
   let previous = '';
   while (rest !== previous) {
     previous = rest;
-    rest = rest
-      .replace(TRAILING_TRADE_PARENTHETICAL, '')
+    rest = stripActorsTicker(rest, tickers)
       .replace(TRAILING_TRADE_FORM, '')
       .replace(TRAILING_TRADE_ADVERB, '')
       .replace(TRAILING_TRADE_PUNCTUATION, '')
@@ -343,29 +398,91 @@ function commonInstitutionIsCapitalized(words: string[]): boolean {
   return /^[A-Z]/.test(words[0] ?? '');
 }
 
-function subjectBeforeVerbIsPublicInstitution(textBefore: string, extra?: ReadonlySet<string>): boolean {
-  const words = stripTradeSubjectFiller(clauseImmediatelyBefore(textBefore)).match(/[A-Za-z0-9]+/g) ?? [];
-  const tail = words.slice(-6);
-  if (tail.some((_, start) => {
-    const slice = tail.slice(start);
-    return subjectIsPublicInstitution(slice.join(' '), extra) && commonInstitutionIsCapitalized(slice);
-  })) return true;
-  return collectiveCompanySubject(words);
+function stripTrailingCollectiveFillers(text: string): string {
+  return text.trim().replace(/(?:\s+(?:have|has|had|collectively))+\s*$/i, '').trim();
+}
+
+function lastSubjectSegment(clause: string): string {
+  const parts = clause.split(/[,:]/);
+  return (parts[parts.length - 1] ?? '').trim();
+}
+
+function dropLeadingSubjectNoise(words: string[]): string[] {
+  let start = 0;
+  while (start < words.length) {
+    const token = words[start]!;
+    const lower = token.toLowerCase();
+    if (SUBJECT_ARTICLES.has(lower) || SUBJECT_LEAD_ADJUNCTS.has(lower) || /^\d+$/.test(token)) {
+      start += 1;
+      continue;
+    }
+    break;
+  }
+  return words.slice(start);
+}
+
+function institutionPhrase(words: string[], extra?: ReadonlySet<string>): boolean {
+  return subjectIsPublicInstitution(words.join(' '), extra) && commonInstitutionIsCapitalized(words);
 }
 
 /**
- * `publicly listed companies have collectively sold …` keeps the company phrase as the
- * subject. The filler words are ignored only when what remains is one of those phrases,
- * so `fans of Tesla have sold` stays blocked.
+ * A leading prepositional adjunct may sit before the subject (`At Monday's close Strategy`).
+ * The adjunct must contain a content word after the preposition, so `At Tesla sold` stays blocked.
  */
-function collectiveCompanySubject(words: string[]): boolean {
-  const rest = [...words];
-  while (rest.length > 0 && COLLECTIVE_FILLER_WORDS.has(rest[rest.length - 1]!.toLowerCase())) {
-    rest.pop();
+function trailingInstitutionAfterLeadingPp(words: string[], extra?: ReadonlySet<string>): boolean {
+  if (words.length < 3 || !SUBJECT_PREPOSITIONS.has(words[0]!.toLowerCase())) return false;
+  for (let len = Math.min(6, words.length - 2); len >= 1; len--) {
+    const slice = words.slice(words.length - len);
+    if (institutionPhrase(slice, extra)) return true;
   }
-  if (rest.length === words.length) return false;
-  const tail = rest.slice(-6);
-  return tail.some((_, start) => COLLECTIVE_COMPANY_SUBJECTS.has(normalizeInstitutionName(tail.slice(start).join(' '))));
+  return false;
+}
+
+function singleSubjectIsPublicInstitution(
+  segment: string,
+  extra?: ReadonlySet<string>,
+  tickers?: ReadonlySet<string>
+): boolean {
+  const words = dropLeadingSubjectNoise(
+    stripTradeSubjectFiller(segment, tickers).match(/[A-Za-z0-9]+/g) ?? []
+  );
+  if (words.length === 0) return false;
+  if (institutionPhrase(words, extra)) return true;
+  return trailingInstitutionAfterLeadingPp(words, extra);
+}
+
+/**
+ * Split `Tesla and Coinbase` / `Tesla & Coinbase`. An empty part fails closed.
+ * Returns null when the segment is not a joined subject.
+ */
+function joinedSubjectParts(segment: string): string[] | null {
+  if (!/\s+(?:and|&)\s+/i.test(segment)) return null;
+  const parts = segment.split(/\s+(?:and|&)\s+/i).map((part) => part.trim());
+  if (parts.some((part) => part.length === 0)) return [];
+  return parts;
+}
+
+/**
+ * The public institution must be the grammatical subject of the verb: the whole
+ * remaining phrase after filler, a leading clause, an article, a count, or a
+ * leading adjunct. A joined subject passes only when every part is a public
+ * institution. A person beside the institution (`Dave Tesla`, `Dave and Tesla`)
+ * is not that subject, so the line stays blocked.
+ */
+function subjectBeforeVerbIsPublicInstitution(
+  textBefore: string,
+  extra?: ReadonlySet<string>,
+  tickers?: ReadonlySet<string>
+): boolean {
+  const clause = stripTrailingCollectiveFillers(
+    stripTradeSubjectFiller(clauseImmediatelyBefore(textBefore), tickers)
+  );
+  const segment = lastSubjectSegment(clause);
+  const joined = joinedSubjectParts(segment);
+  if (joined) {
+    return joined.length > 0 && joined.every((part) => singleSubjectIsPublicInstitution(part, extra, tickers));
+  }
+  return singleSubjectIsPublicInstitution(segment, extra, tickers);
 }
 
 /**
@@ -373,15 +490,22 @@ function collectiveCompanySubject(words: string[]): boolean {
  * Each `bought`, `sold`, or `holding <N> <asset>` match is personal unless the
  * public institution is the subject of that verb's own clause (split on `;`, `.`,
  * or a newline). Words after the verb, and possessives in an earlier clause, do
- * not count. Filler such as `(MSTR)`, `8-K:`, `also`, or `have collectively` may sit
+ * not count. Filler such as an actors-tab ticker `(MSTR)` or `(TSLA)`, `8-K:`, `also`, or `have collectively` may sit
  * between the name and the verb. Collective subjects such as `publicly listed companies`,
  * `listed companies`, and `public companies` count. Calendar and market possessives such
  * as `Monday's` are not personal.
  * `Strategy`, `Circle`, `Ark`, `Riot`, and `Block` must be capitalized.
  * A personal name, a first-person subject, or a personal possessive stays blocked.
+ * The institution must be the whole subject phrase. A joined subject such as
+ * `Tesla and Coinbase` passes only when every part is a public institution.
+ * A person beside it (`Dave at Tesla sold`, `Dave and Tesla sold`) is not the subject.
  * Comma-grouped quantities such as `1,200` and `10,000` count as one number.
  */
-function tradeQuantityIsPersonal(text: string, extra?: ReadonlySet<string>): boolean {
+function tradeQuantityIsPersonal(
+  text: string,
+  extra?: ReadonlySet<string>,
+  tickers?: ReadonlySet<string>
+): boolean {
   if (OWN_QUANTITY_PATTERN.test(text)) return true;
 
   const matches = [...text.matchAll(new RegExp(BOUGHT_SOLD_HOLDING_SOURCE, 'gi'))];
@@ -391,7 +515,7 @@ function tradeQuantityIsPersonal(text: string, extra?: ReadonlySet<string>): boo
   for (const match of matches) {
     const before = text.slice(0, match.index ?? 0);
     if (personalPossessiveBefore(before, extra)) return true;
-    if (!subjectBeforeVerbIsPublicInstitution(before, extra)) return true;
+    if (!subjectBeforeVerbIsPublicInstitution(before, extra, tickers)) return true;
   }
   return false;
 }
@@ -409,7 +533,8 @@ export function isPrivacyViolatingFieldName(key: string): string | null {
 
 export function isPrivacyViolatingContent(text: string, options?: PrivacyCheckOptions): string | null {
   const institutions = options?.publicInstitutions;
-  if (possessiveHoldingIsPersonal(text, institutions) || tradeQuantityIsPersonal(text, institutions)) {
+  const tickers = options?.publicTickers;
+  if (possessiveHoldingIsPersonal(text, institutions) || tradeQuantityIsPersonal(text, institutions, tickers)) {
     return `Content appears to contain personal portfolio/trading data`;
   }
   for (const pattern of PRIVACY_CONTENT_PATTERNS) {
@@ -1354,6 +1479,7 @@ export async function importV2Tabs(
 
   const privacy: PrivacyCheckOptions = {
     publicInstitutions: publicInstitutionNamesFromActors(data.actors ?? []),
+    publicTickers: publicTickersFromActors(data.actors ?? []),
   };
   const movers = parseMoversTab(data.movers ?? [], errors, privacy);
   const verified = parseVerifiedTab(data.verified ?? [], errors, privacy);

@@ -154,40 +154,13 @@ export function timelineFingerprint(dataset: MarketGraphDataset): string {
   return JSON.stringify({ ...rest, sync: { ...sync, lastSyncedAt: null } });
 }
 
-function priceAtOrBefore(points: readonly PricePoint[], atMs: number): number | null {
-  let price: number | null = null;
-  for (const point of points) {
-    if (point.timestampMs > atMs) break;
-    if (point.btc > 0) price = point.btc;
-  }
-  return price;
-}
-
-/**
- * Keep stored bars and event quotes, and draw the chart from the Coinbase series
- * when we have one. A past event with no stored bar takes the curve price at or
- * before it. An event after the last curve point stays unpriced.
- */
+/** Keep event quotes, and draw the chart from the continuous Coinbase series when we have one. */
 export function applyBtcCurve(
   dataset: MarketGraphDataset,
   candles: readonly PricePoint[]
 ): MarketGraphDataset {
   if (candles.length <= 20) return dataset;
-  const blended = mergeRealCandlesWithSheetPrices(candles, dataset.prices);
-  const lastMs = blended[blended.length - 1]?.timestampMs ?? 0;
-  const quotes: PricePoint[] = [];
-  const events = dataset.events.map((event) => {
-    if (event.btcPriceAtTime != null || event.timestampMs > lastMs) return event;
-    const btc = priceAtOrBefore(blended, event.timestampMs);
-    if (btc == null || btc <= 1000) return event;
-    quotes.push({ date: event.date, timestampMs: event.timestampMs, btc, eventId: event.id });
-    return { ...event, btcPriceAtTime: btc };
-  });
-  return {
-    ...dataset,
-    events,
-    prices: quotes.length > 0 ? mergeRealCandlesWithSheetPrices(blended, quotes) : blended,
-  };
+  return { ...dataset, prices: mergeRealCandlesWithSheetPrices(candles, dataset.prices) };
 }
 
 /** Live v3 rows mapped onto the timeline dataset. Throws when the store cannot serve v3. */

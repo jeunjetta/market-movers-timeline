@@ -274,11 +274,7 @@ export function mapV3ToDataset(input: V3DatasetInput): MarketGraphDataset {
   );
 
   const events: MarketEventNode[] = [];
-  const priceByTs = new Map<number, PricePoint>();
-  for (const bar of input.priceBars) {
-    if (!Number.isFinite(bar.tsMs) || !(bar.close > 0) || bar.tsMs > input.nowMs) continue;
-    priceByTs.set(bar.tsMs, { date: utcDate(bar.tsMs), timestampMs: bar.tsMs, btc: bar.close });
-  }
+  const prices: PricePoint[] = [];
 
   for (const mover of movers) {
     const timestampMs = toMs(mover.start_at);
@@ -365,10 +361,9 @@ export function mapV3ToDataset(input: V3DatasetInput): MarketGraphDataset {
     };
     events.push(event);
     if (btcPriceAtTime !== null) {
-      priceByTs.set(timestampMs, { date, timestampMs, btc: btcPriceAtTime, eventId: mover.id });
+      prices.push({ date, timestampMs, btc: btcPriceAtTime, eventId: mover.id });
     }
   }
-  const prices = [...priceByTs.values()].sort((a, b) => a.timestampMs - b.timestampMs);
 
   events.sort((a, b) => a.timestampMs - b.timestampMs || a.id.localeCompare(b.id));
 

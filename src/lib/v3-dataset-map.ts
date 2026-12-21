@@ -322,7 +322,8 @@ export function mapV3ToDataset(input: V3DatasetInput): MarketGraphDataset {
       }
     }
 
-    const btcPriceAtTime = priceAt(input.priceBars, timestampMs);
+    const inTheFuture = timestampMs > input.nowMs;
+    const btcPriceAtTime = inTheFuture ? null : priceAt(input.priceBars, timestampMs);
     const verificationHistory = verificationChecksForMover(mover.id, verified);
     const event: MarketEventNode = {
       id: mover.id,
@@ -341,8 +342,8 @@ export function mapV3ToDataset(input: V3DatasetInput): MarketGraphDataset {
       impactDirection: 'mixed',
       severity: severityOf(mover.potential_impact),
       btcPriceAtTime,
-      btcMove1hPct: btcMoveFromBars(input.priceBars, timestampMs, HOUR_MS),
-      btcMove24hPct: btcMoveFromBars(input.priceBars, timestampMs, DAY_MS),
+      btcMove1hPct: inTheFuture ? null : btcMoveFromBars(input.priceBars, timestampMs, HOUR_MS),
+      btcMove24hPct: inTheFuture ? null : btcMoveFromBars(input.priceBars, timestampMs, DAY_MS),
       actorRaw: entities.join(', ') || 'Market',
       summary: mover.long_text.trim() || title,
       whoBenefits: (mover.who_benefits ?? '').trim(),

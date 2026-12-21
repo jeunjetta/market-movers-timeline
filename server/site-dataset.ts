@@ -1,7 +1,9 @@
 /**
  * The site's dataset read. `/api/market/graph` and `/api/market/stream` call
  * this module only. The published timeline is live v3 rows; there is no JSON fallback.
- * Event spot prices come from stored BTC-USD bars (hourly, then 6-hour, then daily).
+ * Event spot prices come from stored BTC-USD bars. A date uses the finest bar
+ * at or before it (hourly, then 6-hour, then daily). An event after the read
+ * clock is not a chart point.
  * The chart curve is those points blended with the Coinbase candle series (ADR-002).
  */
 
@@ -21,7 +23,7 @@ import type {
 
 const DAY_MS = 24 * 3_600_000;
 const CURVE_TTL_MS = 30 * 60 * 1000;
-/** Finest stored bar size first. Production currently has daily bars only. */
+/** Finest stored bar size first. A coarser bar is used only before that series starts. */
 const BTC_BAR_INTERVALS = ['1h', '6h', '1d'] as const;
 
 let curveMemo: { at: number; points: PricePoint[] } | null = null;
@@ -51,7 +53,36 @@ function barsFromStored(stored: StoredBars): { tsMs: number; close: number }[] {
   return stored.t.map((tsMs, index) => ({ tsMs, close: stored.c[index] ?? Number.NaN }));
 }
 
-/** BTC-USD bars covering the movers. Hourly when present, otherwise 6-hour, otherwise daily. */
+/**
+ * Keep every bar from a finer series. Add a coarser bar only when it falls
+ * before that finer series starts, so an early daily close still prices a date
+ * the hourly bars do not reach.
+ */
+export function mergeBarsFinestFirst(
+  series: readonly { tsMs: number; close: number }[][]
+): { tsMs: number; close: number }[] {
+  const merged: { tsMs: number; close: number }[] = [];
+  let cutoff = Number.POSITIVE_INFINITY;
+  for (const bars of series) {
+    const usable = bars.filter((bar) => Number.isFinite(bar.tsMs) && Number.isFinite(bar.close) && bar.close > 0);
+    if (usable.length === 0) continue;
+    const earliest = Math.min(...usable.map((bar) => bar.tsMs));
+    for (const bar of usable) {
+      if (bar.tsMs < cutoff) merged.push(bar);
+    }
+    cutoff = Math.min(cutoff, earliest);
+  }
+  merged.sort((a, b) => a.tsMs - b.tsMs || a.close - b.close);
+  const unique: { tsMs: number; close: number }[] = [];
+  for (const bar of merged) {
+    const previous = unique[unique.length - 1];
+    if (previous && previous.tsMs === bar.tsMs) continue;
+    unique.push(bar);
+  }
+  return unique;
+}
+
+/** BTC-USD bars covering the movers, finest interval first, coarser bars before it. */
 async function btcPriceBars(
   store: V3SiteStore,
   movers: readonly PublicMover[]
@@ -60,11 +91,10 @@ async function btcPriceBars(
   if (times.length === 0) return [];
   const fromMs = Math.min(...times) - 2 * DAY_MS;
   const toMs = Math.max(...times) + 2 * DAY_MS;
-  for (const interval of BTC_BAR_INTERVALS) {
-    const stored = await store.getBars('BTC-USD', interval, fromMs, toMs);
-    if (stored.t.length > 0) return barsFromStored(stored);
-  }
-  return [];
+  const series = await Promise.all(
+    BTC_BAR_INTERVALS.map(async (interval) => barsFromStored(await store.getBars('BTC-USD', interval, fromMs, toMs)))
+  );
+  return mergeBarsFinestFirst(series);
 }
 
 async function fetchLiveBtcCandles(): Promise<PricePoint[]> {

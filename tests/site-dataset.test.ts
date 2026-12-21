@@ -27,6 +27,7 @@ const {
   applyBtcCurve,
   clearLiveBtcCurveCache,
   liveBtcCurvePoints,
+  mergeBarsFinestFirst,
   readSiteDataset,
   readV3SiteDataset,
   SiteDatasetError,
@@ -271,6 +272,40 @@ describe('v3 site dataset', () => {
     assert.match(text, /"id":"m-move"/);
     assert.equal(text.includes('Hidden mover'), false);
     await reader.cancel();
+  });
+
+  it('prices an earlier date from daily bars when hourly bars start later, and skips a future event', async () => {
+    const store = await loadFixtureStore('1h');
+    const instance = instances[instances.length - 1];
+    assert.ok(instance);
+    const conn = await instance.connect();
+    await conn.run(
+      `INSERT INTO movers (id, start_at, short_text, long_text, type, potential_impact, is_commentary, created_by)
+       VALUES
+         ('m-early', '2026-11-01T10:00:00Z', 'Earlier close', 'Before the hourly bars', 'announcement', 'low', false, 'Market Hound'),
+         ('m-later', '2028-01-01T00:00:00Z', 'Later close', 'After the read clock', 'announcement', 'low', false, 'Market Hound')`
+    );
+    conn.closeSync();
+    const early = Date.parse('2026-11-01T10:00:00.000Z');
+    const hour = 3_600_000;
+    await store.upsertBars('BTC-USD', '1d', { t: [early, early + 24 * hour], c: [80_000, 81_000] }, 'fixture', early);
+
+    const nowMs = Date.parse('2026-12-10T00:00:00.000Z');
+    const mapped = await readSiteDataset({ store, nowMs });
+    const byId = new Map(mapped.events.map((event) => [event.id, event]));
+    assert.equal(byId.get('m-early')?.btcPriceAtTime, 80_000);
+    assert.equal(byId.get('m-move')?.btcPriceAtTime, 100_000);
+    assert.equal(byId.get('m-move')?.btcMove1hPct, 1);
+    assert.equal(byId.get('m-later')?.btcPriceAtTime, null);
+    assert.equal(mapped.prices.some((point) => point.eventId === 'm-later'), false);
+    assert.equal(mapped.prices.some((point) => point.timestampMs > nowMs), false);
+    assert.equal(
+      mergeBarsFinestFirst([
+        [{ tsMs: 200, close: 2 }],
+        [{ tsMs: 50, close: 1 }, { tsMs: 200, close: 9 }],
+      ]).map((bar) => bar.close).join(','),
+      '1,2'
+    );
   });
 
   it('prices events from daily bars when hourly bars are absent', async () => {

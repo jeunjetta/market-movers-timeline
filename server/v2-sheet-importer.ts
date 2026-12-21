@@ -232,42 +232,25 @@ export function publicInstitutionNamesFromActors(rows: Record<string, unknown>[]
   return names;
 }
 
-const ACTOR_TICKER_TOKEN = /^[A-Z][A-Z0-9]{0,7}$/;
-const ACTOR_EXCHANGE_TICKER = /^[A-Z][A-Z0-9 .&/-]{0,32}:\s*([A-Z][A-Z0-9]{0,7})$/;
-const ACTOR_TICKER_FIELD_KEYS = new Set(['ticker', 'ticker/exchange', 'tickerexchange', 'exchange']);
+/** Bare ticker, including a class share such as `BRK.B`. Exchange prefixes are rejected. */
+const ACTOR_TICKER_TOKEN = /^[A-Z][A-Z0-9]{0,7}(?:\.[A-Z0-9]{1,2})?$/;
 
-function actorFieldText(value: unknown): string {
+function actorCellText(value: unknown): string {
   if (value == null) return '';
-  if (Array.isArray(value)) return value.map((item) => String(item)).join(' ');
-  return String(value);
-}
-
-function actorTickerFieldKey(key: string): string {
-  return key.trim().toLowerCase().replace(/[\s_]+/g, '');
+  return String(value).trim();
 }
 
 /** Blank staging is live. Any staging value, including `delete`, is not. */
 function actorRowIsLive(row: Record<string, unknown>): boolean {
-  return actorFieldText(row.staging).trim() === '';
-}
-
-/**
- * Bare ticker from a ticker/exchange cell.
- * `COIN`, `Nasdaq: COIN`, and `NYSE: X` all become the ticker token.
- */
-function tickerFromExchangeField(value: unknown, allowBareTicker: boolean): string | null {
-  const text = actorFieldText(value).trim().toUpperCase().replace(/^\(|\)$/g, '').trim();
-  if (!text) return null;
-  if (allowBareTicker && ACTOR_TICKER_TOKEN.test(text)) return text;
-  const listed = text.match(ACTOR_EXCHANGE_TICKER);
-  return listed?.[1] ?? null;
+  return actorCellText(row.staging) === '';
 }
 
 /**
  * Tickers from live organisation and regulator actor rows.
- * Only the ticker / ticker-exchange / exchange field is read, so all-caps
- * text in `name`, `role`, `bio`, or `tags` is ignored. Person rows are
- * ignored, so a personal name such as `DAVE` is never treated as a ticker.
+ * Only the `ticker` field is read. Exchange prefixes, `ticker/exchange`,
+ * and all-caps text in `name`, `role`, `bio`, or `tags` are ignored.
+ * Person rows are ignored, so a personal name such as `DAVE` is never a ticker.
+ * A missing `ticker` field contributes nothing.
  */
 export function publicTickersFromActors(rows: Record<string, unknown>[]): Set<string> {
   const tickers = new Set<string>();
@@ -275,12 +258,8 @@ export function publicTickersFromActors(rows: Record<string, unknown>[]): Set<st
     const entityType = normalizeInstitutionName(String(row.entity_type ?? ''));
     if (!PUBLIC_INSTITUTION_ENTITY_TYPES.has(entityType)) continue;
     if (!actorRowIsLive(row)) continue;
-    for (const [key, value] of Object.entries(row)) {
-      const field = actorTickerFieldKey(key);
-      if (!ACTOR_TICKER_FIELD_KEYS.has(field)) continue;
-      const ticker = tickerFromExchangeField(value, field !== 'exchange');
-      if (ticker) tickers.add(ticker);
-    }
+    const ticker = actorCellText(row.ticker).toUpperCase();
+    if (ACTOR_TICKER_TOKEN.test(ticker)) tickers.add(ticker);
   }
   return tickers;
 }
@@ -342,9 +321,17 @@ const NON_PERSON_POSSESSIVE = new Set([
 function clauseImmediatelyBefore(textBefore: string): string {
   for (let i = textBefore.length - 1; i >= 0; i--) {
     const char = textBefore[i];
-    if (char === ';' || char === '\n' || char === '.') return textBefore.slice(i + 1);
+    if (char === ';' || char === '\n') return textBefore.slice(i + 1);
+    // A class-share ticker such as BRK.B keeps its dot; a sentence period still splits.
+    if (char === '.' && !isTickerDot(textBefore, i)) return textBefore.slice(i + 1);
   }
   return textBefore;
+}
+
+function isTickerDot(text: string, index: number): boolean {
+  const prev = text[index - 1];
+  const next = text[index + 1];
+  return !!prev && !!next && /[A-Za-z0-9]/.test(prev) && /[A-Za-z0-9]/.test(next);
 }
 
 function isAsciiSpace(char: string): boolean {
@@ -412,9 +399,9 @@ function consumeTrailingTicker(text: string, end: number, tickers?: ReadonlySet<
   i -= 1;
   i = skipTrailingSpace(text, i);
   const tickerEnd = i;
-  while (i > 0 && tickerEnd - i < 8 && /[A-Z0-9]/.test(text[i - 1]!)) i -= 1;
+  while (i > 0 && tickerEnd - i < 10 && /[A-Z0-9.]/.test(text[i - 1]!)) i -= 1;
   const ticker = text.slice(i, tickerEnd);
-  if (!/^[A-Z][A-Z0-9]{0,7}$/.test(ticker) || !tickers.has(ticker)) return end;
+  if (!ACTOR_TICKER_TOKEN.test(ticker) || !tickers.has(ticker)) return end;
   i = skipTrailingSpace(text, i);
   if (i === 0 || text[i - 1] !== '(') return end;
   i -= 1;

@@ -1379,7 +1379,7 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
       { id: 'tesla', name: 'Tesla (TSLA)', entity_type: 'organisation', role: 'EV & Robotics (TSLA)', ticker: 'TSLA' },
       { id: 'strategy', name: 'Strategy (MSTR)', entity_type: 'organisation', ticker: 'MSTR' },
       { id: 'mstr', name: 'MicroStrategy', entity_type: 'organisation', ticker: 'MSTR' },
-      { id: 'coinbase', name: 'Coinbase', entity_type: 'organisation', ticker: 'Nasdaq: COIN' },
+      { id: 'coinbase', name: 'Coinbase', entity_type: 'organisation', ticker: 'COIN' },
     ];
     const errors: V2ImportError[] = [];
     const movers = parseMoversTab(
@@ -1738,44 +1738,70 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
     assert.match(noActors[0]!.message, /personal portfolio\/trading data/);
   });
 
-  it('normalises exchange-prefixed actor tickers and ignores staged or free-text tickers', () => {
+  it('reads bare actor tickers only and ignores staged, prefixed, or unset tickers', () => {
     const actors = [
-      { id: 'coinbase', name: 'Coinbase', entity_type: 'organisation', ticker: 'Nasdaq: COIN' },
+      { id: 'coinbase', name: 'Coinbase', entity_type: 'organisation', ticker: 'COIN' },
+      { id: 'tesla', name: 'Tesla', entity_type: 'organisation', ticker: 'TSLA' },
+      { id: 'berkshire', name: 'Berkshire Hathaway', entity_type: 'organisation', ticker: 'BRK.B' },
       { id: 'listed', name: 'Listed Co', entity_type: 'organisation', 'ticker/exchange': 'NYSE: X' },
+      { id: 'prefixed', name: 'Prefixed Co', entity_type: 'organisation', ticker: 'Nasdaq: PFXT' },
+      { id: 'davebob', name: 'Dave Desk', entity_type: 'organisation', ticker: 'Dave: BOB' },
       { id: 'dip', name: 'Dip buyers (US)', entity_type: 'organisation', bio: 'US buyers (US)', role: 'Desk (US)', tags: ['US'] },
+      { id: 'unset', name: 'Unset Co', entity_type: 'organisation' },
+      { id: 'blank', name: 'Blank Co', entity_type: 'organisation', ticker: '' },
       { id: 'staged', name: 'Staged Exchange', entity_type: 'organisation', ticker: 'STGD', staging: 'review' },
       { id: 'deleted', name: 'Deleted Exchange', entity_type: 'organisation', ticker: 'DEL', staging: 'delete' },
       { id: 'dave', name: 'Dave', entity_type: 'person', ticker: 'DAVE' },
     ];
     const tickers = publicTickersFromActors(actors);
     assert.equal(tickers.has('COIN'), true);
-    assert.equal(tickers.has('X'), true);
+    assert.equal(tickers.has('TSLA'), true);
+    assert.equal(tickers.has('BRK.B'), true);
+    assert.equal(tickers.has('X'), false);
+    assert.equal(tickers.has('BOB'), false);
     assert.equal(tickers.has('US'), false);
     assert.equal(tickers.has('STGD'), false);
     assert.equal(tickers.has('DEL'), false);
     assert.equal(tickers.has('DAVE'), false);
+    assert.equal(tickers.has('PFXT'), false);
     assert.equal(tickers.has('NASDAQ'), false);
+    assert.equal(publicTickersFromActors([{ name: 'Coinbase', entity_type: 'organisation', ticker: null }]).size, 0);
 
     const privacy = {
       publicInstitutions: publicInstitutionNamesFromActors(actors),
       publicTickers: tickers,
     };
-    const allowed: V2ImportError[] = [];
-    const allowedRows = parseMoversTab(
-      [{
-        id: 'm1',
-        start_at: '2026-12-01T10:00:00Z',
-        short_text: 'Public filing',
-        long_text: 'Coinbase (COIN) sold 2 BTC',
-        type: 'announcement',
-      }],
-      allowed,
-      privacy
-    );
-    assert.equal(allowed.length, 0, allowed.map((error) => error.message).join('; '));
-    assert.equal(allowedRows.length, 1);
+    for (const note of [
+      'Coinbase (COIN) sold 2 BTC',
+      'Tesla (TSLA) sold',
+      'Tesla (TSLA) sold 2 BTC',
+      'Berkshire Hathaway (BRK.B) sold 2 BTC',
+    ]) {
+      const allowed: V2ImportError[] = [];
+      const allowedRows = parseMoversTab(
+        [{
+          id: 'm1',
+          start_at: '2026-12-01T10:00:00Z',
+          short_text: 'Public filing',
+          long_text: note,
+          type: 'announcement',
+        }],
+        allowed,
+        privacy
+      );
+      assert.equal(allowed.length, 0, `${note}: ${allowed.map((error) => error.message).join('; ')}`);
+      assert.equal(allowedRows.length, 1, note);
+    }
 
-    for (const note of ['Coinbase (BOB) sold 2 BTC', 'Tesla (DAVE) sold 2 BTC', 'Dip buyers (US) sold 2 BTC']) {
+    for (const note of [
+      'Coinbase (BOB) sold 2 BTC',
+      'Tesla (DAVE) sold 2 BTC',
+      'Dip buyers (US) sold 2 BTC',
+      'Unset Co (UNSET) sold 2 BTC',
+      'Blank Co (BLNK) sold 2 BTC',
+      'Staged Exchange (STGD) sold 2 BTC',
+      'Prefixed Co (PFXT) sold 2 BTC',
+    ]) {
       const blocked: V2ImportError[] = [];
       const rows = parseMoversTab(
         [{

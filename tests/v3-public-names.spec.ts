@@ -12,10 +12,10 @@ import { applyV3Schema, loadV3Sheet } from '../server/v3-sheet-loader.js';
 
 const FIXTURE_TABS = {
   actors: [
-    'id,name,entity_type,tags,clerk_user_id,created_by,staging,staging_note',
-    'act-karin,Karin,person,,,Market Hound,,',
-    'act-user,Signed in,person,registered_user,user_should_hide,Karin,,',
-    'act-mail,desk@example.com,person,registered_user,,Market Hound,,',
+    'id,name,entity_type,tags,clerk_user_id,created_by,staging,staging_note,ticker',
+    'act-karin,Karin,person,,,Market Hound,,,',
+    'act-user,Signed in,person,registered_user,user_should_hide,Karin,,,',
+    'act-mail,desk@example.com,person,registered_user,,Market Hound,,,',
   ].join('\n'),
   movers: [
     'id,start_at,short_text,long_text,type,potential_impact,created_by,staging,staging_note',

@@ -164,6 +164,16 @@ describe('schema-v3 DDL', () => {
         `${table} must place staging and staging_note just before the audit block`
       );
     }
+
+    const actorCols = await rows(
+      conn,
+      `SELECT column_name FROM information_schema.columns
+       WHERE table_schema = 'main' AND table_name = 'actors'
+       ORDER BY ordinal_position`
+    );
+    const actorNames = actorCols.map((r) => String(r.column_name));
+    assert.ok(actorNames.includes('ticker'), 'actors is missing ticker');
+    assert.equal(actorNames[actorNames.indexOf('bio') + 1], 'ticker');
   });
 
   it('has no column whose name starts with edited', async () => {

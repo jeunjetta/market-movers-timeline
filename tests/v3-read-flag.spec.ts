@@ -12,7 +12,7 @@ import { applyV3Schema, loadV3Sheet } from '../server/v3-sheet-loader.js';
 
 
 const FIXTURE_TABS = {
-  actors: 'id,name,entity_type,created_by,staging,staging_note\nact-fed,Federal Reserve,regulator,Market Hound,,',
+  actors: 'id,name,entity_type,created_by,staging,staging_note,ticker\nact-fed,Federal Reserve,regulator,Market Hound,,,',
   movers:
     'id,start_at,short_text,long_text,type,potential_impact,perceived_impact_pathway,who_benefits,is_commentary,created_by,staging,staging_note\n' +
     'm-move,2026-12-01T10:00:00Z,Linked drop,A linked BTC drop,announcement,low,ETF desks sold,short sellers,false,Market Hound,,',

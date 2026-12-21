@@ -676,12 +676,17 @@ describe('v3 privacy guard', () => {
     }
   });
 
-  it('normalises exchange-prefixed actor tickers and ignores staged or free-text tickers', async () => {
+  it('reads bare actor tickers only and ignores staged, prefixed, or unset tickers', async () => {
     const tickerActors = [
       { id: 'act-fed', name: 'Federal Reserve', entity_type: 'regulator', credibility: 'high', created_by: '', staging: '', staging_note: '' },
-      { id: 'act-coinbase', name: 'Coinbase', entity_type: 'organisation', credibility: 'high', created_by: '', staging: '', staging_note: '', ticker: 'Nasdaq: COIN' },
+      { id: 'act-coinbase', name: 'Coinbase', entity_type: 'organisation', credibility: 'high', created_by: '', staging: '', staging_note: '', ticker: 'COIN' },
+      { id: 'act-tesla', name: 'Tesla', entity_type: 'organisation', credibility: 'high', created_by: '', staging: '', staging_note: '', ticker: 'TSLA' },
+      { id: 'act-berkshire', name: 'Berkshire Hathaway', entity_type: 'organisation', credibility: 'high', created_by: '', staging: '', staging_note: '', ticker: 'BRK.B' },
       { id: 'act-listed', name: 'Listed Co', entity_type: 'organisation', credibility: 'high', created_by: '', staging: '', staging_note: '', 'ticker/exchange': 'NYSE: X' },
+      { id: 'act-prefixed', name: 'Prefixed Co', entity_type: 'organisation', credibility: 'high', created_by: '', staging: '', staging_note: '', ticker: 'Nasdaq: PFXT' },
       { id: 'act-dip', name: 'Dip buyers (US)', entity_type: 'organisation', credibility: 'high', created_by: '', staging: '', staging_note: '', bio: 'US buyers (US)' },
+      { id: 'act-unset', name: 'Unset Co', entity_type: 'organisation', credibility: 'high', created_by: '', staging: '', staging_note: '' },
+      { id: 'act-blank', name: 'Blank Co', entity_type: 'organisation', credibility: 'high', created_by: '', staging: '', staging_note: '', ticker: '' },
       { id: 'act-staged', name: 'Staged Exchange', entity_type: 'organisation', credibility: 'high', created_by: '', staging: 'review', staging_note: '', ticker: 'STGD' },
       { id: 'act-deleted', name: 'Deleted Exchange', entity_type: 'organisation', credibility: 'high', created_by: '', staging: 'delete', staging_note: '', ticker: 'DEL' },
     ];
@@ -694,9 +699,49 @@ describe('v3 privacy guard', () => {
       const result = await loadV3Tabs(conn, tabs);
       assert.equal(result.success, true, errorText(result.errors));
       assert.equal(Number((await rows(conn, `SELECT count(*) AS n FROM movers`))[0]?.n), 1);
+      const stored = await rows(conn, `SELECT id, ticker FROM actors WHERE id IN ('act-coinbase', 'act-unset', 'act-blank', 'act-fed') ORDER BY id`);
+      assert.equal(stored.find((row) => row.id === 'act-coinbase')?.ticker, 'COIN');
+      assert.equal(stored.find((row) => row.id === 'act-unset')?.ticker ?? null, null);
+      assert.equal(stored.find((row) => row.id === 'act-blank')?.ticker ?? null, null);
+      assert.equal(stored.find((row) => row.id === 'act-fed')?.ticker ?? null, null);
     }
 
-    for (const note of ['Coinbase (BOB) sold 2 BTC', 'Tesla (DAVE) sold 2 BTC', 'Dip buyers (US) sold 2 BTC']) {
+    {
+      const { conn } = await openMemoryDb();
+      const tabs = baseTabs();
+      tabs.actors = tickerActors;
+      tabs.movers![0]!.long_text = 'Tesla (TSLA) sold';
+      const result = await loadV3Tabs(conn, tabs);
+      assert.equal(result.success, true, errorText(result.errors));
+    }
+
+    {
+      const { conn } = await openMemoryDb();
+      const tabs = baseTabs();
+      tabs.actors = tickerActors;
+      tabs.movers![0]!.long_text = 'Tesla (TSLA) sold 2 BTC';
+      const result = await loadV3Tabs(conn, tabs);
+      assert.equal(result.success, true, errorText(result.errors));
+    }
+
+    {
+      const { conn } = await openMemoryDb();
+      const tabs = baseTabs();
+      tabs.actors = tickerActors;
+      tabs.movers![0]!.long_text = 'Berkshire Hathaway (BRK.B) sold 2 BTC';
+      const result = await loadV3Tabs(conn, tabs);
+      assert.equal(result.success, true, errorText(result.errors));
+    }
+
+    for (const note of [
+      'Coinbase (BOB) sold 2 BTC',
+      'Tesla (DAVE) sold 2 BTC',
+      'Dip buyers (US) sold 2 BTC',
+      'Unset Co (UNSET) sold 2 BTC',
+      'Blank Co (BLNK) sold 2 BTC',
+      'Staged Exchange (STGD) sold 2 BTC',
+      'Prefixed Co (PFXT) sold 2 BTC',
+    ]) {
       const { conn } = await openMemoryDb();
       const tabs = baseTabs();
       tabs.actors = tickerActors;
@@ -705,16 +750,6 @@ describe('v3 privacy guard', () => {
       assert.equal(result.success, false, note);
       assert.match(errorText(result.errors), /personal portfolio\/trading data/);
       assert.equal(Number((await rows(conn, `SELECT count(*) AS n FROM movers`))[0]?.n), 0);
-    }
-
-    {
-      const { conn } = await openMemoryDb();
-      const tabs = baseTabs();
-      tabs.actors = tickerActors;
-      tabs.movers![0]!.long_text = 'Staged Exchange (STGD) sold 2 BTC';
-      const result = await loadV3Tabs(conn, tabs);
-      assert.equal(result.success, false);
-      assert.match(errorText(result.errors), /personal portfolio\/trading data/);
     }
   });
 
@@ -771,7 +806,7 @@ describe('v3 CSV directory load', () => {
     const { conn } = await openMemoryDb();
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt-v3-'));
     const tabs = {
-      actors: 'id,name,entity_type,staging,staging_note\nact-fed,Federal Reserve,regulator,,\n',
+      actors: 'id,name,entity_type,staging,staging_note,ticker\nact-fed,Federal Reserve,regulator,,,\n',
       movers: 'id,start_at,short_text,long_text,type,staging,staging_note\nm1,2026-12-01T10:00:00Z,Headline,Details,announcement,,\n',
     };
     for (const [name, csv] of Object.entries(tabs)) {
@@ -1062,7 +1097,7 @@ describe('v3 sheet fetch errors', () => {
       const csv = tab === 'movers'
         ? 'id,start_at,short_text,long_text,type,staging,staging_note\nm1,2026-12-01T10:00:00Z,Headline,Details,announcement,,\n'
         : tab === 'actors'
-          ? 'id,name,entity_type,staging,staging_note\nact-fed,Federal Reserve,regulator,,\n'
+          ? 'id,name,entity_type,staging,staging_note,ticker\nact-fed,Federal Reserve,regulator,,,\n'
           : 'id\n';
       return { ok: true, status: 200, url, headers: { get: () => 'text/csv' }, text: async () => csv };
     });

@@ -53,9 +53,9 @@ afterEach(async () => {
 
 const FIXTURE_TABS = {
   actors: [
-    'id,name,entity_type,created_by,staging,staging_note',
-    'act-fed,Federal Reserve,regulator,Market Hound,,',
-    'act-staged,Hidden desk,organisation,Market Hound,review,hold actor',
+    'id,name,entity_type,created_by,staging,staging_note,ticker',
+    'act-fed,Federal Reserve,regulator,Market Hound,,,',
+    'act-staged,Hidden desk,organisation,Market Hound,review,hold actor,',
   ].join('\n'),
   movers: [
     'id,start_at,short_text,long_text,type,potential_impact,perceived_impact_pathway,who_benefits,is_commentary,created_by,staging,staging_note',

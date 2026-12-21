@@ -1259,7 +1259,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                 clamped >= 0
                   ? isSelected || isHovered
                     ? '#0F766E'
-                    : '#14B8A6'
+                    : '#0F766E'
                   : isSelected || isHovered
                     ? '#9F1239'
                     : '#E11D48';

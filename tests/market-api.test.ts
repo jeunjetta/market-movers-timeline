@@ -187,6 +187,68 @@ describe('market HTTP API', () => {
     }
   });
 
+  it('sends one SSE update when v3 changes and none while the payload is unchanged', async () => {
+    assert.ok(v3);
+    const pollServer = createAskHttpServer({ dbStore: v3.store, streamPollMs: 40 });
+    await new Promise<void>((resolve) => pollServer.listen(0, '127.0.0.1', resolve));
+    const port = (pollServer.address() as { port: number }).port;
+    const names: string[] = [];
+    let sawNewMover = false;
+    const req = http.get(`http://127.0.0.1:${port}/api/market/stream`);
+    const waitFor = (ready: () => boolean) =>
+      new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('timed out waiting for SSE')), 3000);
+        const tick = setInterval(() => {
+          if (!ready()) return;
+          clearTimeout(timer);
+          clearInterval(tick);
+          resolve();
+        }, 10);
+      });
+    req.on('response', (res) => {
+      res.setEncoding('utf8');
+      let buffer = '';
+      res.on('data', (chunk: string) => {
+        buffer += chunk;
+        let split = buffer.indexOf('\n\n');
+        while (split !== -1) {
+          const block = buffer.slice(0, split);
+          buffer = buffer.slice(split + 2);
+          const name = /^event: (.+)$/m.exec(block)?.[1];
+          if (name) {
+            names.push(name);
+            if (name === 'update' && block.includes('m-sse')) sawNewMover = true;
+          }
+          split = buffer.indexOf('\n\n');
+        }
+      });
+    });
+    try {
+      await waitFor(() => names.includes('init'));
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      assert.equal(names.includes('update'), false);
+
+      const conn = await v3.instance.connect();
+      await conn.run(
+        `INSERT INTO movers (id, start_at, short_text, long_text, type, potential_impact, is_commentary, created_by)
+         VALUES ('m-sse', '2026-12-03T10:00:00Z', 'Stream headline', 'Stream body', 'announcement', 'low', false, 'Market Hound')`
+      );
+      conn.closeSync();
+
+      await waitFor(() => sawNewMover);
+      const updates = names.filter((name) => name === 'update').length;
+      assert.equal(updates, 1);
+      await new Promise((resolve) => setTimeout(resolve, 130));
+      assert.equal(names.filter((name) => name === 'update').length, updates);
+    } finally {
+      req.destroy();
+      const conn = await v3.instance.connect();
+      await conn.run(`DELETE FROM movers WHERE id = 'm-sse'`);
+      conn.closeSync();
+      await new Promise<void>((resolve) => pollServer.close(() => resolve()));
+    }
+  });
+
   it('allows the studio origin and the configured app origin', async () => {
     const studio = await fetch(`${base}/api/health`, { headers: { Origin: 'https://preview.ai.studio' } });
     assert.equal(studio.headers.get('access-control-allow-origin'), 'https://preview.ai.studio');

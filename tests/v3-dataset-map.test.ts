@@ -41,6 +41,7 @@ const FIXTURE_TABS = {
   actors: [
     'id,name,entity_type,created_by,staging,staging_note,ticker',
     'act-fed,Federal Reserve,regulator,Market Hound,,,',
+    'act-oracle,Oracle,organisation,Market Hound,,,',
     'act-mail,desk@example.com,person,Market Hound,,mail note,',
     'act-fullwidth,desk＠example.com,person,Market Hound,,,',
     'act-staged,Hidden desk,organisation,Market Hound,review,hold actor,',
@@ -79,6 +80,14 @@ const FIXTURE_TABS = {
     'e-fed,m-move,mover,act-fed,actor,involves,negative,Market Hound,,',
     'e-mail,m-move,mover,act-mail,actor,involves,positive,Market Hound,,',
     'e-staged-actor,m-move,mover,act-staged,actor,involves,mixed,Market Hound,,',
+    'e-response,m-impact,mover,m-move,mover,in_response_to,,Market Hound,,',
+    'e-ahead,m-move,mover,m-impact,mover,in_anticipation_of,,Market Hound,,',
+    'e-other,m-rumor,mover,m-speech,mover,other,,Market Hound,,',
+    'e-friends,m-null,mover,m-speech,mover,friend_of,,Market Hound,,',
+    'e-to-staged,m-move,mover,m-staged,mover,in_response_to,,Market Hound,,',
+    'e-ally,act-fed,actor,act-oracle,actor,friend_of,,Market Hound,,',
+    'e-rival,act-oracle,actor,act-fed,actor,other,negative,Market Hound,,',
+    'e-hidden-ally,act-fed,actor,act-staged,actor,friend_of,,Market Hound,,',
     'e-group,m-move,mover,g-live,event_group,member_of,,Market Hound,,',
     'e-staged-group,m-impact,mover,g-staged,event_group,member_of,,Market Hound,,',
     'e-review,m-impact,mover,act-fed,actor,involves,neutral,Market Hound,review,hold edge',
@@ -375,8 +384,31 @@ describe('v3 dataset map from fixture CSVs', () => {
     assert.deepEqual(dataset.eventGroups, [
       { id: 'g-live', shortText: 'December macro', memberIds: ['m-move'] },
     ]);
+    assert.equal(dataset.events.length, 5);
+    assert.equal(dataset.edges.length, 4);
+    assert.deepEqual(
+      dataset.edges.map((edge) => [edge.id, edge.type]),
+      [
+        ['e-ahead', 'preceded'],
+        ['e-friends', 'collaborates_with'],
+        ['e-other', 'acquaintance_of'],
+        ['e-response', 'triggered'],
+      ]
+    );
+    assert.equal(dataset.edges.find((edge) => edge.id === 'e-other')?.label, 'other');
+    assert.equal(dataset.entityRelations.length, 2);
+    assert.deepEqual(
+      dataset.entityRelations.map((relation) => [relation.id, relation.type, relation.sourceEntity, relation.targetEntity]),
+      [
+        ['e-ally', 'collaborates_with', 'Federal Reserve', 'Oracle'],
+        ['e-rival', 'competes_with', 'Oracle', 'Federal Reserve'],
+      ]
+    );
+    assert.equal(dataset.prices.length, 5);
 
     const serialized = JSON.stringify(dataset);
+    assert.equal(serialized.includes('e-to-staged'), false);
+    assert.equal(serialized.includes('e-hidden-ally'), false);
     assert.equal(serialized.includes('staging_note'), false);
     assert.equal(serialized.includes('submitter_email'), false);
     assert.equal(serialized.includes('desk@example.com'), false);
@@ -647,5 +679,90 @@ describe('v3 dataset map from fixture CSVs', () => {
         ['e-ahead', 'preceded'],
       ]
     );
+  });
+
+  it('counts live mover edges, actor relations, and price points, and hides a staged end', () => {
+    const dataset = mapV3ToDataset({
+      movers: [
+        {
+          id: 'm-a',
+          start_at: '2026-12-01T10:00:00Z',
+          short_text: 'Cause',
+          long_text: 'Cause body',
+          type: 'announcement',
+          potential_impact: 'high',
+        },
+        {
+          id: 'm-c',
+          start_at: '2026-12-02T10:00:00Z',
+          short_text: 'Effect',
+          long_text: 'Effect body',
+          type: 'filing',
+          potential_impact: 'medium',
+        },
+        {
+          id: 'm-staged',
+          start_at: '2026-12-03T10:00:00Z',
+          short_text: 'Hidden',
+          long_text: 'Hidden body',
+          type: 'announcement',
+          staging: 'review',
+        },
+      ],
+      priceMoves: [],
+      edges: [
+        { id: 'e-cause', from_id: 'm-c', from_type: 'mover', to_id: 'm-a', to_type: 'mover', type: 'in_response_to' },
+        { id: 'e-ahead', from_id: 'm-a', from_type: 'mover', to_id: 'm-c', to_type: 'mover', type: 'in_anticipation_of' },
+        { id: 'e-friends', from_id: 'm-a', from_type: 'mover', to_id: 'm-c', to_type: 'mover', type: 'friend_of' },
+        { id: 'e-other', from_id: 'm-a', from_type: 'mover', to_id: 'm-c', to_type: 'mover', type: 'other' },
+        { id: 'e-gone', from_id: 'm-a', from_type: 'mover', to_id: 'm-missing', to_type: 'mover', type: 'in_response_to' },
+        { id: 'e-staged-end', from_id: 'm-a', from_type: 'mover', to_id: 'm-staged', to_type: 'mover', type: 'in_response_to' },
+        { id: 'e-staged-edge', from_id: 'm-a', from_type: 'mover', to_id: 'm-c', to_type: 'mover', type: 'motivated_by', staging: 'review' },
+        { id: 'e-ally', from_id: 'act-a', from_type: 'actor', to_id: 'act-b', to_type: 'actor', type: 'friend_of' },
+        { id: 'e-motive', from_id: 'act-b', from_type: 'actor', to_id: 'act-a', to_type: 'actor', type: 'motivated_by' },
+        { id: 'e-rival', from_id: 'act-a', from_type: 'actor', to_id: 'act-c', to_type: 'actor', type: 'other', skew: 'negative' },
+        { id: 'e-hidden-actor', from_id: 'act-a', from_type: 'actor', to_id: 'act-hidden', to_type: 'actor', type: 'friend_of' },
+        { id: 'e-involves', from_id: 'm-a', from_type: 'mover', to_id: 'act-a', to_type: 'actor', type: 'involves', skew: 'negative' },
+        { id: 'e-actor-mover', from_id: 'act-b', from_type: 'actor', to_id: 'm-c', to_type: 'mover', type: 'in_response_to' },
+      ],
+      actors: [
+        { id: 'act-a', name: 'Federal Reserve', entity_type: 'regulator' },
+        { id: 'act-b', name: 'Oracle', entity_type: 'organisation' },
+        { id: 'act-c', name: 'Coinbase', entity_type: 'organisation' },
+        { id: 'act-hidden', name: 'Hidden desk', entity_type: 'organisation', staging: 'review' },
+      ],
+      sources: [],
+      verified: [],
+      eventGroups: [],
+      priceBars: [{ tsMs: Date.parse('2026-12-01T10:00:00Z'), close: 100_000 }],
+      nowMs: Date.parse('2026-12-10T00:00:00.000Z'),
+    });
+
+    assert.equal(dataset.events.length, 2);
+    assert.equal(dataset.edges.length, 4);
+    assert.deepEqual(
+      dataset.edges.map((edge) => [edge.id, edge.type]),
+      [
+        ['e-cause', 'triggered'],
+        ['e-ahead', 'preceded'],
+        ['e-friends', 'collaborates_with'],
+        ['e-other', 'acquaintance_of'],
+      ]
+    );
+    assert.equal(dataset.entityRelations.length, 3);
+    assert.deepEqual(
+      dataset.entityRelations.map((relation) => [relation.id, relation.type, relation.sourceEntity, relation.targetEntity]),
+      [
+        ['e-ally', 'collaborates_with', 'Federal Reserve', 'Oracle'],
+        ['e-motive', 'affiliated_with', 'Oracle', 'Federal Reserve'],
+        ['e-rival', 'competes_with', 'Federal Reserve', 'Coinbase'],
+      ]
+    );
+    assert.equal(dataset.prices.length, 2);
+    assert.deepEqual(dataset.events[0]?.entities, ['Federal Reserve']);
+    assert.deepEqual(dataset.events[1]?.entities, ['Oracle']);
+    assert.equal(JSON.stringify(dataset).includes('Hidden desk'), false);
+    assert.equal(JSON.stringify(dataset).includes('m-staged'), false);
+    assert.equal(JSON.stringify(dataset).includes('e-gone'), false);
   });
 });

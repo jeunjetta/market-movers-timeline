@@ -14,7 +14,7 @@
  * - `GET    /api/market/graph`                -> Full market graph dataset (+ `meta`: sync times, schema & build version)
  * - `GET    /api/market/tickers`              -> Curated multi-ticker registry (strict allowlist)
  * - `GET    /api/market/prices`               -> Cached columnar price series (`?tickers=&from=&to=&interval=`)
- * - `GET    /api/market/stream`               -> SSE stream: `init` carries the live v3 dataset and `meta`
+ * - `GET    /api/market/stream`               -> SSE stream: `init` on connect, then `update` when a shared 60s v3 re-read changes
  * - `GET    /api/auth/config`                 -> Public Clerk publishable key (if set) and `authConfigured` boolean
  * - `POST   /api/market/events`               -> Queue an event proposal (pending_submissions; auth required)
  * - `PATCH  /api/market/events/:id`           -> Queue an event edit
@@ -50,9 +50,11 @@ import {
   liveBtcCurvePoints,
   readSiteDataset,
   SiteDatasetError,
+  timelineFingerprint,
   type V3SiteStore,
 } from './site-dataset.js';
 import { researchMarketEventOnline } from './market-research.js';
+import type { MarketGraphDataset } from '../src/types/market-graph.js';
 import {
   getDefaultPriceService,
   parsePricesQuery,
@@ -212,6 +214,8 @@ export interface ApiHandlerOptions {
   priceService?: MultiTickerPriceService;
   /** Database health source for `/api/health` (injectable for tests); defaults to the shared DuckDB / MotherDuck store. */
   dbStore?: ApiDbStore;
+  /** How often one shared poller re-reads v3 for SSE clients. Default 60s. */
+  streamPollMs?: number;
 }
 
 function asV3SiteStore(store: ApiDbStore): V3SiteStore | null {
@@ -242,6 +246,12 @@ async function loadSiteDataset(store: ApiDbStore) {
 async function loadPublicTimeline(store: ApiDbStore) {
   const dataset = await loadSiteDataset(store);
   return applyBtcCurve(dataset, await liveBtcCurvePoints());
+}
+
+const V3_STREAM_POLL_MS = 60_000;
+
+function timelineHash(dataset: MarketGraphDataset): string {
+  return crypto.createHash('sha256').update(timelineFingerprint(dataset)).digest('hex');
 }
 
 const V2_IMPORT_DISABLED_ERROR = 'Import endpoint is disabled (admin token not configured)';
@@ -509,6 +519,47 @@ export function createApiHandler(
     }
     return initialConfig;
   }
+
+  const streamClients = new Set<http.ServerResponse>();
+  let streamTimer: ReturnType<typeof setInterval> | null = null;
+  let streamHash = '';
+  let streamPollRunning = false;
+  const streamPollMs = options?.streamPollMs ?? V3_STREAM_POLL_MS;
+
+  const stopStreamPoll = () => {
+    if (streamTimer) {
+      clearInterval(streamTimer);
+      streamTimer = null;
+    }
+  };
+
+  const pollStreams = async () => {
+    if (streamPollRunning || streamClients.size === 0) return;
+    streamPollRunning = true;
+    try {
+      const store = options?.dbStore ?? getDefaultDuckDbStore();
+      const next = datasetWithMeta(await loadPublicTimeline(store));
+      const hash = timelineHash(next);
+      if (hash === streamHash) return;
+      streamHash = hash;
+      const frame = `event: update\ndata: ${JSON.stringify(next)}\n\n`;
+      for (const client of streamClients) {
+        if (!client.writableEnded) client.write(frame);
+      }
+    } catch {
+      // A failed re-read leaves clients on the last good payload.
+    } finally {
+      streamPollRunning = false;
+    }
+  };
+
+  const ensureStreamPoll = () => {
+    if (streamTimer || streamClients.size === 0) return;
+    streamTimer = setInterval(() => {
+      void pollStreams();
+    }, streamPollMs);
+    streamTimer.unref?.();
+  };
 
   return async (req: http.IncomingMessage, res: http.ServerResponse): Promise<boolean> => {
     const method = req.method ?? 'GET';
@@ -800,6 +851,9 @@ export function createApiHandler(
         ...buildCorsHeaders(req),
       });
       res.write(`event: init\ndata: ${JSON.stringify(initial)}\n\n`);
+      if (streamClients.size === 0) streamHash = timelineHash(initial);
+      streamClients.add(res);
+      ensureStreamPoll();
 
       const heartbeat = setInterval(() => {
         res.write(': heartbeat\n\n');
@@ -807,6 +861,8 @@ export function createApiHandler(
 
       req.on('close', () => {
         clearInterval(heartbeat);
+        streamClients.delete(res);
+        if (streamClients.size === 0) stopStreamPoll();
       });
       return true;
     }

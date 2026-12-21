@@ -6,6 +6,7 @@
 import type {
   EntityKind,
   EntityProfile,
+  EntityRelation,
   EventActorSkew,
   EventGroupMembership,
   EventPriceMove,
@@ -16,6 +17,7 @@ import type {
   MarketGraphDataset,
   MarketGraphEdge,
   PricePoint,
+  RelationType,
 } from '../types/market-graph.js';
 import { formatEasternClock, formatSydneyClock } from './time-format.js';
 import { compareVerificationLatest } from './verification-order.js';
@@ -230,6 +232,45 @@ function entityKind(entityType: string): EntityKind {
   return 'organisation';
 }
 
+/** Mover-to-mover v3 edges become the causal graph edges the timeline already draws. */
+function moverEdgeType(type: string): RelationType {
+  switch (type) {
+    case 'in_response_to':
+      return 'triggered';
+    case 'in_anticipation_of':
+      return 'preceded';
+    case 'friend_of':
+      return 'collaborates_with';
+    case 'motivated_by':
+      return 'amplified';
+    default:
+      return 'acquaintance_of';
+  }
+}
+
+/** Actor-to-actor v3 edges become name-to-name relations. A negative skew is competition. */
+function actorRelation(edge: V3MapEdge): Pick<EntityRelation, 'type' | 'label'> {
+  if ((edge.skew ?? '').trim() === 'negative') {
+    return { type: 'competes_with', label: 'Competes With' };
+  }
+  switch (edge.type) {
+    case 'friend_of':
+      return { type: 'collaborates_with', label: 'Partners / Deals With' };
+    case 'motivated_by':
+      return { type: 'affiliated_with', label: 'Affiliated With' };
+    case 'other':
+      return { type: 'acquaintance_of', label: 'other' };
+    default:
+      return { type: 'acquaintance_of', label: 'Connected / Acquaintance' };
+  }
+}
+
+function actorIdOnMover(edge: V3MapEdge, moverId: string): string | null {
+  if (edge.from_type === 'mover' && edge.from_id === moverId && edge.to_type === 'actor') return edge.to_id;
+  if (edge.to_type === 'mover' && edge.to_id === moverId && edge.from_type === 'actor') return edge.from_id;
+  return null;
+}
+
 function utcDate(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10);
 }
@@ -294,13 +335,16 @@ export function mapV3ToDataset(input: V3DatasetInput): MarketGraphDataset {
               : null,
         });
       }
-      if (edge.type === 'involves' && edge.from_type === 'mover' && edge.from_id === mover.id) {
-        const actor = actorById.get(edge.to_id);
+      const linkedActorId = actorIdOnMover(edge, mover.id);
+      if (linkedActorId) {
+        const actor = actorById.get(linkedActorId);
         const name = publicActorName(actor?.name ?? null);
         if (!name) continue;
         if (!entities.includes(name)) entities.push(name);
-        const skew = (edge.skew ?? '').trim();
-        if (skew) skews.push({ name, skew });
+        if (edge.type === 'involves') {
+          const skew = (edge.skew ?? '').trim();
+          if (skew) skews.push({ name, skew });
+        }
       }
       if (edge.type === 'cites' && edge.from_id === mover.id && edge.to_type === 'source') {
         const source = sourceById.get(edge.to_id);
@@ -356,17 +400,24 @@ export function mapV3ToDataset(input: V3DatasetInput): MarketGraphDataset {
   events.sort((a, b) => a.timestampMs - b.timestampMs || a.id.localeCompare(b.id));
 
   const graphEdges: MarketGraphEdge[] = [];
+  const entityRelations: EntityRelation[] = [];
   for (const edge of edges) {
-    if (edge.from_type !== 'mover' || edge.to_type !== 'mover') continue;
-    if (edge.type !== 'in_response_to' && edge.type !== 'in_anticipation_of') continue;
-    graphEdges.push({
-      id: edge.id,
-      source: edge.from_id,
-      target: edge.to_id,
-      type: edge.type === 'in_anticipation_of' ? 'preceded' : 'triggered',
-      label: edge.type,
-      strength: 2,
-    });
+    if (edge.from_type === 'mover' && edge.to_type === 'mover' && edge.from_id !== edge.to_id) {
+      graphEdges.push({
+        id: edge.id,
+        source: edge.from_id,
+        target: edge.to_id,
+        type: moverEdgeType(edge.type),
+        label: edge.type,
+        strength: 2,
+      });
+      continue;
+    }
+    if (edge.from_type !== 'actor' || edge.to_type !== 'actor') continue;
+    const sourceEntity = publicActorName(actorById.get(edge.from_id)?.name ?? null);
+    const targetEntity = publicActorName(actorById.get(edge.to_id)?.name ?? null);
+    if (!sourceEntity || !targetEntity || sourceEntity.toLowerCase() === targetEntity.toLowerCase()) continue;
+    entityRelations.push({ id: edge.id, sourceEntity, targetEntity, ...actorRelation(edge) });
   }
 
   const entityProfiles: EntityProfile[] = [];
@@ -390,7 +441,7 @@ export function mapV3ToDataset(input: V3DatasetInput): MarketGraphDataset {
     events,
     edges: graphEdges,
     entityProfiles,
-    entityRelations: [],
+    entityRelations,
     prices,
     eventGroups,
     sync: {

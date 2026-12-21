@@ -106,6 +106,15 @@ export function clearLiveBtcCurveCache(): void {
   curveMemo = null;
 }
 
+/**
+ * Stable identity of a served timeline. `updatedAt` and `sync.lastSyncedAt` are the
+ * read clock, so a poll can ignore them and send `update` only when the rows change.
+ */
+export function timelineFingerprint(dataset: MarketGraphDataset): string {
+  const { updatedAt: _updatedAt, meta: _meta, sync, ...rest } = dataset;
+  return JSON.stringify({ ...rest, sync: { ...sync, lastSyncedAt: null } });
+}
+
 /** Keep event quotes, and draw the chart from the continuous Coinbase series when we have one. */
 export function applyBtcCurve(
   dataset: MarketGraphDataset,

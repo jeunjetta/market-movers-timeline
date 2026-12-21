@@ -167,6 +167,45 @@ describe('BTC curve', () => {
     assert.equal(blended.prices[0]?.btc, 100_000);
     assert.equal(blended.prices[0]?.eventId, 'm-move');
     assert.equal(applyBtcCurve(dataset, candles.slice(0, 5)), dataset);
+
+    const earlyMs = Date.parse('2026-11-01T12:00:00.000Z');
+    const curve = Array.from({ length: 21 }, (_, index) => ({
+      date: '2026-11-01',
+      timestampMs: Date.parse('2026-11-01T00:00:00.000Z') + index * 6 * 3_600_000,
+      btc: 80_000 + index,
+    }));
+    const priced = applyBtcCurve(
+      {
+        ...dataset,
+        events: [
+          {
+            id: 'm-early',
+            timestampMs: earlyMs,
+            date: '2026-11-01',
+            btcPriceAtTime: null,
+          },
+          {
+            id: 'm-later',
+            timestampMs: curve[20]!.timestampMs + 86_400_000,
+            date: '2026-11-08',
+            btcPriceAtTime: null,
+          },
+          {
+            id: 'm-kept',
+            timestampMs: curve[0]!.timestampMs,
+            date: '2026-11-01',
+            btcPriceAtTime: 100_000,
+          },
+        ],
+        prices: [{ date: '2026-11-01', timestampMs: curve[0]!.timestampMs, btc: 100_000, eventId: 'm-kept' }],
+      } as unknown as MarketGraphDataset,
+      curve
+    );
+    assert.equal(priced.events.find((event) => event.id === 'm-early')?.btcPriceAtTime, 80_002);
+    assert.equal(priced.events.find((event) => event.id === 'm-later')?.btcPriceAtTime, null);
+    assert.equal(priced.events.find((event) => event.id === 'm-kept')?.btcPriceAtTime, 100_000);
+    assert.equal(priced.prices.some((point) => point.eventId === 'm-later'), false);
+    assert.equal(priced.prices.find((point) => point.eventId === 'm-early')?.btc, 80_002);
   });
 
   it('uses a fresh fetch, then the cache, and remembers the series for 30 minutes', async () => {
@@ -341,8 +380,12 @@ describe('v3 site dataset', () => {
     assert.equal(mapped.events[0]?.btcPriceAtTime, 100_000);
     assert.equal(mapped.events[0]?.btcMove1hPct, null);
     assert.equal(mapped.events[0]?.btcMove24hPct, -2);
-    assert.equal(mapped.prices.length, 1);
-    assert.equal(mapped.prices[0]?.btc, 100_000);
+    assert.equal(mapped.prices.length, 3);
+    assert.deepEqual(
+      mapped.prices.map((point) => point.btc),
+      [99_000, 100_000, 98_000]
+    );
+    assert.equal(mapped.prices.find((point) => point.btc === 100_000)?.eventId, 'm-move');
   });
 
   it('returns 503 when the v3 store cannot be read', async () => {

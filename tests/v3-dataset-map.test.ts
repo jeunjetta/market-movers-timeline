@@ -407,7 +407,9 @@ describe('v3 dataset map from fixture CSVs', () => {
         ['e-rival', 'other', 'other', 'Oracle', 'Federal Reserve'],
       ]
     );
-    assert.equal(dataset.prices.length, 5);
+    assert.equal(dataset.prices.length, 6);
+    assert.equal(dataset.prices.some((point) => point.btc === 101_000 && point.eventId == null), true);
+    assert.equal(new Set(dataset.prices.map((point) => point.timestampMs)).size, dataset.prices.length);
 
     const serialized = JSON.stringify(dataset);
     assert.equal(serialized.includes('e-to-staged'), false);

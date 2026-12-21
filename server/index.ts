@@ -2,8 +2,7 @@
  * Runtime HTTP & API Server (`server/index.ts`)
  *
  * Serves:
- * - `GET|HEAD /api/health`                    -> Server & model health check, served event count, `meta`, `db` (DuckDB / MotherDuck status, `v2Counts` when connected). HEAD uses the same status and no body. With `MMT_READ_V3` on, the count is the v3 dataset; a failed v3 read returns HTTP 503 and `db.connected: false`.
- * - `GET    /api/v2/movers`                   -> Public v2 mover rows (`?limit=` clamped 1..500, default 100)
+ * - `GET|HEAD /api/health`                    -> Server & model health check, v3 event count, `meta`, `db` (DuckDB / MotherDuck status, `v2Counts` when the v3 read succeeds). HEAD uses the same status and no body. A failed v3 read returns HTTP 503, `ok: false`, and `db.connected: false`.
  * - `GET    /api/v3/movers`                   -> Public live v3 movers with display names (`?limit=` clamped 1..500, default 100)
  * - `GET    /api/v3/event-groups`             -> Public live v3 event groups
  * - `GET    /api/v3/edges`                    -> Public live v3 edges whose both ends are live
@@ -15,7 +14,7 @@
  * - `GET    /api/market/graph`                -> Full market graph dataset (+ `meta`: sync times, schema & build version)
  * - `GET    /api/market/tickers`              -> Curated multi-ticker registry (strict allowlist)
  * - `GET    /api/market/prices`               -> Cached columnar price series (`?tickers=&from=&to=&interval=`)
- * - `GET    /api/market/stream`               -> SSE stream: `init` (on connect) then `update` (every change), both carrying `meta`
+ * - `GET    /api/market/stream`               -> SSE stream: `init` carries the live v3 dataset and `meta`
  * - `GET    /api/auth/config`                 -> Public Clerk publishable key (if set) and `authConfigured` boolean
  * - `POST   /api/market/events`               -> Queue an event proposal (pending_submissions; auth required)
  * - `PATCH  /api/market/events/:id`           -> Queue an event edit
@@ -47,7 +46,6 @@ import { loadServerConfig, resolveRuntimeApiKey, type ServerConfig } from './con
 import { buildMeta, withMeta } from './build-meta.js';
 import { CURRENT_SCHEMA_VERSION, marketGraphStore } from './market-graph-store.js';
 import { readSiteDataset, SiteDatasetError, type V3SiteStore } from './site-dataset.js';
-import { isV3ReadEnabled } from './v3-read-flag.js';
 import { researchMarketEventOnline } from './market-research.js';
 import {
   getDefaultPriceService,
@@ -60,7 +58,6 @@ import {
   getDefaultDuckDbStore,
   closeDefaultDuckDbStore,
   type DbHealth,
-  type Mover,
   type PublicEdge,
   type PublicEventGroup,
   type PublicMover,
@@ -200,7 +197,6 @@ function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown
 export interface ApiDbStore {
   getHealth(): Promise<DbHealth>;
   getV2TableCounts?(): Promise<V2TableCounts>;
-  getMovers?(limit?: number): Promise<Mover[]>;
   ready?(): Promise<boolean>;
 }
 
@@ -231,7 +227,6 @@ function asV3SiteStore(store: ApiDbStore): V3SiteStore | null {
 }
 
 async function loadSiteDataset(store: ApiDbStore) {
-  if (!isV3ReadEnabled()) return marketGraphStore.getDataset();
   const v3 = asV3SiteStore(store);
   if (!v3) throw new SiteDatasetError('v3 store unavailable');
   return readSiteDataset({ store: v3 });
@@ -314,27 +309,6 @@ export function parseMoversLimit(
   const n = Number(raw);
   if (!Number.isSafeInteger(n)) return { ok: false, error: 'limit must be an integer' };
   return { ok: true, limit: Math.min(500, Math.max(1, n)) };
-}
-
-function serializeMover(mover: Mover): Record<string, unknown> {
-  return {
-    id: mover.id,
-    content_hash: mover.content_hash ?? null,
-    start_at: mover.start_at.toISOString(),
-    start_variance: mover.start_variance ?? null,
-    end_at: mover.end_at ? mover.end_at.toISOString() : null,
-    end_variance: mover.end_variance ?? null,
-    short_text: mover.short_text,
-    long_text: mover.long_text,
-    type: mover.type,
-    num_views: mover.num_views ?? null,
-    potential_impact: mover.potential_impact ?? null,
-    perceived_impact_pathway: mover.perceived_impact_pathway ?? null,
-    who_benefits: mover.who_benefits ?? null,
-    is_commentary: mover.is_commentary === true,
-    created_at: mover.created_at ? mover.created_at.toISOString() : null,
-    updated_at: mover.updated_at ? mover.updated_at.toISOString() : null,
-  };
 }
 
 /** UTC ISO-8601 (`...Z`). The public site converts these times to US Eastern. */
@@ -554,7 +528,6 @@ export function createApiHandler(
           // A v2 count failure must not fail the health check or flip `connected`.
         }
       }
-      const v3On = isV3ReadEnabled();
       let served: Awaited<ReturnType<typeof loadSiteDataset>> | null = null;
       let datasetError: string | null = null;
       try {
@@ -578,7 +551,7 @@ export function createApiHandler(
           hasApiKey: config.hasApiKey,
           authConfigured: isClerkSecretConfigured(),
           marketEventsCount: served ? served.events.length : null,
-          ...(v3On ? { datasetSource: 'v3' } : {}),
+          datasetSource: 'v3',
           ...(datasetError ? { datasetError } : {}),
           db,
           ...(served
@@ -606,25 +579,6 @@ export function createApiHandler(
         },
         req
       );
-      return true;
-    }
-
-    if (pathname === '/api/v2/movers' && method === 'GET') {
-      const limit = parseMoversLimit(parsedUrl.searchParams.get('limit'));
-      if (!limit.ok) {
-        sendJson(res, 400, { ok: false, error: limit.error }, req);
-        return true;
-      }
-      if (!(dbStore instanceof DuckDbStore) || !(await dbStore.ready())) {
-        sendJson(res, 503, { ok: false, error: 'DuckDB store unavailable' }, req);
-        return true;
-      }
-      try {
-        const movers = (await dbStore.getMovers(limit.limit)).map(serializeMover);
-        sendJson(res, 200, { ok: true, movers, count: movers.length }, req);
-      } catch {
-        sendJson(res, 500, { ok: false, error: 'Failed to read movers' }, req);
-      }
       return true;
     }
 
@@ -835,20 +789,12 @@ export function createApiHandler(
       });
       res.write(`event: init\ndata: ${JSON.stringify(initial)}\n\n`);
 
-      const v3On = isV3ReadEnabled();
-      const unsubscribe = v3On
-        ? () => undefined
-        : marketGraphStore.subscribe(() => {
-            res.write(`event: update\ndata: ${JSON.stringify(datasetWithMeta(marketGraphStore.getDataset()))}\n\n`);
-          });
-
       const heartbeat = setInterval(() => {
         res.write(': heartbeat\n\n');
       }, 25000);
 
       req.on('close', () => {
         clearInterval(heartbeat);
-        unsubscribe();
       });
       return true;
     }
@@ -877,7 +823,16 @@ export function createApiHandler(
           body = { ...body, ...(body.event as Record<string, unknown>) };
         }
       }
-      const knownEventIds = new Set(marketGraphStore.getDataset().events.map((event) => event.id));
+      let knownEventIds: Set<string>;
+      try {
+        knownEventIds = new Set((await loadSiteDataset(dbStore)).events.map((event) => event.id));
+      } catch (err) {
+        if (err instanceof SiteDatasetError) {
+          sendJson(res, err.status, { error: 'v3 dataset unavailable' }, req);
+          return true;
+        }
+        throw err;
+      }
       const built = buildVisitorSubmission({
         user: authUser,
         kind: queuedWrite.kind,
@@ -992,7 +947,16 @@ export function createApiHandler(
           sendJson(res, 400, { error: 'Please enter a market event or question to research.' }, req);
           return true;
         }
-        const existingEvents = marketGraphStore.getDataset().events;
+        let existingEvents;
+        try {
+          existingEvents = (await loadSiteDataset(dbStore)).events;
+        } catch (err) {
+          if (err instanceof SiteDatasetError) {
+            sendJson(res, err.status, { error: 'v3 dataset unavailable' }, req);
+            return true;
+          }
+          throw err;
+        }
         const result = await researchMarketEventOnline(query, existingEvents, config.apiKey);
         sendJson(res, 200, result, req);
         return true;

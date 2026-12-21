@@ -1,6 +1,6 @@
 /**
  * The site's dataset read. `/api/market/graph` and `/api/market/stream` call
- * this module only, so the JSON path and the v3 path meet in one place.
+ * this module only. The published timeline is live v3 rows; there is no JSON fallback.
  */
 
 import { mapV3ToDataset } from '../src/lib/v3-dataset-map.js';
@@ -15,8 +15,6 @@ import type {
   PublicVerified,
   StoredBars,
 } from './duckdb-store.js';
-import { marketGraphStore } from './market-graph-store.js';
-import { isV3ReadEnabled, MMT_READ_V3 } from './v3-read-flag.js';
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -82,18 +80,10 @@ export async function readV3SiteDataset(
   }
 }
 
-/**
- * Dataset the site serves. Flag off (the default) returns the JSON store.
- * Flag on reads live v3 rows and does not fall back to JSON.
- */
+/** Dataset the site serves. Always live v3 rows. A failed read throws and does not fall back. */
 export async function readSiteDataset(options: {
   store: V3SiteStore;
-  env?: NodeJS.ProcessEnv;
   nowMs?: number;
 }): Promise<MarketGraphDataset> {
-  const env = options.env ?? process.env;
-  if (!isV3ReadEnabled(env[MMT_READ_V3])) {
-    return marketGraphStore.getDataset();
-  }
   return readV3SiteDataset(options.store, options.nowMs);
 }

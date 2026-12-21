@@ -7,6 +7,7 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 import * as XLSX from 'xlsx';
 import type { MarketGraphDataset, MarketGraphMeta } from '../src/types/market-graph.js';
 import { encodeTestAuthToken } from '../server/auth.js';
+import { openMinimalV3Store } from './v3-memory-store.js';
 
 function authHeaders(role: 'visitor' | 'operator' = 'visitor'): Record<string, string> {
   return {
@@ -32,8 +33,10 @@ const { CURRENT_SCHEMA_VERSION, marketGraphStore } = await import('../server/mar
 describe('market HTTP API', () => {
   let server: http.Server;
   let base = '';
+  let v3: Awaited<ReturnType<typeof openMinimalV3Store>> | undefined;
 
   before(async () => {
+    v3 = await openMinimalV3Store();
     server = createAskHttpServer({
       config: {
         port: 0,
@@ -43,6 +46,7 @@ describe('market HTTP API', () => {
         apiKey: null,
         hasApiKey: false,
       },
+      dbStore: v3.store,
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const address = server.address();
@@ -57,6 +61,12 @@ describe('market HTTP API', () => {
 
   after(async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
+    await v3?.store.close();
+    try {
+      v3?.instance.closeSync();
+    } catch {
+      /* store.close() may already have closed the shared instance */
+    }
     fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
@@ -73,10 +83,13 @@ describe('market HTTP API', () => {
     assert.equal(healthBody.ok, true);
     assert.equal(healthBody.hasApiKey, false);
     assert.equal(healthBody.model, 'gemini-4-neon');
-    assert.ok(healthBody.marketEventsCount > 100);
+    assert.equal(healthBody.marketEventsCount, 2);
 
     const dataset = await graph();
-    assert.ok(dataset.events.length > 100);
+    assert.deepEqual(
+      dataset.events.map((event) => event.id),
+      ['m-left', 'm-right']
+    );
     assert.ok(Array.isArray(dataset.prices));
 
     const page = await fetch(`${base}/`);
@@ -108,7 +121,7 @@ describe('market HTTP API', () => {
     assert.equal(health.status, 'ok');
     assert.equal(health.model, 'gemini-4-neon');
     assert.equal(health.hasApiKey, false);
-    assert.ok(health.marketEventsCount > 100);
+    assert.equal(health.marketEventsCount, 2);
     assertMeta(health.meta);
 
     const dataset = await graph();
@@ -116,7 +129,12 @@ describe('market HTTP API', () => {
       assert.ok(key in dataset, `still serves ${key}`);
     }
     assertMeta(dataset.meta);
-    assert.deepEqual(health.meta, dataset.meta);
+    assert.equal(health.meta.schemaVersion, dataset.meta.schemaVersion);
+    assert.equal(health.meta.buildVersion, dataset.meta.buildVersion);
+    assert.equal(health.meta.pricesFetchedAt, dataset.meta.pricesFetchedAt);
+    assert.ok(
+      Math.abs(Date.parse(health.meta.eventsSyncedAt) - Date.parse(dataset.meta.eventsSyncedAt)) < 10_000
+    );
   });
 
   it('streams init then update events that carry meta, so the UI refreshes live', async () => {
@@ -153,15 +171,16 @@ describe('market HTTP API', () => {
     try {
       await waitFor(1);
       assert.equal(received[0]?.name, 'init');
+      assert.equal(received[0]?.dataset.events.some((event) => event.id === 'm-left'), true);
       assertMeta(received[0]?.dataset.meta);
 
       marketGraphStore.addEvent({ title: 'SSE refresh catalyst', date: '2026-12-15' });
-      await waitFor(2);
-      const update = received.find((entry) => entry.name === 'update');
-      assert.ok(update, 'an update event follows the change');
-      assert.ok(update.dataset.events.some((event) => event.title === 'SSE refresh catalyst'));
-      assertMeta(update.dataset.meta);
-      assert.ok(Date.parse(update.dataset.meta.eventsSyncedAt) >= Date.parse(received[0]!.dataset.meta!.eventsSyncedAt));
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      assert.equal(received.some((entry) => entry.name === 'update'), false);
+      assert.equal(
+        received.some((entry) => entry.dataset.events.some((event) => event.title === 'SSE refresh catalyst')),
+        false
+      );
       assert.equal(received.some((entry) => entry.name === 'graph-updated'), false);
     } finally {
       req.destroy();
@@ -386,11 +405,12 @@ describe('market HTTP API', () => {
     try {
       await readUntil('event: init');
       assert.equal(buf.includes('event: init'), true);
+      assert.equal(buf.includes('m-left'), true);
 
       marketGraphStore.addEvent({ title: 'Stream catalyst', date: '2026-12-16' });
-      await readUntil('Stream catalyst');
-      assert.equal(buf.includes('event: update'), true);
-      assert.equal(buf.includes('Stream catalyst'), true);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      assert.equal(buf.includes('event: update'), false);
+      assert.equal(buf.includes('Stream catalyst'), false);
     } finally {
       await reader.cancel();
     }

@@ -38,7 +38,7 @@ describe('cold start with an empty data directory', () => {
     assert.equal(marketGraphStore.getPricesFetchedAt(), null);
   });
 
-  it('serves health and graph with meta before any price refresh', async () => {
+  it('does not serve the JSON seed on the public read when v3 is unavailable', async () => {
     server = createAskHttpServer({
       config: { port: 0, host: '127.0.0.1', modelName: 'm', agentId: 'a', apiKey: null, hasApiKey: false },
     });
@@ -47,13 +47,27 @@ describe('cold start with an empty data directory', () => {
     assert.ok(address && typeof address === 'object');
     const base = `http://127.0.0.1:${address.port}`;
 
-    const health = (await (await fetch(`${base}/api/health`)).json()) as { ok: boolean; meta: MarketGraphMeta };
-    assert.equal(health.ok, true);
-    assert.equal(health.meta.pricesFetchedAt, null);
-    assert.equal(health.meta.schemaVersion, CURRENT_SCHEMA_VERSION);
+    const healthRes = await fetch(`${base}/api/health`);
+    assert.equal(healthRes.status, 503);
+    const health = (await healthRes.json()) as {
+      ok: boolean;
+      status: string;
+      marketEventsCount: number | null;
+      datasetSource: string;
+      meta?: MarketGraphMeta;
+    };
+    assert.equal(health.ok, false);
+    assert.equal(health.status, 'degraded');
+    assert.equal(health.marketEventsCount, null);
+    assert.equal(health.datasetSource, 'v3');
+    assert.equal(health.meta, undefined);
+    assert.notEqual(health.marketEventsCount, marketGraphStore.getDataset().events.length);
 
-    const graph = (await (await fetch(`${base}/api/market/graph`)).json()) as MarketGraphDataset;
-    assert.ok(graph.events.length > 100);
-    assert.equal(graph.meta?.schemaVersion, CURRENT_SCHEMA_VERSION);
+    const graphRes = await fetch(`${base}/api/market/graph`);
+    assert.equal(graphRes.status, 503);
+    const graph = (await graphRes.json()) as Partial<MarketGraphDataset> & { error?: string };
+    assert.equal(graph.error, 'v3 dataset unavailable');
+    assert.equal(graph.events, undefined);
+    assert.equal(CURRENT_SCHEMA_VERSION > 0, true);
   });
 });

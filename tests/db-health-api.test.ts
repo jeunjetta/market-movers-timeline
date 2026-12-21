@@ -4,7 +4,9 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import type { DbHealth } from '../server/duckdb-store.js';
+import { DuckDBInstance } from '@duckdb/node-api';
+import type { DbHealth, InstanceLike } from '../server/duckdb-store.js';
+import { applyV3Schema } from '../server/v3-sheet-loader.js';
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt-db-health-'));
 process.env.NODE_ENV = 'test';
@@ -38,7 +40,14 @@ describe('GET /api/health database status', () => {
   let base = '';
   let store: InstanceType<typeof DuckDbStore>;
   before(async () => {
-    store = new DuckDbStore(memoryConfig, { warn: () => undefined });
+    const instance = await DuckDBInstance.create(':memory:');
+    const setup = await instance.connect();
+    await applyV3Schema(setup);
+    setup.closeSync();
+    store = new DuckDbStore(memoryConfig, {
+      createInstance: async () => instance as unknown as InstanceLike,
+      warn: () => undefined,
+    });
     stores.push(store);
     await store.ready();
     await store.upsertBars('BTC-USD', '1h', { t: [3_600_000, 7_200_000], c: [1, 2] }, 's', 1);
@@ -63,7 +72,7 @@ describe('GET /api/health database status', () => {
         price_move: 0,
         event_groups: 0,
         actors: 0,
-        links: 0,
+        edges: 0,
         sources: 0,
       },
     });
@@ -93,12 +102,13 @@ describe('GET /api/health database status', () => {
     servers.push(server);
     const res = await fetch((await listen(server)) + '/api/health');
     const raw = await res.text();
-    assert.equal(res.status, 200, 'a broken database never fails the health check');
+    assert.equal(res.status, 503);
     assert.ok(!raw.includes(SECRET), 'token must not appear in /api/health');
     assert.ok(!raw.includes('eyJ'));
     assert.ok(!warnings.join('\n').includes(SECRET), 'token must not appear in logs');
-    const body = JSON.parse(raw) as { ok: boolean; db: DbHealth };
-    assert.equal(body.ok, true);
+    const body = JSON.parse(raw) as { ok: boolean; status: string; db: DbHealth };
+    assert.equal(body.ok, false);
+    assert.equal(body.status, 'degraded');
     assert.equal(body.db.connected, false);
     assert.equal(body.db.backend, 'motherduck');
     assert.equal(body.db.database, 'market-movers-db');

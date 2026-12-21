@@ -67,7 +67,7 @@ npm run import:v2 -- --sheet-id <SHEET_ID>
 npm run import:v2 -- --dir <folder>
 ```
 
-`POST /api/v2/import` is fail-closed. Leave `V2_IMPORT_ADMIN_TOKEN` unset and every request gets HTTP 503. To enable the endpoint on Cloud Run, mount that variable from **Secret Manager** (same pattern as `GEMINI_API_KEY` and `MOTHERDUCK_TOKEN`). Do not bake the token into the image or pass it with `--set-env-vars`. `GET /api/v2/movers` stays public and read-only. After a successful import, `GET /api/health` includes `db.v2Counts` for the seven tables when the count query succeeds.
+`POST /api/v2/import` is fail-closed. Leave `V2_IMPORT_ADMIN_TOKEN` unset and every request gets HTTP 503. To enable the endpoint on Cloud Run, mount that variable from **Secret Manager** (same pattern as `GEMINI_API_KEY` and `MOTHERDUCK_TOKEN`). Do not bake the token into the image or pass it with `--set-env-vars`. `GET /api/v2/movers` is retired and returns HTTP 404. After a successful import, `GET /api/health` includes `db.v2Counts` when the v3 read succeeds. A v2-only database cannot serve the public timeline.
 
 ### Option A5 — v3 reset-and-rebuild (`npm run reset:v3`)
 
@@ -117,7 +117,7 @@ npm run build
 ```
 - Confirm `npm run build` succeeds cleanly (produces `dist/`).
 - Spot-check locally via `npm run dev` on port `3000`:
-  - `GET /api/health` returns HTTP 200 with `ok: true` and the expected `marketEventsCount`. When `MMT_READ_V3` is on and the v3 read fails, health returns HTTP 503 with `ok: false` and `status: degraded`.
+  - `GET /api/health` returns HTTP 200 with `ok: true`, `datasetSource: "v3"`, and the expected `marketEventsCount`. A failed v3 read returns HTTP 503 with `ok: false` and `status: degraded`.
   - Chart, Search + `Zoom`, `Reset`, Network Graph modes, and `+ Add Event` all work cleanly.
 
 ### 2. Deploy to Cloud Run
@@ -146,7 +146,7 @@ To enable `POST /api/v2/import` on that service, add the admin token from Secret
 ```
 
 ### 3. Post-Deploy Smoke Check
-1. Open `https://<your-custom-domain>/api/health` — verify HTTP 200, `ok: true`, `hasApiKey: true`, and `marketEventsCount > 0`. When `MMT_READ_V3` is on and the v3 read fails, the same URL returns HTTP 503 with `ok: false` and `status: degraded`.
+1. Open `https://<your-custom-domain>/api/health` — verify HTTP 200, `ok: true`, `datasetSource: "v3"`, `hasApiKey: true`, and `marketEventsCount > 0`. A failed v3 read returns HTTP 503 with `ok: false` and `status: degraded`.
 2. Open the app in a browser (and on tablet/mobile) and verify:
    - Live Coinbase BTC curve renders full-width on load (`Real Coinbase candles (...)`).
    - Filtering + **Zoom** + **Reset** works cleanly.

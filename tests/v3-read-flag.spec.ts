@@ -1,6 +1,5 @@
 /**
- * T6 e2e: with MMT_READ_V3 on, the site reads a seeded v3 DuckDB file.
- * The default Playwright server leaves the flag off and keeps the JSON path.
+ * The site reads a seeded v3 DuckDB file. The flag is gone; this server does not set it.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
@@ -59,7 +58,7 @@ async function waitForHealth(base: string): Promise<void> {
   throw new Error('v3 server did not become healthy');
 }
 
-test('flag on serves the seeded v3 dataset', async ({ page }) => {
+test('the site serves the seeded v3 dataset', async ({ page }) => {
   const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt-v3-e2e-'));
   const dbFile = path.join(runtimeDir, 'v3.duckdb');
   await seedDatabase(dbFile);
@@ -72,7 +71,6 @@ test('flag on serves the seeded v3 dataset', async ({ page }) => {
       HOST: '127.0.0.1',
       PORT: String(port),
       MOTHERDUCK_TOKEN: '',
-      MMT_READ_V3: '1',
       DUCKDB_PATH: dbFile,
       MARKET_GRAPH_DATA_FILE: path.join(runtimeDir, 'market_graph.json'),
       BTC_CANDLES_CACHE_FILE: path.join(runtimeDir, 'btc.json'),

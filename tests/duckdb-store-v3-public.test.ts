@@ -266,7 +266,7 @@ describe('public v3 live-row reads', () => {
     assertNoPrivateFields(await store.getPublicEdges());
   });
 
-  it('keeps staged movers off GET /api/v2/movers and out of health counts', async () => {
+  it('keeps staged movers off the public v3 read and returns 404 for /api/v2/movers', async () => {
     const instance = await openV3Instance();
     const store = storeFor(instance);
     assert.equal(await store.ready(), true);
@@ -278,10 +278,19 @@ describe('public v3 live-row reads', () => {
     const port = (server.address() as { port: number }).port;
     const base = `http://127.0.0.1:${port}`;
 
-    const moversBody = await (await fetch(`${base}/api/v2/movers`)).text();
+    const retired = await fetch(`${base}/api/v2/movers`);
+    assert.equal(retired.status, 404);
+    const retiredBody = await retired.text();
+    assert.equal(retiredBody.includes('m-live'), false);
+    assert.equal(retiredBody.includes('staging_note'), false);
+    assert.equal(retiredBody.includes('submitter_email'), false);
+    assert.equal(retiredBody.includes('visitor@example.com'), false);
+
+    const moversBody = await (await fetch(`${base}/api/v3/movers`)).text();
     const moversJson = JSON.parse(moversBody) as { movers: Array<{ id: string }>; count: number };
     assert.equal(moversJson.count, 1);
     assert.equal(moversJson.movers[0]?.id, 'm-live');
+    assert.equal(moversBody.includes('Staged'), false);
     assert.equal(moversBody.includes('staging_note'), false);
     assert.equal(moversBody.includes('submitter_email'), false);
     assert.equal(moversBody.includes('visitor@example.com'), false);

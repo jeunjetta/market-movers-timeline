@@ -1,5 +1,5 @@
 /**
- * T7 e2e: with MMT_READ_V3 on, creator and verifier display names render.
+ * T7 e2e: creator and verifier display names render from the v3 read.
  * Emails, Clerk ids, actor ids, staging_note and submitter_email never appear.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -107,7 +107,6 @@ test('v3 UI shows public names and never emails or ids', async ({ page }) => {
       HOST: '127.0.0.1',
       PORT: String(port),
       MOTHERDUCK_TOKEN: '',
-      MMT_READ_V3: '1',
       DUCKDB_PATH: dbFile,
       MARKET_GRAPH_DATA_FILE: path.join(runtimeDir, 'market_graph.json'),
       BTC_CANDLES_CACHE_FILE: path.join(runtimeDir, 'btc.json'),

@@ -13,7 +13,8 @@ Browser (React 19 SPA)
           │  REST (/api/market/*) + Live SSE (/api/market/stream)
           ▼
 Node Full-Stack Server (server.ts → server/index.ts)
-  ├─ server/market-graph-store.ts — File-backed store (data/market_graph.json), fs.watch, SSE fanout, feed poller
+  ├─ server/site-dataset.ts       — Public timeline read: live v3 rows only (`/api/market/graph`, SSE init)
+  ├─ server/market-graph-store.ts — Operator JSON file (import, sync, reset). Not the public read.
   ├─ server/seed-market-data.ts   — Multi-sheet XLSX/CSV ingestion, canonical entity profiles & causal edges
   ├─ server/btc-price-feed.ts     — Real Coinbase Exchange BTC-USD candle fetcher + disk cache
   └─ server/market-research.ts    — Gemini web-grounded event research & extraction
@@ -78,7 +79,7 @@ Node Full-Stack Server (server.ts → server/index.ts)
 ### ADR-010: v3 rows mapped onto the timeline dataset
 - **Context**: The site dataset still comes from the spreadsheet JSON feed. T5 (#103) adds a pure mapper so live v3 rows can become that dataset. Karin confirmed Code Ninja's field map.
 - **Decision**: `src/lib/v3-dataset-map.ts` maps live rows only. Severity is `movers.potential_impact` (`high` / `medium` / `low` / `unknown`); a null value becomes `unknown` and the UI hides that badge. Severity is never derived from a price percent. Category is `movers.type` as-is. `event_groups` stay a separate grouping filter. Moves are `price_delta_pct` of live `price_move` rows linked by `triggered_by`, plus BTC 1h and 24h percents from `price_bars` at the mover time; missing bars stay null and the UI hides empty values. `whoBenefits` is its own field from `movers.who_benefits`, not `perceived_impact_pathway` plus `skew` (#120). `isCommentary` comes from `movers.is_commentary`. The UI shows `whoBenefits` next to `perceived_impact_pathway`; `skew` on live `involves` edges stays an extra signal. Status is the latest live `verified.conclusion`, or `unverified`. Creator and verifier display names are public (D1, #105); a null or email-like name becomes `Unknown`, never an id or email. The latest live check shows verifier name, conclusion and confidence. Earlier live checks are expandable and do not repeat the latest check. When two live checks share `verified_at`, the higher id is latest, in both the mapper and the store lookup. Verification times stay UTC on the API and display in US Eastern. Sydney labels use `Australia/Sydney` and the abbreviation Intl returns for that instant.
-- **Consequences**: The mapper does no I/O. `MMT_READ_V3` (#104) chooses whether `/api/market/graph` serves this mapped dataset or the JSON feed. The flag defaults off.
+- **Consequences**: The mapper does no I/O. `/api/market/graph`, the SSE init payload, and `/api/health` always serve this mapped dataset (#107). A failed v3 read returns HTTP 503 and does not fall back to the JSON file. `MMT_READ_V3` is no longer read.
 
 ### ADR-012: Actors `ticker`
 - **Context**: The privacy guard needs a stable public ticker for organisation and regulator actors (#81). The working actors sheet now has an optional `ticker` column. Code Ninja approved adding that column to the v3 schema.

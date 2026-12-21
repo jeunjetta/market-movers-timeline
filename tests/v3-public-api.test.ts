@@ -287,7 +287,7 @@ describe('public /api/v3 routes', () => {
     assert.deepEqual(hidden.history, []);
 
     const v2 = await fetch(`${base}/api/v2/movers`);
-    assert.equal(v2.status, 200);
+    assert.equal(v2.status, 404);
     const v2Body = await v2.text();
     assert.equal(v2Body.includes('created_by_name'), false);
     assertPublicPayload(v2Body, '/api/v2/movers');

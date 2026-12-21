@@ -1,6 +1,7 @@
 /**
- * T6: MMT_READ_V3 selects the site dataset. Off keeps the JSON path.
- * On reads live v3 rows from in-memory DuckDB fixtures. Invalid values stay off.
+ * The public dataset read is v3 only. Fixture CSVs load through the #96 loader
+ * into in-memory DuckDB. A failed v3 read is 503 and does not fall back to JSON.
+ * GET /api/v2/movers is gone.
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -35,11 +36,9 @@ const memoryConfig: DuckDbStoreConfig = {
 const stores: DuckDbStoreHandle[] = [];
 const instances: DuckDBInstance[] = [];
 const servers: http.Server[] = [];
-const previousFlag = process.env.MMT_READ_V3;
 
 afterEach(async () => {
-  if (previousFlag === undefined) delete process.env.MMT_READ_V3;
-  else process.env.MMT_READ_V3 = previousFlag;
+  delete process.env.MMT_READ_V3;
   await Promise.all(servers.splice(0).map((server) => new Promise((resolve) => server.close(resolve))));
   await Promise.all(stores.splice(0).map((store) => store.close()));
   for (const instance of instances.splice(0)) {
@@ -123,51 +122,12 @@ async function listen(store: DuckDbStoreHandle): Promise<string> {
   return `http://127.0.0.1:${address.port}`;
 }
 
-describe('site dataset read flag', () => {
-  it('keeps the JSON dataset when the flag is off or invalid', async () => {
-    const store = await loadFixtureStore();
-    const json = marketGraphStore.getDataset();
-    assert.ok(json.events.length > 100);
-
-    delete process.env.MMT_READ_V3;
-    const off = await readSiteDataset({ store });
-    assert.equal(off.events.length, json.events.length);
-    assert.equal(off.events[0]?.id, json.events[0]?.id);
-
-    process.env.MMT_READ_V3 = 'yes';
-    const invalid = await readSiteDataset({ store });
-    assert.equal(invalid.events.length, json.events.length);
-
-    const base = await listen(store);
-    const graph = (await (await fetch(`${base}/api/market/graph`)).json()) as MarketGraphDataset;
-    assert.equal(graph.events.length, json.events.length);
-    assert.equal(graph.events.some((event) => event.id === 'm-move'), false);
-
-    const healthRes = await fetch(`${base}/api/health`);
-    assert.equal(healthRes.status, 200);
-    const health = (await healthRes.json()) as {
-      ok: boolean;
-      status: string;
-      marketEventsCount: number;
-      datasetSource?: string;
-      datasetError?: string;
-    };
-    assert.equal(health.ok, true);
-    assert.equal(health.status, 'ok');
-    assert.equal(health.marketEventsCount, json.events.length);
-    assert.equal(health.datasetSource, undefined);
-    assert.equal(health.datasetError, undefined);
-
-    const headed = await fetch(`${base}/api/health`, { method: 'HEAD' });
-    assert.equal(headed.status, 200);
-    assert.equal(await headed.text(), '');
-  });
-
-  it('serves live v3 rows when the flag is true or 1', async () => {
+describe('v3 site dataset', () => {
+  it('serves live v3 rows and ignores the retired flag', async () => {
     const store = await loadFixtureStore();
     assert.equal((await store.getAllPublicMovers()).some((mover) => mover.id === 'm-staged'), false);
 
-    process.env.MMT_READ_V3 = 'true';
+    delete process.env.MMT_READ_V3;
     const mapped = await readSiteDataset({ store, nowMs: Date.parse('2026-12-10T00:00:00.000Z') });
     assert.deepEqual(
       mapped.events.map((event) => event.id),
@@ -212,9 +172,17 @@ describe('site dataset read flag', () => {
     assert.equal(headed.status, 200);
     assert.equal(await headed.text(), '');
 
-    process.env.MMT_READ_V3 = '1';
+    process.env.MMT_READ_V3 = 'false';
     const again = (await (await fetch(`${base}/api/market/graph`)).json()) as MarketGraphDataset;
     assert.equal(again.events[0]?.id, 'm-move');
+    assert.equal(again.events.length < marketGraphStore.getDataset().events.length, true);
+
+    const retired = await fetch(`${base}/api/v2/movers`);
+    assert.equal(retired.status, 404);
+    const retiredBody = await retired.text();
+    assert.equal(retiredBody.includes('staging_note'), false);
+    assert.equal(retiredBody.includes('m-staged'), false);
+    assert.equal(retiredBody.includes('Hidden mover'), false);
 
     const stream = await fetch(`${base}/api/market/stream`);
     assert.equal(stream.status, 200);
@@ -227,8 +195,7 @@ describe('site dataset read flag', () => {
     await reader.cancel();
   });
 
-  it('returns 503 when the flag is on and the v3 store cannot be read', async () => {
-    process.env.MMT_READ_V3 = 'true';
+  it('returns 503 when the v3 store cannot be read', async () => {
     const store = new DuckDbStore(memoryConfig, { warn: () => undefined });
     stores.push(store);
     await assert.rejects(() => readV3SiteDataset(store), SiteDatasetError);
@@ -271,8 +238,7 @@ describe('site dataset read flag', () => {
     assert.equal(await headed.text(), '');
   });
 
-  it('returns 503 when the flag is on and the injected store cannot read v3', async () => {
-    process.env.MMT_READ_V3 = '1';
+  it('returns 503 when the injected store cannot read v3', async () => {
     const server = createAskHttpServer({
       dbStore: {
         getHealth: async () => ({

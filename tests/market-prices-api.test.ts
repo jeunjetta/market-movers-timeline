@@ -7,6 +7,7 @@ import { after, before, describe, it } from 'node:test';
 import type { MarketPricesResponse, TickerInfo } from '../src/types/price-series.js';
 import type { PriceBars, PriceFetchRequest, PriceProvider } from '../server/price-providers.js';
 import { PriceProviderError } from '../server/price-providers.js';
+import { openMinimalV3Store } from './v3-memory-store.js';
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt-prices-api-'));
 process.env.NODE_ENV = 'test';
@@ -37,6 +38,7 @@ function mockProvider(
 describe('multi-ticker price API', () => {
   let server: http.Server;
   let base = '';
+  let v3: Awaited<ReturnType<typeof openMinimalV3Store>> | undefined;
   let yahooFails = false;
   const hourly = async (req: PriceFetchRequest) => {
     const t: number[] = [];
@@ -58,6 +60,7 @@ describe('multi-ticker price API', () => {
   });
 
   before(async () => {
+    v3 = await openMinimalV3Store();
     server = createAskHttpServer({
       config: {
         port: 0,
@@ -67,6 +70,7 @@ describe('multi-ticker price API', () => {
         apiKey: null,
         hasApiKey: false,
       },
+      dbStore: v3.store,
       priceService: new MultiTickerPriceService({ providers: { coinbase, yahoo, fred } }),
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -77,6 +81,12 @@ describe('multi-ticker price API', () => {
 
   after(async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
+    await v3?.store.close();
+    try {
+      v3?.instance.closeSync();
+    } catch {
+      /* store.close() may already have closed the shared instance */
+    }
     fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
@@ -170,7 +180,10 @@ describe('multi-ticker price API', () => {
     assert.equal(res.headers.get('cache-control'), 'no-store');
     const body = (await res.json()) as { prices: unknown[]; events: unknown[] };
     assert.ok(Array.isArray(body.prices));
-    assert.ok(body.events.length > 0);
+    assert.deepEqual(
+      body.events.map((event) => (event as { id: string }).id),
+      ['m-left', 'm-right']
+    );
   });
 
   it('handles a historical 30-day window >2 years ago: auto uses 1d for Yahoo, explicit 1h is 400', async () => {

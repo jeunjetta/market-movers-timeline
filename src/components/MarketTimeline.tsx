@@ -832,7 +832,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                 <span
                   className={
                     (focusedEvent.btcMove1hPct ?? 0) < 0
-                      ? 'text-[#BE123C]'
+                      ? 'text-[#2546A6]'
                       : (focusedEvent.btcMove1hPct ?? 0) > 0
                         ? 'text-[#0F766E]'
                         : 'text-[#64748B]'
@@ -843,7 +843,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                 <span
                   className={`font-semibold ${
                     (focusedEvent.btcMove24hPct ?? 0) < 0
-                      ? 'text-[#BE123C]'
+                      ? 'text-[#2546A6]'
                       : (focusedEvent.btcMove24hPct ?? 0) > 0
                         ? 'text-[#0F766E]'
                         : 'text-[#64748B]'
@@ -1009,7 +1009,13 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                       key={ed.id}
                       d={`M ${s.x.toFixed(1)} ${s.py.toFixed(1)} Q ${midX.toFixed(1)} ${ctrlY.toFixed(1)} ${t.x.toFixed(1)} ${t.py.toFixed(1)}`}
                       fill="none"
-                      stroke={ed.type === 'mitigated' ? '#0F766E' : '#BE123C'}
+                      stroke={
+                        ed.type === 'mitigated'
+                          ? '#0F766E'
+                          : ed.type === 'triggered' || ed.type === 'amplified'
+                            ? '#2546A6'
+                            : '#475569'
+                      }
                       strokeWidth={1.45}
                       strokeOpacity={0.85}
                       strokeDasharray={ed.type === 'preceded' ? '3 3' : undefined}
@@ -1202,7 +1208,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
               x={margin.left - 10}
               y={histTop + histPanelH - 2}
               textAnchor="end"
-              className="fill-[#BE123C] font-mono text-[9.5px] tabular-nums"
+              className="fill-[#2546A6] font-mono text-[9.5px] tabular-nums"
             >
               -{Math.round(maxAbsMove)}%
             </text>
@@ -1251,8 +1257,8 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                     ? '#0F766E'
                     : '#14B8A6'
                   : isSelected || isHovered
-                    ? '#9F1239'
-                    : '#E11D48';
+                    ? '#2546A6'
+                    : '#64748B';
 
               return (
                 <rect
@@ -1406,7 +1412,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                               <span className="text-[#CBD5E1]" aria-hidden="true">·</span>
                               <span
                                 className={`font-semibold ${
-                                  event.btcMove24hPct < 0 ? 'text-[#BE123C]' : 'text-[#0F766E]'
+                                  event.btcMove24hPct < 0 ? 'text-[#2546A6]' : 'text-[#0F766E]'
                                 }`}
                               >
                                 {formatPct(event.btcMove24hPct)} (24h)
@@ -1485,7 +1491,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                           {ev.btcMove24hPct !== null && (
                             <span
                               className={`inline-flex items-center gap-0.5 font-medium ${
-                                ev.btcMove24hPct < 0 ? 'text-[#BE123C]' : 'text-[#0F766E]'
+                                ev.btcMove24hPct < 0 ? 'text-[#2546A6]' : 'text-[#0F766E]'
                               }`}
                             >
                               {ev.btcMove24hPct < 0 ? (
@@ -1546,7 +1552,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                                   e.stopPropagation();
                                   onSelectEvent(tgt.id);
                                 }}
-                                className="hover:text-[#BE123C] underline decoration-[#CBD5E1] underline-offset-2"
+                                className="hover:text-[#2546A6] underline decoration-[#CBD5E1] underline-offset-2"
                                 title={eventTitleTooltip(tgt.shortLabel, tgt)}
                               >
                                 {RELATION_LABELS[ed.type]} {tgt.shortLabel} →

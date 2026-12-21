@@ -232,39 +232,6 @@ function entityKind(entityType: string): EntityKind {
   return 'organisation';
 }
 
-/** Mover-to-mover v3 edges become the causal graph edges the timeline already draws. */
-function moverEdgeType(type: string): RelationType {
-  switch (type) {
-    case 'in_response_to':
-      return 'triggered';
-    case 'in_anticipation_of':
-      return 'preceded';
-    case 'friend_of':
-      return 'collaborates_with';
-    case 'motivated_by':
-      return 'amplified';
-    default:
-      return 'acquaintance_of';
-  }
-}
-
-/** Actor-to-actor v3 edges become name-to-name relations. A negative skew is competition. */
-function actorRelation(edge: V3MapEdge): Pick<EntityRelation, 'type' | 'label'> {
-  if ((edge.skew ?? '').trim() === 'negative') {
-    return { type: 'competes_with', label: 'Competes With' };
-  }
-  switch (edge.type) {
-    case 'friend_of':
-      return { type: 'collaborates_with', label: 'Partners / Deals With' };
-    case 'motivated_by':
-      return { type: 'affiliated_with', label: 'Affiliated With' };
-    case 'other':
-      return { type: 'acquaintance_of', label: 'other' };
-    default:
-      return { type: 'acquaintance_of', label: 'Connected / Acquaintance' };
-  }
-}
-
 function actorIdOnMover(edge: V3MapEdge, moverId: string): string | null {
   if (edge.from_type === 'mover' && edge.from_id === moverId && edge.to_type === 'actor') return edge.to_id;
   if (edge.to_type === 'mover' && edge.to_id === moverId && edge.from_type === 'actor') return edge.from_id;
@@ -407,7 +374,7 @@ export function mapV3ToDataset(input: V3DatasetInput): MarketGraphDataset {
         id: edge.id,
         source: edge.from_id,
         target: edge.to_id,
-        type: moverEdgeType(edge.type),
+        type: edge.type as RelationType,
         label: edge.type,
         strength: 2,
       });
@@ -417,7 +384,13 @@ export function mapV3ToDataset(input: V3DatasetInput): MarketGraphDataset {
     const sourceEntity = publicActorName(actorById.get(edge.from_id)?.name ?? null);
     const targetEntity = publicActorName(actorById.get(edge.to_id)?.name ?? null);
     if (!sourceEntity || !targetEntity || sourceEntity.toLowerCase() === targetEntity.toLowerCase()) continue;
-    entityRelations.push({ id: edge.id, sourceEntity, targetEntity, ...actorRelation(edge) });
+    entityRelations.push({
+      id: edge.id,
+      sourceEntity,
+      targetEntity,
+      type: edge.type as RelationType,
+      label: edge.type,
+    });
   }
 
   const entityProfiles: EntityProfile[] = [];

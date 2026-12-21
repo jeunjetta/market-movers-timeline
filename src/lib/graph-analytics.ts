@@ -323,7 +323,12 @@ export function traceCausalChain(
       e.type === 'triggered' ||
       e.type === 'amplified' ||
       e.type === 'preceded' ||
-      e.type === 'mitigated'
+      e.type === 'mitigated' ||
+      e.type === 'in_response_to' ||
+      e.type === 'in_anticipation_of' ||
+      e.type === 'motivated_by' ||
+      e.type === 'friend_of' ||
+      e.type === 'other'
   );
 
   const upQueue = [eventId];

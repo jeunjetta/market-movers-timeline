@@ -738,7 +738,7 @@ export default function App() {
         )}
 
         {error && !loading && (
-          <div className="bg-[#FFF1F2] border border-[#FECDD3] rounded-xl p-4 text-sm text-[#9F1239]">
+          <div className="bg-[#F8FAFC] border border-[#DDE4EC] rounded-xl p-4 text-sm text-[#334155]">
             {error}
           </div>
         )}

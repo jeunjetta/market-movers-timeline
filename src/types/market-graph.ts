@@ -70,7 +70,15 @@ export type RelationType =
   | 'affiliated_with'
   | 'acquaintance_of'
   | 'competes_with'
-  | 'collaborates_with';
+  | 'collaborates_with'
+  | 'in_response_to'
+  | 'in_anticipation_of'
+  | 'friend_of'
+  | 'motivated_by'
+  | 'other'
+  | 'cites'
+  | 'member_of'
+  | 'triggered_by';
 
 export type DisplayTimezone = 'UTC' | 'AEDT' | 'ET';
 
@@ -170,7 +178,7 @@ export interface EntityRelation {
   id: string;
   sourceEntity: string; // Entity display name
   targetEntity: string; // Entity display name
-  type: 'affiliated_with' | 'acquaintance_of' | 'competes_with' | 'collaborates_with';
+  type: RelationType;
   label: string;
 }
 
@@ -274,7 +282,7 @@ export interface CategoryMeta {
   softBg: string;
 }
 
-// Calm, institutional cool-slate / indigo / teal / plum / rose palette (zero orange, zero yellow)
+// Calm institutional cool-slate, deep teal, and steel indigo. No red.
 export const CATEGORY_META: Record<MarketEventCategory, CategoryMeta> = {
   'macro-fed': {
     key: 'macro-fed',
@@ -305,8 +313,8 @@ export const CATEGORY_META: Record<MarketEventCategory, CategoryMeta> = {
     label: 'Market & Liquidations',
     shortLabel: 'Liquidations',
     group: 'markets',
-    color: '#BE123C',
-    softBg: '#FFF1F2',
+    color: '#2546A6',
+    softBg: '#EEF2FF',
   },
   'etf-flows': {
     key: 'etf-flows',
@@ -361,24 +369,24 @@ export const CATEGORY_META: Record<MarketEventCategory, CategoryMeta> = {
     label: 'Security & Quantum',
     shortLabel: 'Security/PQC',
     group: 'risk',
-    color: '#9F1239',
-    softBg: '#FFF1F2',
+    color: '#475569',
+    softBg: '#F1F5F9',
   },
   hack: {
     key: 'hack',
     label: 'Hacks & Exploits',
     shortLabel: 'Hack',
     group: 'risk',
-    color: '#881337',
-    softBg: '#FFE4E6',
+    color: '#475569',
+    softBg: '#F1F5F9',
   },
   banking: {
     key: 'banking',
     label: 'Banking Stress',
     shortLabel: 'Banking',
     group: 'risk',
-    color: '#9D174D',
-    softBg: '#FDF2F8',
+    color: '#475569',
+    softBg: '#F1F5F9',
   },
   stocks: {
     key: 'stocks',
@@ -430,7 +438,7 @@ export const CATEGORY_GROUPS: Array<{
   { key: 'all', label: 'All Events', color: '#142130' },
   { key: 'macro', label: 'Macro & Policy', color: '#3B5BDB' },
   { key: 'markets', label: 'Liquidations & Flows', color: '#0E7490' },
-  { key: 'risk', label: 'Hacks & Quantum', color: '#9F1239' },
+  { key: 'risk', label: 'Hacks & Quantum', color: '#475569' },
   { key: 'tech', label: 'Equities & IPOs', color: '#7E22CE' },
   { key: 'rails', label: 'Rails & Regulation', color: '#15803D' },
 ];
@@ -490,4 +498,12 @@ export const RELATION_LABELS: Record<RelationType, string> = {
   acquaintance_of: 'Connected / Acquaintance',
   competes_with: 'Competes With',
   collaborates_with: 'Partners / Deals With',
+  in_response_to: 'in_response_to',
+  in_anticipation_of: 'in_anticipation_of',
+  friend_of: 'friend_of',
+  motivated_by: 'motivated_by',
+  other: 'other',
+  cites: 'cites',
+  member_of: 'member_of',
+  triggered_by: 'triggered_by',
 };

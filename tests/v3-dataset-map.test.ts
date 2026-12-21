@@ -389,19 +389,22 @@ describe('v3 dataset map from fixture CSVs', () => {
     assert.deepEqual(
       dataset.edges.map((edge) => [edge.id, edge.type]),
       [
-        ['e-ahead', 'preceded'],
-        ['e-friends', 'collaborates_with'],
-        ['e-other', 'acquaintance_of'],
-        ['e-response', 'triggered'],
+        ['e-ahead', 'in_anticipation_of'],
+        ['e-friends', 'friend_of'],
+        ['e-other', 'other'],
+        ['e-response', 'in_response_to'],
       ]
     );
-    assert.equal(dataset.edges.find((edge) => edge.id === 'e-other')?.label, 'other');
+    assert.deepEqual(
+      dataset.edges.map((edge) => edge.label),
+      dataset.edges.map((edge) => edge.type)
+    );
     assert.equal(dataset.entityRelations.length, 2);
     assert.deepEqual(
-      dataset.entityRelations.map((relation) => [relation.id, relation.type, relation.sourceEntity, relation.targetEntity]),
+      dataset.entityRelations.map((relation) => [relation.id, relation.type, relation.label, relation.sourceEntity, relation.targetEntity]),
       [
-        ['e-ally', 'collaborates_with', 'Federal Reserve', 'Oracle'],
-        ['e-rival', 'competes_with', 'Oracle', 'Federal Reserve'],
+        ['e-ally', 'friend_of', 'friend_of', 'Federal Reserve', 'Oracle'],
+        ['e-rival', 'other', 'other', 'Oracle', 'Federal Reserve'],
       ]
     );
     assert.equal(dataset.prices.length, 5);
@@ -675,8 +678,8 @@ describe('v3 dataset map from fixture CSVs', () => {
     assert.deepEqual(
       dataset.edges.map((edge) => [edge.id, edge.type]),
       [
-        ['e-cause', 'triggered'],
-        ['e-ahead', 'preceded'],
+        ['e-cause', 'in_response_to'],
+        ['e-ahead', 'in_anticipation_of'],
       ]
     );
   });
@@ -743,19 +746,23 @@ describe('v3 dataset map from fixture CSVs', () => {
     assert.deepEqual(
       dataset.edges.map((edge) => [edge.id, edge.type]),
       [
-        ['e-cause', 'triggered'],
-        ['e-ahead', 'preceded'],
-        ['e-friends', 'collaborates_with'],
-        ['e-other', 'acquaintance_of'],
+        ['e-cause', 'in_response_to'],
+        ['e-ahead', 'in_anticipation_of'],
+        ['e-friends', 'friend_of'],
+        ['e-other', 'other'],
       ]
+    );
+    assert.deepEqual(
+      dataset.edges.map((edge) => edge.label),
+      ['in_response_to', 'in_anticipation_of', 'friend_of', 'other']
     );
     assert.equal(dataset.entityRelations.length, 3);
     assert.deepEqual(
-      dataset.entityRelations.map((relation) => [relation.id, relation.type, relation.sourceEntity, relation.targetEntity]),
+      dataset.entityRelations.map((relation) => [relation.id, relation.type, relation.label, relation.sourceEntity, relation.targetEntity]),
       [
-        ['e-ally', 'collaborates_with', 'Federal Reserve', 'Oracle'],
-        ['e-motive', 'affiliated_with', 'Oracle', 'Federal Reserve'],
-        ['e-rival', 'competes_with', 'Federal Reserve', 'Coinbase'],
+        ['e-ally', 'friend_of', 'friend_of', 'Federal Reserve', 'Oracle'],
+        ['e-motive', 'motivated_by', 'motivated_by', 'Oracle', 'Federal Reserve'],
+        ['e-rival', 'other', 'other', 'Federal Reserve', 'Coinbase'],
       ]
     );
     assert.equal(dataset.prices.length, 2);

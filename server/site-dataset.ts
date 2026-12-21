@@ -1,10 +1,13 @@
 /**
  * The site's dataset read. `/api/market/graph` and `/api/market/stream` call
  * this module only. The published timeline is live v3 rows; there is no JSON fallback.
+ * Event spot prices come from stored BTC-USD bars (hourly, then 6-hour, then daily).
+ * The chart curve is those points blended with the Coinbase candle series (ADR-002).
  */
 
 import { mapV3ToDataset } from '../src/lib/v3-dataset-map.js';
-import type { MarketGraphDataset } from '../src/types/market-graph.js';
+import type { MarketGraphDataset, PricePoint } from '../src/types/market-graph.js';
+import { fetchRealCoinbaseBtcHistory, loadCachedBtcCandles, mergeRealCandlesWithSheetPrices } from './btc-price-feed.js';
 import type {
   PublicActor,
   PublicEdge,
@@ -16,8 +19,12 @@ import type {
   StoredBars,
 } from './duckdb-store.js';
 
-const HOUR_MS = 3_600_000;
-const DAY_MS = 24 * HOUR_MS;
+const DAY_MS = 24 * 3_600_000;
+const CURVE_TTL_MS = 30 * 60 * 1000;
+/** Finest stored bar size first. Production currently has daily bars only. */
+const BTC_BAR_INTERVALS = ['1h', '6h', '1d'] as const;
+
+let curveMemo: { at: number; points: PricePoint[] } | null = null;
 
 /** Public v3 reads the site dataset needs. DuckDbStore satisfies this. */
 export interface V3SiteStore {
@@ -44,6 +51,70 @@ function barsFromStored(stored: StoredBars): { tsMs: number; close: number }[] {
   return stored.t.map((tsMs, index) => ({ tsMs, close: stored.c[index] ?? Number.NaN }));
 }
 
+/** BTC-USD bars covering the movers. Hourly when present, otherwise 6-hour, otherwise daily. */
+async function btcPriceBars(
+  store: V3SiteStore,
+  movers: readonly PublicMover[]
+): Promise<{ tsMs: number; close: number }[]> {
+  const times = movers.map((mover) => mover.start_at.getTime()).filter((ms) => Number.isFinite(ms));
+  if (times.length === 0) return [];
+  const fromMs = Math.min(...times) - 2 * DAY_MS;
+  const toMs = Math.max(...times) + 2 * DAY_MS;
+  for (const interval of BTC_BAR_INTERVALS) {
+    const stored = await store.getBars('BTC-USD', interval, fromMs, toMs);
+    if (stored.t.length > 0) return barsFromStored(stored);
+  }
+  return [];
+}
+
+async function fetchLiveBtcCandles(): Promise<PricePoint[]> {
+  if (process.env.NODE_ENV === 'test') return [];
+  const { points } = await fetchRealCoinbaseBtcHistory();
+  return points;
+}
+
+function loadCurveCache(): PricePoint[] {
+  if (process.env.NODE_ENV === 'test') return [];
+  return loadCachedBtcCandles();
+}
+
+/** Coinbase 6h/1h candles, cached for 30 minutes. A failed fetch uses the disk cache. */
+export async function liveBtcCurvePoints(
+  nowMs = Date.now(),
+  fetchCandles: () => Promise<readonly PricePoint[]> = fetchLiveBtcCandles,
+  loadCache: () => readonly PricePoint[] = loadCurveCache
+): Promise<PricePoint[]> {
+  if (curveMemo && nowMs >= curveMemo.at && nowMs - curveMemo.at < CURVE_TTL_MS) {
+    return curveMemo.points;
+  }
+  let points: PricePoint[] = [];
+  try {
+    const fetched = await fetchCandles();
+    if (fetched.length > 20) points = fetched.map((point) => ({ ...point }));
+  } catch {
+    points = [];
+  }
+  if (points.length === 0) {
+    const cached = loadCache();
+    if (cached.length > 20) points = cached.map((point) => ({ ...point }));
+  }
+  if (points.length > 20) curveMemo = { at: nowMs, points };
+  return points;
+}
+
+export function clearLiveBtcCurveCache(): void {
+  curveMemo = null;
+}
+
+/** Keep event quotes, and draw the chart from the continuous Coinbase series when we have one. */
+export function applyBtcCurve(
+  dataset: MarketGraphDataset,
+  candles: readonly PricePoint[]
+): MarketGraphDataset {
+  if (candles.length <= 20) return dataset;
+  return { ...dataset, prices: mergeRealCandlesWithSheetPrices(candles, dataset.prices) };
+}
+
 /** Live v3 rows mapped onto the timeline dataset. Throws when the store cannot serve v3. */
 export async function readV3SiteDataset(
   store: V3SiteStore,
@@ -54,15 +125,7 @@ export async function readV3SiteDataset(
   }
   try {
     const movers = await store.getAllPublicMovers();
-    let priceBars: { tsMs: number; close: number }[] = [];
-    if (movers.length > 0) {
-      const times = movers.map((mover) => mover.start_at.getTime()).filter((ms) => Number.isFinite(ms));
-      if (times.length > 0) {
-        const fromMs = Math.min(...times) - HOUR_MS;
-        const toMs = Math.max(...times) + DAY_MS;
-        priceBars = barsFromStored(await store.getBars('BTC-USD', '1h', fromMs, toMs));
-      }
-    }
+    const priceBars = await btcPriceBars(store, movers);
     return mapV3ToDataset({
       movers,
       priceMoves: await store.getPublicPriceMoves(),

@@ -23,7 +23,14 @@ process.env.BTC_CANDLES_CACHE_FILE = path.join(tempDir, 'btc.json');
 
 const { DuckDbStore } = await import('../server/duckdb-store.js');
 const { marketGraphStore } = await import('../server/market-graph-store.js');
-const { readSiteDataset, readV3SiteDataset, SiteDatasetError } = await import('../server/site-dataset.js');
+const {
+  applyBtcCurve,
+  clearLiveBtcCurveCache,
+  liveBtcCurvePoints,
+  readSiteDataset,
+  readV3SiteDataset,
+  SiteDatasetError,
+} = await import('../server/site-dataset.js');
 const { applyV3Schema, loadV3Sheet } = await import('../server/v3-sheet-loader.js');
 const { createAskHttpServer } = await import('../server/index.js');
 
@@ -85,7 +92,7 @@ const FIXTURE_TABS = {
   ].join('\n'),
 };
 
-async function loadFixtureStore(): Promise<DuckDbStoreHandle> {
+async function loadFixtureStore(barInterval: '1h' | '1d' = '1h'): Promise<DuckDbStoreHandle> {
   const instance = await DuckDBInstance.create(':memory:');
   instances.push(instance);
   const setup = await instance.connect();
@@ -103,10 +110,14 @@ async function loadFixtureStore(): Promise<DuckDbStoreHandle> {
 
   const moverMs = Date.parse('2026-12-01T10:00:00.000Z');
   const hour = 3_600_000;
+  const daily = barInterval === '1d';
   await store.upsertBars(
     'BTC-USD',
-    '1h',
-    { t: [moverMs, moverMs + hour, moverMs + 24 * hour], c: [100_000, 101_000, 98_000] },
+    barInterval,
+    {
+      t: daily ? [moverMs - 24 * hour, moverMs, moverMs + 24 * hour] : [moverMs, moverMs + hour, moverMs + 24 * hour],
+      c: daily ? [99_000, 100_000, 98_000] : [100_000, 101_000, 98_000],
+    },
     'fixture',
     moverMs
   );
@@ -121,6 +132,73 @@ async function listen(store: DuckDbStoreHandle): Promise<string> {
   assert.ok(address && typeof address === 'object');
   return `http://127.0.0.1:${address.port}`;
 }
+
+describe('BTC curve', () => {
+  const candles = Array.from({ length: 21 }, (_, index) => ({
+    date: '2026-12-01',
+    timestampMs: Date.parse('2026-12-01T00:00:00.000Z') + index * 3_600_000,
+    btc: 90_000 + index,
+  }));
+
+  afterEach(() => {
+    clearLiveBtcCurveCache();
+  });
+
+  it('keeps an event quote and fills the curve from Coinbase candles', () => {
+    const dataset = {
+      version: 18,
+      updatedAt: '2026-12-10T00:00:00.000Z',
+      events: [],
+      edges: [],
+      entityProfiles: [],
+      entityRelations: [],
+      prices: [{ date: '2026-12-01', timestampMs: candles[0]!.timestampMs, btc: 100_000, eventId: 'm-move' }],
+      sync: {
+        sourceName: 'v3',
+        feedUrl: null,
+        autoRefreshMinutes: 0,
+        lastSyncedAt: null,
+        lastSyncStatus: 'idle' as const,
+      },
+    };
+    const blended = applyBtcCurve(dataset, candles);
+    assert.equal(blended.prices.length, 21);
+    assert.equal(blended.prices[0]?.btc, 100_000);
+    assert.equal(blended.prices[0]?.eventId, 'm-move');
+    assert.equal(applyBtcCurve(dataset, candles.slice(0, 5)), dataset);
+  });
+
+  it('uses a fresh fetch, then the cache, and remembers the series for 30 minutes', async () => {
+    let fetches = 0;
+    const fetchCandles = async () => {
+      fetches += 1;
+      return candles;
+    };
+    const first = await liveBtcCurvePoints(1_000, fetchCandles, () => []);
+    const second = await liveBtcCurvePoints(1_000 + 60_000, fetchCandles, () => []);
+    assert.equal(fetches, 1);
+    assert.equal(first.length, 21);
+    assert.equal(second.length, 21);
+
+    clearLiveBtcCurveCache();
+    const cached = await liveBtcCurvePoints(
+      2_000,
+      async () => {
+        throw new Error('coinbase down');
+      },
+      () => candles
+    );
+    assert.equal(cached.length, 21);
+
+    clearLiveBtcCurveCache();
+    const none = await liveBtcCurvePoints(
+      3_000,
+      async () => [],
+      () => []
+    );
+    assert.equal(none.length, 0);
+  });
+});
 
 describe('v3 site dataset', () => {
   it('serves live v3 rows and ignores the retired flag', async () => {
@@ -193,6 +271,17 @@ describe('v3 site dataset', () => {
     assert.match(text, /"id":"m-move"/);
     assert.equal(text.includes('Hidden mover'), false);
     await reader.cancel();
+  });
+
+  it('prices events from daily bars when hourly bars are absent', async () => {
+    const store = await loadFixtureStore('1d');
+    const mapped = await readSiteDataset({ store, nowMs: Date.parse('2026-12-10T00:00:00.000Z') });
+    assert.equal(mapped.events[0]?.id, 'm-move');
+    assert.equal(mapped.events[0]?.btcPriceAtTime, 100_000);
+    assert.equal(mapped.events[0]?.btcMove1hPct, null);
+    assert.equal(mapped.events[0]?.btcMove24hPct, -2);
+    assert.equal(mapped.prices.length, 1);
+    assert.equal(mapped.prices[0]?.btc, 100_000);
   });
 
   it('returns 503 when the v3 store cannot be read', async () => {

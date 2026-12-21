@@ -45,7 +45,13 @@ import { isClerkSecretConfigured, publicClerkPublishableKey, requireAuth, type A
 import { loadServerConfig, resolveRuntimeApiKey, type ServerConfig } from './config.js';
 import { buildMeta, withMeta } from './build-meta.js';
 import { CURRENT_SCHEMA_VERSION, marketGraphStore } from './market-graph-store.js';
-import { readSiteDataset, SiteDatasetError, type V3SiteStore } from './site-dataset.js';
+import {
+  applyBtcCurve,
+  liveBtcCurvePoints,
+  readSiteDataset,
+  SiteDatasetError,
+  type V3SiteStore,
+} from './site-dataset.js';
 import { researchMarketEventOnline } from './market-research.js';
 import {
   getDefaultPriceService,
@@ -230,6 +236,12 @@ async function loadSiteDataset(store: ApiDbStore) {
   const v3 = asV3SiteStore(store);
   if (!v3) throw new SiteDatasetError('v3 store unavailable');
   return readSiteDataset({ store: v3 });
+}
+
+/** Graph and SSE payloads. Health stays on `loadSiteDataset` so a probe does not wait on Coinbase. */
+async function loadPublicTimeline(store: ApiDbStore) {
+  const dataset = await loadSiteDataset(store);
+  return applyBtcCurve(dataset, await liveBtcCurvePoints());
 }
 
 const V2_IMPORT_DISABLED_ERROR = 'Import endpoint is disabled (admin token not configured)';
@@ -765,7 +777,7 @@ export function createApiHandler(
     // --- MarketMoversTimeline Graph & Live Sync API ---
     if (pathname === '/api/market/graph' && method === 'GET') {
       try {
-        sendJson(res, 200, datasetWithMeta(await loadSiteDataset(dbStore)), req);
+        sendJson(res, 200, datasetWithMeta(await loadPublicTimeline(dbStore)), req);
       } catch (err) {
         const status = err instanceof SiteDatasetError ? err.status : 503;
         sendJson(res, status, { error: 'v3 dataset unavailable' }, req);
@@ -776,7 +788,7 @@ export function createApiHandler(
     if (pathname === '/api/market/stream' && method === 'GET') {
       let initial;
       try {
-        initial = datasetWithMeta(await loadSiteDataset(dbStore));
+        initial = datasetWithMeta(await loadPublicTimeline(dbStore));
       } catch {
         sendJson(res, 503, { error: 'v3 dataset unavailable' }, req);
         return true;

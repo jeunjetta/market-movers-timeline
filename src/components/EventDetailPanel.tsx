@@ -273,7 +273,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
                         <span
                           className={`font-semibold ${
                             ev.btcMove1hPct < 0
-                              ? 'text-[#2546A6]'
+                              ? 'text-[#BE123C]'
                               : ev.btcMove1hPct > 0
                                 ? 'text-[#0F766E]'
                                 : 'text-[#64748B]'
@@ -289,7 +289,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
                         <span
                           className={`font-semibold ${
                             ev.btcMove24hPct < 0
-                              ? 'text-[#2546A6]'
+                              ? 'text-[#BE123C]'
                               : ev.btcMove24hPct > 0
                                 ? 'text-[#0F766E]'
                                 : 'text-[#64748B]'
@@ -408,7 +408,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
                           type="button"
                           aria-label="Remove entity link"
                           onClick={() => onDeleteEntityRelation(rel.id)}
-                          className="p-1 text-[#94A3B8] hover:text-[#2546A6]"
+                          className="p-1 text-[#94A3B8] hover:text-[#BE123C]"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -501,7 +501,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
                     <span
                       className={
                         (ev.btcMove24hPct ?? 0) < 0
-                          ? 'text-[#2546A6] font-semibold'
+                          ? 'text-[#BE123C] font-semibold'
                           : (ev.btcMove24hPct ?? 0) > 0
                             ? 'text-[#0F766E] font-semibold'
                             : ''
@@ -560,7 +560,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
                 <span
                   className={
                     (ev.btcMove24hPct ?? 0) < 0
-                      ? 'text-[#2546A6] font-semibold'
+                      ? 'text-[#BE123C] font-semibold'
                       : (ev.btcMove24hPct ?? 0) > 0
                         ? 'text-[#0F766E] font-semibold'
                         : ''
@@ -702,7 +702,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
               <span
                 className={`text-sm font-bold ${
                   selectedEvent.btcMove1hPct < 0
-                    ? 'text-[#2546A6]'
+                    ? 'text-[#BE123C]'
                     : selectedEvent.btcMove1hPct > 0
                       ? 'text-[#0F766E]'
                       : 'text-[#64748B]'
@@ -720,7 +720,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
               <span
                 className={`text-sm font-bold ${
                   selectedEvent.btcMove24hPct < 0
-                    ? 'text-[#2546A6]'
+                    ? 'text-[#BE123C]'
                     : selectedEvent.btcMove24hPct > 0
                       ? 'text-[#0F766E]'
                       : 'text-[#64748B]'
@@ -930,7 +930,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
                         type="button"
                         aria-label="Delete causal link"
                         onClick={() => onDeleteLink(ed.id)}
-                        className="p-1 text-[#94A3B8] hover:text-[#2546A6]"
+                        className="p-1 text-[#94A3B8] hover:text-[#BE123C]"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -959,7 +959,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
                       onClick={() => onSelectEvent(tgt.id)}
                       className="text-left min-w-0 flex-1"
                     >
-                      <span className="block text-[10.5px] font-mono text-[#2546A6]">
+                      <span className="block text-[10.5px] font-mono text-[#BE123C]">
                         {RELATION_LABELS[ed.type]} → {formatShortDate(eventEasternDate(tgt))}
                       </span>
                       <span
@@ -974,7 +974,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
                         type="button"
                         aria-label="Delete causal link"
                         onClick={() => onDeleteLink(ed.id)}
-                        className="p-1 text-[#94A3B8] hover:text-[#2546A6]"
+                        className="p-1 text-[#94A3B8] hover:text-[#BE123C]"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -1136,7 +1136,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
             <button
               type="button"
               onClick={() => onDeleteEvent(selectedEvent.id)}
-              className="inline-flex items-center gap-1 text-xs text-[#2546A6] hover:underline"
+              className="inline-flex items-center gap-1 text-xs text-[#BE123C] hover:underline"
             >
               <Trash2 className="w-3.5 h-3.5" />
               Remove added event

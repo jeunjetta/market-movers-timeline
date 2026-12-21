@@ -291,7 +291,7 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
                   <td
                     className={`py-2.5 px-3 text-right font-mono text-[11.5px] tabular-nums whitespace-nowrap align-top ${
                       (ev.btcMove1hPct ?? 0) < 0
-                        ? 'text-[#2546A6]'
+                        ? 'text-[#BE123C]'
                         : (ev.btcMove1hPct ?? 0) > 0
                           ? 'text-[#0F766E]'
                           : 'text-[#64748B]'
@@ -303,7 +303,7 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
                   <td
                     className={`py-2.5 px-3 text-right font-mono text-[11.5px] font-semibold tabular-nums whitespace-nowrap align-top ${
                       (ev.btcMove24hPct ?? 0) < 0
-                        ? 'text-[#2546A6]'
+                        ? 'text-[#BE123C]'
                         : (ev.btcMove24hPct ?? 0) > 0
                           ? 'text-[#0F766E]'
                           : 'text-[#64748B]'

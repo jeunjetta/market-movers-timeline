@@ -361,7 +361,7 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
               </div>
 
               {researchError && (
-                <div className="p-3 rounded-lg bg-[#F8FAFC] border border-[#DDE4EC] text-xs text-[#334155]">
+                <div className="p-3 rounded-lg bg-[#FFF1F2] border border-[#FECDD3] text-xs text-[#9F1239]">
                   {researchError}
                 </div>
               )}
@@ -418,7 +418,7 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                                       <span>·</span>
                                       <span
                                         className={
-                                          cand.btcMove24hPct < 0 ? 'text-[#2546A6]' : 'text-[#0F766E]'
+                                          cand.btcMove24hPct < 0 ? 'text-[#BE123C]' : 'text-[#0F766E]'
                                         }
                                       >
                                         24h {formatPct(cand.btcMove24hPct)}

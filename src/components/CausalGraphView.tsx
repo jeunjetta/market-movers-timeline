@@ -89,19 +89,25 @@ const ENTITY_TYPE_STYLE: Record<EntityKind, { tag: string; color: string; bg: st
 function edgeStrokeColor(type: RelationType): string {
   switch (type) {
     case 'triggered':
+      return '#BE123C';
     case 'amplified':
+      return '#9F1239';
+    case 'preceded':
+      return '#475569';
+    case 'mitigated':
+      return '#0F766E';
     case 'affiliated_with':
       return '#2546A6';
-    case 'mitigated':
-    case 'collaborates_with':
-      return '#0F766E';
     case 'acquaintance_of':
       return '#0E7490';
+    case 'competes_with':
+      return '#BE123C';
+    case 'collaborates_with':
+      return '#0F766E';
     case 'occurred_on':
       return '#94A3B8';
-    case 'preceded':
     case 'involves':
-    case 'competes_with':
+      return '#64748B';
     case 'in_response_to':
     case 'in_anticipation_of':
     case 'friend_of':
@@ -1026,12 +1032,12 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
 
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#526478]">
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-0.5 bg-[#475569]" />
-            Other links
+            <span className="w-2.5 h-0.5 bg-[#BE123C]" />
+            Triggered / Competes
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="w-2.5 h-0.5 bg-[#2546A6]" />
-            Triggered / Affiliated
+            Affiliated Org
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="w-2.5 h-0.5 bg-[#0F766E]" />
@@ -1079,7 +1085,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
               <circle cx="1" cy="1" r="0.8" fill="#CBD5E1" opacity="0.65" />
             </pattern>
             <marker
-              id="arrowIndigo"
+              id="arrowRose"
               viewBox="0 0 10 10"
               refX="8"
               refY="5"
@@ -1087,7 +1093,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
               markerHeight="5.5"
               orient="auto"
             >
-              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#2546A6" />
+              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#BE123C" />
             </marker>
             <marker
               id="arrowTeal"
@@ -1144,8 +1150,8 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
                   (edge.from.id === hoveredEventId || edge.to.id === hoveredEventId));
 
               const markerEnd = edge.directed
-                ? edge.color === '#2546A6'
-                  ? 'url(#arrowIndigo)'
+                ? edge.color === '#BE123C' || edge.color === '#9F1239'
+                  ? 'url(#arrowRose)'
                   : edge.color === '#0F766E'
                     ? 'url(#arrowTeal)'
                     : 'url(#arrowSlate)'
@@ -1300,7 +1306,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
                       textAnchor="end"
                       className={`font-mono text-[10px] font-semibold tabular-nums ${
                         card.metaRightTone === 'neg'
-                          ? 'fill-[#2546A6]'
+                          ? 'fill-[#BE123C]'
                           : card.metaRightTone === 'pos'
                             ? 'fill-[#0F766E]'
                             : 'fill-[#475569]'

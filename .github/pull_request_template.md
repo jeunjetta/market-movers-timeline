@@ -14,7 +14,7 @@
 - [ ] Tested relevant flow in browser (including tablet/mobile width if UI changed — zero overlapping labels)
 
 ## Project Guardrails (from `AGENTS.md`)
-- [ ] Preserves calm institutional palette (cool slate, `#0F766E`, `#2546A6` — **no red, green, orange, or yellow**)
+- [ ] Preserves calm institutional palette (cool slate, `#0F766E`, `#2546A6`, `#BE123C` — **no orange or yellow**)
 - [ ] Real data only (no mock prices or fabricated events)
 - [ ] No secrets, `.env` files, or runtime cache files committed
 - [ ] Updated `docs/TASKS.md`, `docs/GLOSSARY.md`, or `docs/DESIGN_CHOICES.md` if architecture or scope changed

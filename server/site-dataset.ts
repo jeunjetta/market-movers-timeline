@@ -1,9 +1,10 @@
 /**
  * The site's dataset read. `/api/market/graph` and `/api/market/stream` call
  * this module only. The published timeline is live v3 rows; there is no JSON fallback.
- * Event spot prices come from stored BTC-USD bars. A date uses the finest bar
- * at or before it (hourly, then 6-hour, then daily). An event after the read
- * clock is not a chart point.
+ * Event spot prices come from stored BTC-USD bars. Each UTC day uses one
+ * interval, finest first: hourly, otherwise 6-hour, otherwise daily. A bar
+ * after the read clock is dropped, and an event after that clock is not a
+ * chart point.
  * The chart curve is those points blended with the Coinbase candle series (ADR-002).
  */
 
@@ -23,7 +24,7 @@ import type {
 
 const DAY_MS = 24 * 3_600_000;
 const CURVE_TTL_MS = 30 * 60 * 1000;
-/** Finest stored bar size first. A coarser bar is used only before that series starts. */
+/** Finest stored bar size first. Each UTC day keeps exactly one of these. */
 const BTC_BAR_INTERVALS = ['1h', '6h', '1d'] as const;
 
 let curveMemo: { at: number; points: PricePoint[] } | null = null;
@@ -54,23 +55,30 @@ function barsFromStored(stored: StoredBars): { tsMs: number; close: number }[] {
 }
 
 /**
- * Keep every bar from a finer series. Add a coarser bar only when it falls
- * before that finer series starts, so an early daily close still prices a date
- * the hourly bars do not reach.
+ * One interval per UTC day, finest first. A day with hourly bars keeps only
+ * those bars. A day without them keeps 6-hour bars, otherwise the daily bar.
+ * Bars after `nowMs` are left out.
  */
 export function mergeBarsFinestFirst(
-  series: readonly { tsMs: number; close: number }[][]
+  series: readonly { tsMs: number; close: number }[][],
+  nowMs = Number.POSITIVE_INFINITY
 ): { tsMs: number; close: number }[] {
+  const claimed = new Set<number>();
   const merged: { tsMs: number; close: number }[] = [];
-  let cutoff = Number.POSITIVE_INFINITY;
   for (const bars of series) {
-    const usable = bars.filter((bar) => Number.isFinite(bar.tsMs) && Number.isFinite(bar.close) && bar.close > 0);
-    if (usable.length === 0) continue;
-    const earliest = Math.min(...usable.map((bar) => bar.tsMs));
-    for (const bar of usable) {
-      if (bar.tsMs < cutoff) merged.push(bar);
+    const byDay = new Map<number, { tsMs: number; close: number }[]>();
+    for (const bar of bars) {
+      if (!Number.isFinite(bar.tsMs) || !Number.isFinite(bar.close) || bar.close <= 0 || bar.tsMs > nowMs) continue;
+      const day = Math.floor(bar.tsMs / DAY_MS);
+      if (claimed.has(day)) continue;
+      const list = byDay.get(day);
+      if (list) list.push(bar);
+      else byDay.set(day, [bar]);
     }
-    cutoff = Math.min(cutoff, earliest);
+    for (const [day, list] of byDay) {
+      claimed.add(day);
+      merged.push(...list);
+    }
   }
   merged.sort((a, b) => a.tsMs - b.tsMs || a.close - b.close);
   const unique: { tsMs: number; close: number }[] = [];
@@ -82,10 +90,11 @@ export function mergeBarsFinestFirst(
   return unique;
 }
 
-/** BTC-USD bars covering the movers, finest interval first, coarser bars before it. */
+/** BTC-USD bars covering the movers, one interval per UTC day, nothing after now. */
 async function btcPriceBars(
   store: V3SiteStore,
-  movers: readonly PublicMover[]
+  movers: readonly PublicMover[],
+  nowMs: number
 ): Promise<{ tsMs: number; close: number }[]> {
   const times = movers.map((mover) => mover.start_at.getTime()).filter((ms) => Number.isFinite(ms));
   if (times.length === 0) return [];
@@ -94,7 +103,7 @@ async function btcPriceBars(
   const series = await Promise.all(
     BTC_BAR_INTERVALS.map(async (interval) => barsFromStored(await store.getBars('BTC-USD', interval, fromMs, toMs)))
   );
-  return mergeBarsFinestFirst(series);
+  return mergeBarsFinestFirst(series, nowMs);
 }
 
 async function fetchLiveBtcCandles(): Promise<PricePoint[]> {
@@ -164,7 +173,7 @@ export async function readV3SiteDataset(
   }
   try {
     const movers = await store.getAllPublicMovers();
-    const priceBars = await btcPriceBars(store, movers);
+    const priceBars = await btcPriceBars(store, movers, nowMs);
     return mapV3ToDataset({
       movers,
       priceMoves: await store.getPublicPriceMoves(),

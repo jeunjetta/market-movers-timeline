@@ -227,23 +227,62 @@ test('lands on the causal network above the chart with a now-relative window', a
   await assertNoPageOverflow(page);
 });
 
-test('?event= still opens that event and can widen the default window', async ({ page }) => {
-  // Leave the auto-selected `/?event=` URL from beforeEach so this is a real deep-link load.
-  await page.goto('about:blank');
-  await page.goto('/?event=m-nsa');
-  await expect(
-    page.getByRole('heading', { name: 'Coinbase BTC/USD Trend & Market Movers' })
-  ).toBeVisible();
-  await expect(page.getByRole('heading', { level: 2, name: /NSA\/CISA\/ONCD/ })).toBeVisible();
-  await expect(page).toHaveURL(/[?&]event=m-nsa(?:&|$)/);
+test('plain / selects the latest event inside the default window', async ({ page }) => {
+  await expect(page.getByRole('heading', { level: 2, name: /Scheduled catalyst in the coming week/ })).toBeVisible();
+  await expect(page).toHaveURL(/[?&]event=m-now-next(?:&|$)/);
+  await expect(page.getByRole('heading', { level: 2, name: /NSA\/CISA\/ONCD/ })).toHaveCount(0);
 
   const chart = timelineSection(page).locator('svg.w-full');
   await expect(chart).toBeVisible();
   const minMs = Number(await chart.getAttribute('data-min-ms'));
   const maxMs = Number(await chart.getAttribute('data-max-ms'));
-  const nsaMs = Date.parse('2026-12-03T16:00:00Z');
-  expect(minMs).toBeLessThanOrEqual(nsaMs);
-  expect(maxMs).toBeGreaterThanOrEqual(nsaMs);
+  const latestMs = Date.now() + 48 * 3_600_000;
+  expect(latestMs).toBeGreaterThanOrEqual(minMs);
+  expect(latestMs).toBeLessThanOrEqual(maxMs);
+});
+
+test('plain / selects nothing when the default window is empty', async ({ page }) => {
+  await page.clock.install({ time: new Date('2030-06-15T16:00:00.000Z') });
+  await page.goto('about:blank');
+  await page.goto('/');
+  await expect(
+    page.getByRole('heading', { name: 'Coinbase BTC/USD Trend & Market Movers' })
+  ).toBeVisible();
+  await expect(
+    page.getByText('Select any event on the BTC timeline or any card in the network graph')
+  ).toBeVisible();
+  await expect(page).not.toHaveURL(/[?&]event=/);
+  await expect(page.getByRole('heading', { level: 2, name: /NSA\/CISA\/ONCD/ })).toHaveCount(0);
+
+  const chart = timelineSection(page).locator('svg.w-full');
+  await expect(chart).toBeVisible();
+  const minMs = Number(await chart.getAttribute('data-min-ms'));
+  const maxMs = Number(await chart.getAttribute('data-max-ms'));
+  expect(minMs).toBeGreaterThan(Date.UTC(2030, 5, 1));
+  expect(maxMs).toBeLessThan(Date.UTC(2030, 6, 1));
+});
+
+test('?event= still opens that event and centres the default window on it', async ({ page }) => {
+  // Leave the auto-selected `/?event=` URL from beforeEach so this is a real deep-link load.
+  await page.goto('about:blank');
+  await page.goto('/?event=mov-20261014-us-sept-cpi-0');
+  await expect(
+    page.getByRole('heading', { name: 'Coinbase BTC/USD Trend & Market Movers' })
+  ).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: /US September CPI print/ })).toBeVisible();
+  await expect(page).toHaveURL(/[?&]event=mov-20261014-us-sept-cpi-0(?:&|$)/);
+
+  const chart = timelineSection(page).locator('svg.w-full');
+  await expect(chart).toBeVisible();
+  const minMs = Number(await chart.getAttribute('data-min-ms'));
+  const maxMs = Number(await chart.getAttribute('data-max-ms'));
+  const cpiMs = Date.parse('2026-10-14T12:30:00Z');
+  const dayMs = 86_400_000;
+  expect(minMs).toBeLessThanOrEqual(cpiMs);
+  expect(maxMs).toBeGreaterThanOrEqual(cpiMs);
+  expect(maxMs - minMs).toBeGreaterThan(14 * dayMs);
+  expect(maxMs - minMs).toBeLessThan(16 * dayMs);
+  expect(Math.abs(cpiMs - (minMs + maxMs) / 2)).toBeLessThan(2 * dayMs);
 });
 
 test('boots with a readable Last updated header and collision-free catalyst pins', async ({
@@ -299,7 +338,7 @@ test('workspace search reframes the chart before a pin is clicked', async ({ pag
 
   await page.getByPlaceholder('Search cryptography, RSA, AI, Fed, Nvidia, hacks...').fill('Oracle');
   await expect.poll(candleCount).toBeLessThan(before);
-  await expect(page.getByRole('heading', { name: /NSA\/CISA\/ONCD/ })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: /Scheduled catalyst in the coming week/ })).toHaveCount(0);
   await expect(page.locator('aside').getByText(/Oracle/i).first()).toBeVisible();
 });
 
@@ -372,6 +411,7 @@ test('switches Timeline, Feed, graph modes, and Ledger without overflow', async 
 });
 
 test('shows the full event title on hover and when the event is open', async ({ page }) => {
+  await page.goto('/?event=m-nsa');
   const heading = page.getByRole('heading', { level: 2, name: /NSA\/CISA\/ONCD/ });
   await expect(heading).toBeVisible();
   await expect(heading).toContainText('superintelligence');

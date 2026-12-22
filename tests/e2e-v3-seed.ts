@@ -70,6 +70,13 @@ function fixtureMovers(): FixtureMover[] {
   }
   rows.push(
     {
+      id: 'mov-20261014-us-sept-cpi-0',
+      start: '2026-10-14T12:30:00Z',
+      title: 'US September CPI print',
+      impact: 'high',
+      bar: true,
+    },
+    {
       id: 'm-oracle',
       start: '2026-10-15T15:00:00Z',
       title: 'Oracle license guidance',
@@ -147,7 +154,9 @@ export function e2eFixtureTabs(): Record<string, string> {
       'id,from_id,from_type,to_id,to_type,type,skew,created_by,staging,staging_note',
       'e-cause,m-dec1,mover,m-nsa,mover,in_response_to,,Market Hound,,',
       'e-now,m-now-past,mover,m-now,mover,in_response_to,,Market Hound,,',
+      'e-next,m-now,mover,m-now-next,mover,in_response_to,,Market Hound,,',
       'e-fed,m-nsa,mover,act-fed,actor,involves,neutral,Market Hound,,',
+      'e-next-fed,m-now-next,mover,act-fed,actor,involves,neutral,Market Hound,,',
     ].join('\n'),
   };
 }

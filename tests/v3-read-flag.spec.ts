@@ -86,7 +86,7 @@ test('the site serves the seeded v3 dataset', async ({ page }) => {
     };
     expect(graph.events.map((event) => event.id)).toEqual(['m-move']);
 
-    await page.goto(`${base}/`);
+    await page.goto(`${base}/?event=m-move`);
     await expect(page.getByText('Linked drop').first()).toBeVisible();
   } finally {
     child.kill('SIGTERM');

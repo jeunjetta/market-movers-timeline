@@ -93,7 +93,7 @@ export interface MarketTimelineProps {
   orientation: TimelineOrientation;
   onChangeOrientation: (orientation: TimelineOrientation) => void;
   compact?: boolean;
-  /** UTC timestamp of a `?event=` deep link; expands the default window when needed. */
+  /** UTC timestamp of a `?event=` deep link; centres the default window on that event when needed. */
   focusTimestampMs?: number | null;
 }
 

@@ -139,7 +139,7 @@ test('v3 UI shows public names and never emails or ids', async ({ page }) => {
     expect(graph.events.find((event) => event.id === 'm-mail')?.createdByName).toBe('Unknown');
     assertNoPrivateTokens(JSON.stringify(graph));
 
-    await page.goto(`${base}/`);
+    await page.goto(`${base}/?event=m-human`);
     await expect(page.getByRole('heading', { name: 'Human headline' })).toBeVisible();
     await expect(page.getByTestId('event-created-by')).toContainText('Karin');
 

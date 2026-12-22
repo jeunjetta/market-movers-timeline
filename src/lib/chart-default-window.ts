@@ -1,10 +1,13 @@
 import type { ChartTimeWindow } from './chart-search-window.js';
 import { addEasternDays } from './et-ticks.js';
 
-const DAY_MS = 86_400_000;
-
 /** Days before and after the current US Eastern calendar date. */
 export const DEFAULT_CHART_WINDOW_DAYS = 7;
+
+export interface ChartWindowEvent {
+  id: string;
+  timestampMs: number;
+}
 
 /**
  * Default chart window: the US Eastern calendar day seven days ago through
@@ -18,18 +21,50 @@ export function defaultChartWindow(nowMs: number = Date.now()): ChartTimeWindow 
 }
 
 /**
- * Keep `window` when `eventMs` already sits inside it. Otherwise expand the
- * nearer edge, with a two-day pad, so a deep-linked event stays on the chart.
+ * Keep `window` when `eventMs` already sits inside it. Otherwise centre a
+ * matching US Eastern ±7 day window on the deep-linked event so that event
+ * sits in the middle of the chart rather than on a stretched edge.
  */
 export function chartWindowIncludingEvent(
   window: ChartTimeWindow,
-  eventMs: number,
-  padMs: number = 2 * DAY_MS
+  eventMs: number
 ): ChartTimeWindow {
   if (!Number.isFinite(eventMs)) return window;
   if (eventMs >= window.minMs && eventMs <= window.maxMs) return window;
-  return {
-    minMs: Math.min(window.minMs, eventMs - padMs),
-    maxMs: Math.max(window.maxMs, eventMs + padMs),
-  };
+  return defaultChartWindow(eventMs);
+}
+
+/**
+ * Latest event whose timestamp falls inside `window`. Ties keep the higher id.
+ * Returns null when the window contains no events.
+ */
+export function latestEventIdInWindow(
+  events: readonly ChartWindowEvent[],
+  window: ChartTimeWindow
+): string | null {
+  let latestId: string | null = null;
+  let latestMs = Number.NEGATIVE_INFINITY;
+  for (const event of events) {
+    if (!Number.isFinite(event.timestampMs)) continue;
+    if (event.timestampMs < window.minMs || event.timestampMs > window.maxMs) continue;
+    if (
+      event.timestampMs > latestMs ||
+      (event.timestampMs === latestMs && (latestId === null || event.id > latestId))
+    ) {
+      latestMs = event.timestampMs;
+      latestId = event.id;
+    }
+  }
+  return latestId;
+}
+
+/**
+ * Landing selection for a plain `/` load: the latest event inside the default
+ * US Eastern today ±7 day window, or null when that window is empty.
+ */
+export function defaultLandingEventId(
+  events: readonly ChartWindowEvent[],
+  nowMs: number = Date.now()
+): string | null {
+  return latestEventIdInWindow(events, defaultChartWindow(nowMs));
 }

@@ -15,13 +15,11 @@ const FIXTURE_TABS = {
     'id,name,entity_type,tags,clerk_user_id,created_by,staging,staging_note,ticker',
     'act-karin,Karin,person,,,Market Hound,,,',
     'act-user,Signed in,person,registered_user,user_should_hide,Karin,,,',
-    'act-mail,desk@example.com,person,registered_user,,Market Hound,,,',
   ].join('\n'),
   movers: [
     'id,start_at,short_text,long_text,type,potential_impact,created_by,staging,staging_note',
     'm-bot,2026-12-02T10:00:00Z,Bot headline,Bot body,announcement,high,Market Hound,,bot note',
     'm-human,2026-12-01T10:00:00Z,Human headline,Human body,announcement,high,Karin,,',
-    'm-mail,2026-12-03T10:00:00Z,Mail headline,Mail body,announcement,high,desk@example.com,,',
   ].join('\n'),
   event_groups:
     'id,short_text,long_text,group_type,start_at,end_at,created_by,staging,staging_note\n' +
@@ -34,7 +32,6 @@ const FIXTURE_TABS = {
     'ver-old,m-bot,40,pending,Older check,Older details,Market Hound,2026-12-02T12:00:00Z,Market Hound,,old note',
     'ver-new,m-bot,90,confirmed,Latest check,Latest details,Karin,2026-12-03T12:00:00Z,Karin,,',
     'ver-human,m-human,80,confirmed,Human check,Human details,Karin,2026-12-01T15:00:00Z,Karin,,',
-    'ver-mail,m-mail,15,pending,Mail check,Mail details,desk@example.com,2026-12-03T16:00:00Z,Market Hound,,',
   ].join('\n'),
   links:
     'id,from_id,from_type,to_id,to_type,type,skew,created_by,staging,staging_note\n' +
@@ -50,6 +47,18 @@ async function seedDatabase(file: string): Promise<void> {
   await applyV3Schema(setup);
   const loaded = await loadV3Sheet(setup, { tabs: FIXTURE_TABS });
   if (loaded.success) {
+    await setup.run(`
+      INSERT INTO actors (id, name, entity_type, tags, created_by)
+      VALUES ('act-mail', 'desk@example.com', 'person', ['registered_user'], 'act-market-hound')
+    `);
+    await setup.run(`
+      INSERT INTO movers (id, start_at, short_text, long_text, type, potential_impact, created_by)
+      VALUES ('m-mail', '2026-12-03T10:00:00Z', 'Mail headline', 'Mail body', 'announcement', 'high', 'act-mail')
+    `);
+    await setup.run(`
+      INSERT INTO verified (id, id_mover, confidence, conclusion, short_text, long_text, verified_by, verified_at, created_by)
+      VALUES ('ver-mail', 'm-mail', 15, 'pending', 'Mail check', 'Mail details', 'act-mail', '2026-12-03T16:00:00Z', 'act-market-hound')
+    `);
     await setup.run(`
       INSERT INTO pending_submissions (
         id, submitter_id, status, short_text, long_text, type, start_at, submitter_email, created_by

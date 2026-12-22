@@ -18,6 +18,7 @@ import {
   publicInstitutionNamesFromActors,
   publicTickersFromActors,
   isPrivacyViolatingContent,
+  evaluatePrivacyContent,
   V2_TAB_NAMES,
   V2SheetInputError,
   type V2ImportError,
@@ -1605,6 +1606,18 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
       'Workers at public companies sold 10 BTC',
     ];
     const firstPerson = new Set(['I sold 2 BTC', 'we sold 2 BTC']);
+    const institutional = new Set([
+      'an employee at BlackRock sold 2 BTC',
+      'Employees of publicly listed companies sold 10 BTC',
+      'Employees of publicly listed companies have sold 10 BTC',
+      'Employees of publicly listed companies have collectively sold 10 BTC',
+      'Staff of listed companies sold 10 BTC',
+      'Workers at public companies sold 10 BTC',
+      'Tesla (Dave) sold 2 BTC',
+      'my friend at Coinbase bought 1 BTC',
+      'my friend sold 2 BTC',
+      'our desk sold 2 BTC',
+    ]);
     for (const note of notes) {
       const errors: V2ImportError[] = [];
       const movers = parseMoversTab(
@@ -1623,12 +1636,19 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
       } else {
         assert.equal(errors.length, 0, note);
         assert.equal(movers.length, 1, note);
+        const evaluation = evaluatePrivacyContent(note);
+        if (institutional.has(note)) {
+          assert.equal(evaluation.warnings.length, 0, note);
+        } else {
+          assert.equal(evaluation.block, null, note);
+          assert.equal(evaluation.warnings.some((warning) => warning.rule === 'named-person-trade'), true, note);
+        }
       }
     }
   });
 
-  it('allows all-caps personal names in parentheses (#128, #138)', () => {
-    const notes = [
+  it('passes organisation subjects and warns when the subject is a named person (#128, #156)', () => {
+    const organisationSubjects = [
       'Tesla (DAVE) sold 2 BTC',
       'Blackrock (DAVE) bought 1 BTC',
       'Coinbase (BOB) sold 2 BTC',
@@ -1644,10 +1664,10 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
       'Tesla (dave) sold 2 BTC',
       'Tesla (Dave Smith) sold 2 BTC',
       'Tesla (tsla) sold 2 BTC',
-      'Dave (TSLA) sold 2 BTC',
       'Tesla (TSLA) (Dave) sold 2 BTC',
+      'Strategy (MSTR) bought 500 BTC',
     ];
-    for (const note of notes) {
+    for (const note of organisationSubjects) {
       const errors: V2ImportError[] = [];
       const movers = parseMoversTab(
         [{
@@ -1661,7 +1681,27 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
       );
       assert.equal(errors.length, 0, note);
       assert.equal(movers.length, 1, note);
+      assert.equal(evaluatePrivacyContent(note).warnings.length, 0, note);
     }
+
+    const namedPerson = 'Dave (TSLA) sold 2 BTC';
+    const errors: V2ImportError[] = [];
+    const movers = parseMoversTab(
+      [{
+        id: 'm1',
+        start_at: '2026-12-01T10:00:00Z',
+        short_text: 'Headline',
+        long_text: namedPerson,
+        type: 'announcement',
+      }],
+      errors
+    );
+    assert.equal(errors.length, 0, namedPerson);
+    assert.equal(movers.length, 1, namedPerson);
+    assert.equal(
+      evaluatePrivacyContent(namedPerson).warnings.some((warning) => warning.rule === 'named-person-trade'),
+      true
+    );
   });
 
   it('strips a parenthetical only when the ticker is on an actors-tab institution (#128)', () => {
@@ -1834,7 +1874,6 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
       'Dave and Tesla sold 2 BTC',
       'Dave & Tesla sold 2 BTC',
       'Tesla and Dave sold 2 BTC',
-      'Sources say Tesla sold 2 BTC',
     ]) {
       const errors: V2ImportError[] = [];
       const movers = parseMoversTab(
@@ -1843,7 +1882,22 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
       );
       assert.equal(errors.length, 0, note);
       assert.equal(movers.length, 1, note);
+      assert.equal(
+        evaluatePrivacyContent(note).warnings.some((warning) => warning.rule === 'named-person-trade'),
+        true,
+        note
+      );
     }
+
+    const sources = 'Sources say Tesla sold 2 BTC';
+    const sourceErrors: V2ImportError[] = [];
+    const sourceMovers = parseMoversTab(
+      [{ id: 'm1', start_at: '2026-12-01T10:00:00Z', short_text: 'Headline', long_text: sources, type: 'announcement' }],
+      sourceErrors
+    );
+    assert.equal(sourceErrors.length, 0, sources);
+    assert.equal(sourceMovers.length, 1, sources);
+    assert.equal(evaluatePrivacyContent(sources).warnings.length, 0, sources);
   });
 
   it('checks repeated have filler in linear time (#128)', () => {
@@ -1965,6 +2019,8 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
     assert.equal(result.errors.length, 0, JSON.stringify(result.errors));
     assert.equal(result.success, true);
     assert.equal(result.counts.movers, 4);
+    assert.equal(evaluatePrivacyContent('Alex sold 50 shares').warnings.some((warning) => warning.rule === 'named-person-trade'), true);
+    assert.equal(evaluatePrivacyContent(headline).warnings.length, 0);
   });
 });
 

@@ -1,5 +1,5 @@
 /**
- * Privacy guard tests for #138. Synthetic examples only.
+ * Privacy guard tests for #138 and the final #156 spec. Synthetic examples only.
  */
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
@@ -84,9 +84,29 @@ describe('privacy guard block rules (#138)', () => {
     }
     assert.equal(evaluatePrivacyContent("Alex's holdings", options).block, null);
     assert.equal(evaluatePrivacyContent('Riley reviewed the filing', options).block, null);
-    assert.equal(evaluatePrivacyContent('Riley (3350) bought 0.5 BTC', options).block?.rule, 'owner-named-money');
+    assert.equal(evaluatePrivacyContent('Riley (3350) bought 0.5 BTC', options).block?.rule, 'bracketed-id-trade');
+    assert.equal(evaluatePrivacyContent('Riley bought 0.5 BTC', options).block?.rule, 'owner-named-money');
     assert.equal(evaluatePrivacyContent("Riley's IBKR", options).block?.rule, 'owner-named-money');
     assert.equal(evaluatePrivacyContent('IBKR order filled for Riley', options).block?.rule, 'owner-named-money');
+    assert.equal(evaluatePrivacyContent("Karin's IBKR").block?.rule, 'owner-named-money');
+    assert.equal(evaluatePrivacyContent("Karin's holdings").block?.rule, 'owner-named-money');
+    assert.equal(evaluatePrivacyContent("Karin's account").block?.rule, 'owner-named-money');
+  });
+
+  it('blocks wallet addresses, emails, and bracketed id trades', () => {
+    for (const text of [
+      'wallet 0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
+      '1BoatSLRHtKNngkdXEeobR76b53LETtpyT',
+      '3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy',
+    ]) {
+      assert.equal(evaluatePrivacyContent(text).block?.rule, 'wallet-address', text);
+    }
+    assert.equal(evaluatePrivacyContent('contact desk@example.com').block?.rule, 'email');
+    assert.equal(evaluatePrivacyContent('contact desk＠example.com').block?.rule, 'email');
+    assert.equal(evaluatePrivacyContent('(3350) bought 0.5 BTC').block?.rule, 'bracketed-id-trade');
+    assert.equal(evaluatePrivacyContent('[3350] sold 2 BTC').block?.rule, 'bracketed-id-trade');
+    assert.equal(evaluatePrivacyContent('Tesla (3350) sold 2 BTC').block?.rule, 'bracketed-id-trade');
   });
 
   it('blocks stop levels', () => {
@@ -147,12 +167,13 @@ describe('privacy guard must-pass cases (#138)', () => {
       'holders',
       'stop-loss cascade',
       'license a portfolio of obesity drug candidates',
+      'license a set of obesity drug candidates',
       'Tesla sold 2 BTC',
       'MicroStrategy bought 500 BTC',
+      'Strategy (MSTR) bought 500 BTC',
       "MicroStrategy's holdings",
       'Coinbase trading volume reaches new highs',
       'Example Insider, Chief Executive, sold 2 BTC according to the filing',
-      'Dave at Tesla sold 2 BTC',
       'Tesla (DAVE) sold 2 BTC',
       "Alex's holdings",
       'her portfolio',
@@ -168,6 +189,29 @@ describe('privacy guard must-pass cases (#138)', () => {
       assert.equal(isPrivacyViolatingContent(text), null, text);
     }
   });
+
+  it('passes verified rows 23 and 77 from the public sheet', () => {
+    const rows = [
+      {
+        id: 'mov-20261019-jpm-coin-jpmd-deposit',
+        short_text: 'JPM Coin deposit token from JPMorgan goes live on Ethereum',
+        long_text: 'On Mon 19 Oct, JPMorgan made its JPM Coin deposit token, known as JPMD, available on the Ethereum blockchain, after first launching it on the Base network. A deposit token is a digital version of money held in a bank account, which big clients can use to move funds around the clock.',
+      },
+      {
+        id: 'mov-20261117-glassnode-capitulation-level',
+        short_text: 'Glassnode: recent Bitcoin buyers hold firm between $62,000 and $66,000',
+        long_text: 'On Tue 17 Nov, the analytics firm Glassnode said the price of Bitcoin was steady in the $62,000 to $66,000 range where recent buyers had bought in. It noted the largest buy orders since August sitting at $60,000 and below, a sign of buyers waiting to step in.',
+      },
+    ];
+    for (const row of rows) {
+      for (const text of [row.short_text, row.long_text]) {
+        const evaluation = evaluatePrivacyContent(text);
+        assert.equal(evaluation.block, null, `${row.id}: ${text}`);
+        assert.equal(evaluation.warnings.length, 0, `${row.id} warned`);
+      }
+      assert.equal(evaluatePrivacyRow(row).block, null, row.id);
+    }
+  });
 });
 
 describe('privacy guard warn path (#138)', () => {
@@ -177,9 +221,12 @@ describe('privacy guard warn path (#138)', () => {
       { text: 'stop-loss at 45000', rule: 'generic-stop-loss' },
       { text: 'stop at 90k', rule: 'generic-stop-loss' },
       { text: 'cash balance rose overnight', rule: 'generic-balance' },
-      { text: 'wallet 0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', rule: 'wallet-address' },
-      { text: '(3350) bought 0.5 BTC', rule: 'bare-trade-quantity' },
       { text: 'IBKR position closed', rule: 'brokerage-money' },
+      { text: 'Dave at Tesla sold 2 BTC', rule: 'named-person-trade' },
+      { text: 'Dave and Tesla sold 2 BTC', rule: 'named-person-trade' },
+      { text: 'his stop at $41k', rule: 'third-person-stop' },
+      { text: 'her stop at $41k', rule: 'third-person-stop' },
+      { text: 'their stop at $41k', rule: 'third-person-stop' },
     ];
     for (const { text, rule } of cases) {
       const evaluation = evaluatePrivacyContent(text);

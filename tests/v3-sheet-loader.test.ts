@@ -22,6 +22,7 @@ import {
   type V3TabData,
 } from '../server/v3-sheet-loader.js';
 import { V2SheetInputError } from '../server/v2-sheet-importer.js';
+import { evaluatePrivacyContent } from '../server/privacy-guard.js';
 
 type MemoryDb = {
   instance: DuckDBInstance;
@@ -588,31 +589,40 @@ describe('v3 privacy guard', () => {
     assert.equal(Number((await rows(conn, `SELECT count(*) AS n FROM movers`))[0]?.n), 0);
   });
 
-  it('allows a named person at an institution and still allows an institutional subject (#138)', async () => {
-    const allowedNotes = [
+  it('warns on a named-person trade and still loads an institutional subject (#156)', async () => {
+    const namedPersonNotes = [
       'Dave at Tesla sold 2 BTC',
       'Dave and Tesla sold 2 BTC',
       'Dave & Tesla sold 2 BTC',
       'Dave (Tesla) sold 2 BTC',
-      'Tesla (Dave) sold 2 BTC',
-      'Tesla (DAVE) sold 2 BTC',
-      'Coinbase (BOB) sold 2 BTC',
       'Dave - Tesla sold 2 BTC',
       'Dave—Tesla sold 2 BTC',
       'Dave alongside Tesla sold 2 BTC',
       'Dave Tesla sold 2 BTC',
+    ];
+    const institutionalNotes = [
+      'Tesla (Dave) sold 2 BTC',
+      'Tesla (DAVE) sold 2 BTC',
+      'Coinbase (BOB) sold 2 BTC',
       'Employees of publicly listed companies sold 10 BTC',
       'my friend at Coinbase bought 1 BTC',
       'Tesla sold 2 BTC',
+      'Strategy (MSTR) bought 500 BTC',
       "Token unlocks for Alex's coins",
     ];
-    for (const note of allowedNotes) {
+    for (const note of [...namedPersonNotes, ...institutionalNotes]) {
       const { conn } = await openMemoryDb();
       const tabs = baseTabs();
       tabs.movers![0]!.long_text = note;
       const result = await loadV3Tabs(conn, tabs);
       assert.equal(result.success, true, `${note}: ${errorText(result.errors)}`);
       assert.equal(Number((await rows(conn, `SELECT count(*) AS n FROM movers`))[0]?.n), 1);
+      const evaluation = evaluatePrivacyContent(note);
+      if (namedPersonNotes.includes(note)) {
+        assert.equal(evaluation.warnings.some((warning) => warning.rule === 'named-person-trade'), true, note);
+      } else {
+        assert.equal(evaluation.warnings.length, 0, note);
+      }
     }
 
     const { conn } = await openMemoryDb();

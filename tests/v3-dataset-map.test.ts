@@ -41,8 +41,6 @@ const FIXTURE_TABS = {
   actors: [
     'id,name,entity_type,created_by,staging,staging_note,ticker',
     'act-fed,Federal Reserve,regulator,Market Hound,,,',
-    'act-mail,desk@example.com,person,Market Hound,,mail note,',
-    'act-fullwidth,desk＠example.com,person,Market Hound,,,',
     'act-staged,Hidden desk,organisation,Market Hound,review,hold actor,',
   ].join('\n'),
   movers: [
@@ -77,7 +75,6 @@ const FIXTURE_TABS = {
     'e-small,pm-small,price_move,m-impact,mover,triggered_by,,Market Hound,,',
     'e-staged-move,pm-staged,price_move,m-null,mover,triggered_by,,Market Hound,,',
     'e-fed,m-move,mover,act-fed,actor,involves,negative,Market Hound,,',
-    'e-mail,m-move,mover,act-mail,actor,involves,positive,Market Hound,,',
     'e-staged-actor,m-move,mover,act-staged,actor,involves,mixed,Market Hound,,',
     'e-group,m-move,mover,g-live,event_group,member_of,,Market Hound,,',
     'e-staged-group,m-impact,mover,g-staged,event_group,member_of,,Market Hound,,',

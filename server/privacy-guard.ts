@@ -1,12 +1,10 @@
 /**
- * P0 privacy guard (#1, narrowed by #138).
+ * P0 privacy guard (#1, narrowed by #138, final spec on #156).
  *
- * Hard-block only genuine personal financial data of the site owner:
- * own holdings or position sizes, stop levels, brokerage account references,
- * balances, and first-person money phrases.
- *
- * Third-person and generic market wording passes. Borderline matches warn
- * (row id + rule) and do not fail the load.
+ * Hard-block owner financial data, wallet addresses, emails, and bracketed
+ * id trades. Named-person trades and third-person or generic stops warn
+ * (row id + rule) and do not fail the load. Organisation and ticker trade
+ * subjects, and generic third-person holdings wording, pass.
  */
 
 export type PrivacyCheckOptions = {
@@ -146,11 +144,75 @@ const WARN_GENERIC_STOP =
 const WARN_GENERIC_BALANCE = /\b(?:account|cash|usd|btc)\s+balances?\b/i;
 const WARN_BROKERAGE_MONEY =
   /\b(?:ibkr|interactive\s+brokers?|brokerage)\s+(?:positions?|orders?|stops?|holdings?|portfolio|balances?)\b/i;
-const WARN_PAREN_TRADE =
-  /^\s*\([^)]{1,40}\)\s+(?:bought|sold|holding)\s+\d+(?:,\d{3})*(?:\.\d+)?\s*(?:btc|eth|shares?|coins?|units?)\b/i;
-const WARN_WALLET_ETH = /\b0x[a-fA-F0-9]{40}\b/;
-const WARN_WALLET_BTC_BECH32 = /\bbc1[a-zA-HJ-NP-Z0-9]{39,59}\b/;
-const WARN_WALLET_BTC_LEGACY = /\b[13][a-km-zA-HJ-NP-Z1-9]{25,34}\b/;
+/** Bracketed numeric ids immediately before a trade verb, e.g. "(3350) bought 0.5 BTC". */
+const BLOCK_BRACKETED_ID_TRADE =
+  /(?:\(|\[)\s*\d{2,}\s*(?:\)|\])\s+(?:bought|sold|holding)\s+\d+(?:,\d{3})*(?:\.\d+)?\s*(?:btc|eth|shares?|coins?|units?)\b/i;
+const BLOCK_WALLET_ETH = /\b0x[a-fA-F0-9]{40}\b/;
+const BLOCK_WALLET_BTC_BECH32 = /\bbc1[a-zA-HJ-NP-Z0-9]{39,59}\b/;
+const BLOCK_WALLET_BTC_LEGACY = /\b[13][a-km-zA-HJ-NP-Z1-9]{25,34}\b/;
+/** ASCII `@` and fullwidth `＠`. */
+const BLOCK_EMAIL = /[A-Z0-9._%+-]+[@＠][A-Z0-9.-]+\.[A-Z]{2,}/i;
+const WARN_THIRD_PERSON_STOP =
+  /\b(?:his|her|their)\s+stops?(?:[- ]?loss)?(?:[- ]?levels?)?\b/i;
+
+const TRADE_QUANTITY = String.raw`\d+(?:,\d{3})*(?:\.\d+)?`;
+const TRADE_ASSET = String.raw`(?:btc|eth|shares?|coins?|units?)`;
+const BOUGHT_SOLD_HOLDING_SOURCE = String.raw`\b(?:bought|sold|holding)\s+${TRADE_QUANTITY}\s*${TRADE_ASSET}\b`;
+
+const BUILTIN_PUBLIC_INSTITUTIONS = new Set([
+  'microstrategy',
+  'strategy',
+  'tesla',
+  'blackrock',
+  'fidelity',
+  'grayscale',
+  'coinbase',
+  'tether',
+  'circle',
+  'bitwise',
+  'vaneck',
+  'metaplanet',
+  'marathon',
+  'riot',
+  'gamestop',
+  'el salvador',
+  'ark',
+  'publicly listed companies',
+  'publicly listed company',
+  'listed companies',
+  'listed company',
+  'public companies',
+  'public company',
+  'public listed companies',
+  'public listed company',
+]);
+
+const CAPITALIZED_COMMON_INSTITUTIONS = new Set(['strategy', 'circle', 'ark', 'riot', 'block']);
+const SUBJECT_ARTICLES = new Set(['a', 'an', 'the']);
+const SUBJECT_LEAD_ADJUNCTS = new Set([
+  'yesterday', 'today', 'tomorrow', 'breaking',
+  'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
+]);
+const SUBJECT_PREPOSITIONS = new Set([
+  'at', 'from', 'of', 'with', 'in', 'on', 'by', 'for', 'to',
+  'into', 'onto', 'upon', 'about', 'against', 'among', 'between',
+  'through', 'during', 'without', 'within', 'over', 'under', 'near',
+  'via', 'after', 'before',
+]);
+const TRAILING_PUNCTUATION_CHARS = new Set([':', ';', ',', '.', '-', '\u2013', '\u2014', '\u2026']);
+const NON_PERSON_SUBJECT_WORDS = new Set([
+  'employee', 'employees', 'staff', 'worker', 'workers', 'insider', 'insiders',
+  'buyer', 'buyers', 'seller', 'sellers', 'holder', 'holders', 'company', 'companies',
+  'firm', 'firms', 'fund', 'funds', 'bank', 'banks', 'exchange', 'exchanges',
+  'source', 'sources', 'report', 'reports', 'filing', 'filings', 'market', 'markets',
+  'desk', 'desks', 'team', 'teams', 'group', 'groups', 'client', 'clients',
+  'customer', 'customers', 'user', 'users', 'trader', 'traders', 'investor', 'investors',
+  'chief', 'executive', 'officer', 'director', 'chair', 'ceo', 'cfo', 'cto',
+  'according', 'said', 'says', 'note', 'notes', 'headline', 'breaking',
+  'public', 'publicly', 'listed', 'recent', 'large', 'largest',
+  'i', 'we', 'my', 'our', 'his', 'her', 'their', 'he', 'she', 'they',
+  'friend', 'alongside', 'plus', 'besides', 'beside', 'versus',
+]);
 
 function normalizeFieldName(key: string): string {
   return key.toLowerCase().replace(/[_\-\s]/g, '');
@@ -267,6 +329,270 @@ function firstHit(text: string, rules: Array<{ rule: string; pattern: RegExp }>)
   return null;
 }
 
+function foldTradeText(text: string): string {
+  return text
+    .normalize('NFKC')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/\u0430/g, 'a')
+    .replace(/\u0410/g, 'A');
+}
+
+function isTickerDot(text: string, index: number): boolean {
+  const prev = text[index - 1];
+  const next = text[index + 1];
+  return !!prev && !!next && /[A-Za-z0-9]/.test(prev) && /[A-Za-z0-9]/.test(next);
+}
+
+function clauseImmediatelyBefore(textBefore: string): string {
+  for (let i = textBefore.length - 1; i >= 0; i--) {
+    const char = textBefore[i];
+    if (char === ';' || char === '\n') return textBefore.slice(i + 1);
+    if (char === '.' && !isTickerDot(textBefore, i)) return textBefore.slice(i + 1);
+  }
+  return textBefore;
+}
+
+function isAsciiSpace(char: string): boolean {
+  return char === ' ' || char === '\t' || char === '\n' || char === '\r' || char === '\f' || char === '\v';
+}
+
+function skipTrailingSpace(text: string, end: number): number {
+  let i = end;
+  while (i > 0 && isAsciiSpace(text[i - 1]!)) i -= 1;
+  return i;
+}
+
+function consumeTrailingPunctuation(text: string, end: number): number {
+  let i = end;
+  while (i > 0) {
+    const char = text[i - 1]!;
+    if (isAsciiSpace(char) || TRAILING_PUNCTUATION_CHARS.has(char)) {
+      i -= 1;
+      continue;
+    }
+    break;
+  }
+  return i;
+}
+
+function consumeTrailingPossessive(text: string, end: number): number {
+  if (end >= 2 && (text[end - 2] === "'" || text[end - 2] === '’') && text[end - 1] === 's') {
+    return end - 2;
+  }
+  return end;
+}
+
+function consumeTrailingAdverb(text: string, end: number): number {
+  const i = skipTrailingSpace(text, end);
+  if (i < 4) return end;
+  const word = text.slice(i - 4, i);
+  if (word.toLowerCase() !== 'also') return end;
+  const before = i - 4;
+  if (before === 0 || !isAsciiSpace(text[before - 1]!)) return end;
+  return skipTrailingSpace(text, before);
+}
+
+function consumeTrailingForm(text: string, end: number): number {
+  let i = skipTrailingSpace(text, end);
+  let letters = 0;
+  while (i > 0 && letters < 3 && /[A-Za-z]/.test(text[i - 1]!)) {
+    i -= 1;
+    letters += 1;
+  }
+  if (letters < 1 || i === 0 || text[i - 1] !== '-') return end;
+  i -= 1;
+  let digits = 0;
+  while (i > 0 && digits < 2 && text[i - 1]! >= '0' && text[i - 1]! <= '9') {
+    i -= 1;
+    digits += 1;
+  }
+  if (digits < 1 || i === 0 || !isAsciiSpace(text[i - 1]!)) return end;
+  return skipTrailingSpace(text, i);
+}
+
+/** Strip a trailing parenthetical or bracket that is not a numeric id. */
+function consumeTrailingLabel(text: string, end: number): number {
+  let i = skipTrailingSpace(text, end);
+  if (i === 0) return end;
+  const close = text[i - 1];
+  const open = close === ')' ? '(' : close === ']' ? '[' : '';
+  if (!open) return end;
+  i -= 1;
+  const innerEnd = i;
+  while (i > 0 && innerEnd - i < 40 && text[i - 1] !== open && text[i - 1] !== close) i -= 1;
+  if (i === 0 || text[i - 1] !== open) return end;
+  const inner = text.slice(i, innerEnd).trim();
+  if (!inner || /^\d+$/.test(inner)) return end;
+  i -= 1;
+  const before = skipTrailingSpace(text, i);
+  if (before === 0) return end;
+  return before;
+}
+
+function stripTradeSubjectFiller(text: string): string {
+  let end = text.length;
+  while (end > 0) {
+    const before = end;
+    end = consumeTrailingLabel(text, end);
+    end = consumeTrailingForm(text, end);
+    end = consumeTrailingAdverb(text, end);
+    end = consumeTrailingPunctuation(text, end);
+    end = consumeTrailingPossessive(text, end);
+    if (end === before) break;
+  }
+  return text.slice(0, end);
+}
+
+function stripTrailingCollectiveFillers(text: string): string {
+  return text.trim().replace(/(?:\s+(?:have|has|had|collectively))+\s*$/i, '').trim();
+}
+
+function lastSubjectSegment(clause: string): string {
+  const parts = clause.split(/[,:]/).map((part) => part.trim()).filter(Boolean);
+  const last = parts[parts.length - 1] ?? '';
+  const first = last.split(/\s+/)[0]?.toLowerCase() ?? '';
+  if (parts.length > 1 && SUBJECT_PREPOSITIONS.has(first)) {
+    return `${parts[parts.length - 2]} ${last}`;
+  }
+  return last;
+}
+
+function dropLeadingSubjectNoise(words: string[]): string[] {
+  let start = 0;
+  while (start < words.length) {
+    const token = words[start]!;
+    const lower = token.toLowerCase();
+    if (SUBJECT_ARTICLES.has(lower) || SUBJECT_LEAD_ADJUNCTS.has(lower) || /^\d+$/.test(token)) {
+      start += 1;
+      continue;
+    }
+    break;
+  }
+  return words.slice(start);
+}
+
+function subjectIsPublicInstitution(subject: string, extra?: ReadonlySet<string>): boolean {
+  const normalized = normalizeInstitutionName(subject);
+  if (!normalized) return false;
+  if (BUILTIN_PUBLIC_INSTITUTIONS.has(normalized)) return true;
+  return extra?.has(normalized) === true;
+}
+
+function commonInstitutionIsCapitalized(words: string[]): boolean {
+  const normalized = normalizeInstitutionName(words.join(' '));
+  if (!CAPITALIZED_COMMON_INSTITUTIONS.has(normalized)) return true;
+  return /^[A-Z]/.test(words[0] ?? '');
+}
+
+function institutionPhrase(words: string[], extra?: ReadonlySet<string>): boolean {
+  return subjectIsPublicInstitution(words.join(' '), extra) && commonInstitutionIsCapitalized(words);
+}
+
+function trailingInstitutionAfterLeadingPp(words: string[], extra?: ReadonlySet<string>): boolean {
+  if (words.length < 3 || !SUBJECT_PREPOSITIONS.has(words[0]!.toLowerCase())) return false;
+  for (let len = Math.min(6, words.length - 2); len >= 1; len--) {
+    const slice = words.slice(words.length - len);
+    if (institutionPhrase(slice, extra)) return true;
+  }
+  return false;
+}
+
+function subjectWords(segment: string): string[] {
+  return dropLeadingSubjectNoise(
+    (stripTradeSubjectFiller(segment).match(/[A-Za-z0-9]+/g) ?? []).filter((word) => word.toLowerCase() !== 's')
+  );
+}
+
+function singleSubjectIsPublicInstitution(segment: string, extra?: ReadonlySet<string>): boolean {
+  const words = subjectWords(segment);
+  if (words.length === 0) return false;
+  if (institutionPhrase(words, extra)) return true;
+  if (words.length === 1 && ACTOR_TICKER_TOKEN.test(words[0]!)) return true;
+  return trailingInstitutionAfterLeadingPp(words, extra);
+}
+
+function joinedSubjectParts(segment: string): string[] | null {
+  if (!/\s+(?:and|&)\s+/i.test(segment)) return null;
+  const parts = segment.split(/\s+(?:and|&)\s+/i).map((part) => part.trim());
+  if (parts.some((part) => part.length === 0)) return [];
+  return parts;
+}
+
+function subjectBeforeVerbIsPublicInstitution(textBefore: string, extra?: ReadonlySet<string>): boolean {
+  const clause = stripTrailingCollectiveFillers(stripTradeSubjectFiller(clauseImmediatelyBefore(textBefore)));
+  const segment = lastSubjectSegment(clause);
+  const joined = joinedSubjectParts(segment);
+  if (joined) {
+    return joined.length > 0 && joined.every((part) => singleSubjectIsPublicInstitution(part, extra));
+  }
+  return singleSubjectIsPublicInstitution(segment, extra);
+}
+
+const PERSON_TITLES = new Set(['mr', 'mrs', 'ms', 'miss', 'dr']);
+
+function looksLikePersonName(word: string, extra?: ReadonlySet<string>): boolean {
+  if (word.length < 2 || !/^[A-Za-z]+$/.test(word)) return false;
+  const lower = word.toLowerCase();
+  if (PERSON_TITLES.has(lower)) return false;
+  if (NON_PERSON_SUBJECT_WORDS.has(lower)) return false;
+  if (subjectIsPublicInstitution(lower, extra) || BUILTIN_PUBLIC_INSTITUTIONS.has(lower)) return false;
+  if (SUBJECT_ARTICLES.has(lower) || SUBJECT_PREPOSITIONS.has(lower) || SUBJECT_LEAD_ADJUNCTS.has(lower)) {
+    return false;
+  }
+  if (extra) {
+    for (const name of extra) {
+      if (name.split(' ').includes(lower)) return false;
+    }
+  }
+  return true;
+}
+
+function segmentHasNamedPerson(segment: string, extra?: ReadonlySet<string>): boolean {
+  const words = subjectWords(segment);
+  if (words.length === 0 || institutionPhrase(words, extra)) return false;
+
+  let index = 0;
+  if (PERSON_TITLES.has(words[0]!.toLowerCase())) index = 1;
+  const head = words[index];
+  if (!head || !looksLikePersonName(head, extra)) {
+    const tail = words[words.length - 1];
+    return !!tail && looksLikePersonName(tail, extra) && words.length > 1;
+  }
+
+  const next = words[index + 1]?.toLowerCase();
+  if (!next) return true;
+  if (looksLikePersonName(words[index + 1]!, extra)) return true;
+  if (SUBJECT_PREPOSITIONS.has(next) || next === 'and' || next === 'vs') return true;
+  if (next === 'alongside' || next === 'plus' || next === 'besides' || next === 'beside') return true;
+  if (subjectIsPublicInstitution(words.slice(index + 1).join(' '), extra)) return true;
+  return false;
+}
+
+/**
+ * Warn when a bought/sold/holding quantity is attributed to a named person.
+ * An organisation or ticker subject, including `Tesla (DAVE)`, stays a pass.
+ */
+function namedPersonTrade(text: string, extra?: ReadonlySet<string>): boolean {
+  const folded = foldTradeText(text);
+  const matches = [...folded.matchAll(new RegExp(BOUGHT_SOLD_HOLDING_SOURCE, 'gi'))];
+  for (const match of matches) {
+    const before = folded.slice(0, match.index ?? 0);
+    if (subjectBeforeVerbIsPublicInstitution(before, extra)) continue;
+    const clause = stripTrailingCollectiveFillers(stripTradeSubjectFiller(clauseImmediatelyBefore(before)));
+    const segment = lastSubjectSegment(clause);
+    const joined = joinedSubjectParts(segment);
+    if (joined) {
+      if (joined.some((part) => segmentHasNamedPerson(part, extra))) return true;
+      continue;
+    }
+    if (segmentHasNamedPerson(segment, extra)) return true;
+    const nearby = subjectWords(clause);
+    const last = nearby[nearby.length - 1];
+    if (last && looksLikePersonName(last, extra)) return true;
+  }
+  return false;
+}
+
 const BLOCK_CONTENT_RULES: Array<{ rule: string; pattern: RegExp }> = [
   { rule: 'own-holdings', pattern: FIRST_PERSON_HOLD },
   { rule: 'own-holdings', pattern: FIRST_PERSON_HAVE },
@@ -279,17 +605,19 @@ const BLOCK_CONTENT_RULES: Array<{ rule: string; pattern: RegExp }> = [
   { rule: 'brokerage-account', pattern: FIRST_PERSON_BROKERAGE },
   { rule: 'balances', pattern: BALANCE_FIRST_PERSON },
   { rule: 'first-person-money', pattern: FIRST_PERSON_MONEY },
+  { rule: 'wallet-address', pattern: BLOCK_WALLET_ETH },
+  { rule: 'wallet-address', pattern: BLOCK_WALLET_BTC_BECH32 },
+  { rule: 'wallet-address', pattern: BLOCK_WALLET_BTC_LEGACY },
+  { rule: 'email', pattern: BLOCK_EMAIL },
+  { rule: 'bracketed-id-trade', pattern: BLOCK_BRACKETED_ID_TRADE },
 ];
 
 const WARN_CONTENT_RULES: Array<{ rule: string; pattern: RegExp }> = [
   { rule: 'bare-trade-quantity', pattern: WARN_BARE_TRADE },
-  { rule: 'bare-trade-quantity', pattern: WARN_PAREN_TRADE },
   { rule: 'generic-stop-loss', pattern: WARN_GENERIC_STOP },
   { rule: 'generic-balance', pattern: WARN_GENERIC_BALANCE },
   { rule: 'brokerage-money', pattern: WARN_BROKERAGE_MONEY },
-  { rule: 'wallet-address', pattern: WARN_WALLET_ETH },
-  { rule: 'wallet-address', pattern: WARN_WALLET_BTC_BECH32 },
-  { rule: 'wallet-address', pattern: WARN_WALLET_BTC_LEGACY },
+  { rule: 'third-person-stop', pattern: WARN_THIRD_PERSON_STOP },
 ];
 
 export function evaluatePrivacyFieldName(key: string, options?: PrivacyCheckOptions): PrivacyEvaluation {
@@ -334,6 +662,9 @@ export function evaluatePrivacyContent(text: string, options?: PrivacyCheckOptio
     for (const { rule, pattern } of WARN_CONTENT_RULES) {
       pattern.lastIndex = 0;
       if (pattern.test(text)) warnings.push({ rule, message: BLOCK_MESSAGE });
+    }
+    if (namedPersonTrade(text, options?.publicInstitutions)) {
+      warnings.push({ rule: 'named-person-trade', message: BLOCK_MESSAGE });
     }
   }
   return { block, warnings };

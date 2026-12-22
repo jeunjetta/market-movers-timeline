@@ -4,7 +4,6 @@ import {
   CATEGORY_GROUPS,
   categoryMeta,
   isUpcomingStatus,
-  severityRank,
   type ConfidenceLevel,
   type DisplayTimezone,
   type EventSeverity,
@@ -31,6 +30,7 @@ import { ResearchAndAddModal, type ModalTab } from './components/ResearchAndAddM
 import { LastUpdatedBadge } from './components/LastUpdatedBadge';
 import { VisitorAuthControls, VisitorMutationBridge } from './components/VisitorAuthControls';
 import { authorizedJsonHeaders, visitorWriteErrorMessage } from './lib/api-auth';
+import { defaultLandingEventId } from './lib/chart-default-window';
 import { readSelectedEventId, withEventSearch } from './lib/comment-draft';
 import { connectDatasetStream } from './lib/dataset-stream';
 import { isChartV2Search } from './lib/chart-v2-flag';
@@ -103,14 +103,8 @@ export default function App() {
   const [actionNotice, setActionNotice] = useState<string | null>(null);
 
   const pickDefaultEventId = useCallback((data: MarketGraphDataset): string | null => {
-    // Prefer a high-impact real event with rich causal & entity connections (Dec 3 NSA/CISA PQC statement or Dec 4 $41.6k crash)
-    const preferred =
-      data.events.find((e) => /nsa\/cisa\/oncd/i.test(e.summary)) ??
-      data.events.find((e) => /shkreli|41,?679/i.test(e.summary)) ??
-      data.events.find((e) => /binance.*6\.3b|lazarus/i.test(e.summary)) ??
-      data.events.find((e) => severityRank(e.severity) >= 5) ??
-      data.events[0];
-    return preferred?.id ?? null;
+    // Plain `/` loads select the latest event inside the US Eastern today ±7 day window.
+    return defaultLandingEventId(data.events);
   }, []);
 
   // Apply a dataset from a fetch or an SSE push: keep the selection if it still exists

@@ -23,6 +23,7 @@ Canonical vocabulary for **MarketMoversTimeline**. Use these exact terms in UI c
 | **1h Δ / 24h Δ** | Percentage BTC price move in the 1-hour or 24-hour window following an event, parsed from spreadsheet percentage columns (`raw: false`). | `btcMove1hPct`, `btcMove24hPct` (`server/seed-market-data.ts`) |
 | **Now Cutoff** | Timestamp boundary separating occurred historical events (backed by real Coinbase candles) from future scheduled catalysts. | `NOW_CUTOFF_MS` (`src/components/MarketTimeline.tsx`) |
 | **Scheduled / Future-Only Window** | Chart state when `visiblePrices.length === 0` (e.g., `Upcoming` preset or zooming to a 2027 event); renders a hatched timeline track with a **Back to Live BTC** banner instead of an empty dollar grid. | `isFutureOnlyWindow` (`src/components/MarketTimeline.tsx`) |
+| **Default Chart Window** | Landing BTC chart span: the US Eastern calendar day seven days ago through seven days ahead. A `?event=` deep link outside that span centres the same ±7 day window on the linked event. A plain `/` load selects the latest event inside the window, or none when the window is empty. | `defaultChartWindow`, `chartWindowIncludingEvent`, `defaultLandingEventId` (`src/lib/chart-default-window.ts`) |
 
 ## Filtering, Search & UI Concepts
 

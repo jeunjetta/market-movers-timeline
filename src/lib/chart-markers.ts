@@ -3,6 +3,8 @@
  * Labels use the event short text only. `price_move` rows stay annotations.
  */
 
+import { moverShortText } from './mover-text.js';
+
 export interface ChartMarkerEvent {
   id: string;
   title: string;
@@ -32,10 +34,11 @@ export interface ChartEventGraphics {
 
 /** Short chart label: stored short text (`title`), never the long summary. */
 export function eventChartLabel(event: ChartMarkerEvent): string {
-  const title = event.title.trim();
-  if (title) return title;
-  const shortLabel = event.shortLabel?.trim() ?? '';
-  return shortLabel;
+  return moverShortText({
+    title: event.title,
+    shortLabel: event.shortLabel ?? '',
+    summary: event.summary ?? '',
+  });
 }
 
 function rangeEndMs(event: ChartMarkerEvent): number | null {

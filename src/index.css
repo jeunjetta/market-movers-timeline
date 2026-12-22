@@ -31,6 +31,20 @@
   font-variant-numeric: tabular-nums;
 }
 
+.mover-copy {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+
+.mover-copy > p {
+  overflow: hidden;
+  transition: opacity 160ms ease;
+}
+
+.mover-copy[data-expanded='true'] > p {
+  opacity: 1;
+}
+
 /* Subtle custom scrollbars for analytical panels */
 ::-webkit-scrollbar {
   width: 7px;

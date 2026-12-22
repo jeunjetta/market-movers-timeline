@@ -35,7 +35,7 @@ import type {
 } from 'echarts';
 import { severityRank, type MarketEventNode, type PricePoint } from '../types/market-graph';
 import { formatBtcPrice, formatPct } from '../lib/graph-analytics';
-import { fullEventTitle } from '../lib/event-title';
+import { moverLongText, moverShortText, moverTextCanExpand } from '../lib/mover-text';
 import { CommentaryBadge } from './CommentaryBadge';
 import {
   addEasternDays,
@@ -228,7 +228,7 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
         const isSelected = ev.id === selectedEventId;
         return {
           id: ev.id,
-          name: ev.title,
+          name: moverShortText(ev),
           value: [toEtWallMs(ev.timestampMs), laneIndex(lane.key)],
           symbol: markerSymbol(ev.impactDirection),
           symbolSize: markerSize(severityRank(ev.severity)) + (isSelected ? 6 : 0),
@@ -240,7 +240,7 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
           },
           label: {
             show: visible.labelledIds.has(ev.id),
-            formatter: ev.shortLabel || ev.title,
+            formatter: moverShortText(ev),
             silent: true,
           },
         };
@@ -411,7 +411,7 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
             if (!ev) return '';
             return (
               '<strong>' +
-              escapeHtml(fullEventTitle(ev)) +
+              escapeHtml(moverShortText(ev)) +
               '</strong><br/>' +
               escapeHtml(formatEtWallFull(toEtWallMs(ev.timestampMs))) +
               ' · ' +
@@ -760,7 +760,7 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
                 data-lane={laneForEvent(ev)}
                 onClick={() => openFromMirror(ev.id)}
               >
-                {formatEtWallFull(toEtWallMs(ev.timestampMs))}: {ev.title} ({laneOf(ev).label}
+                {formatEtWallFull(toEtWallMs(ev.timestampMs))}: {moverShortText(ev)} ({laneOf(ev).label}
                 {isUpcoming(ev, nowMs) ? ', upcoming' : ''})
               </button>
             </li>
@@ -789,7 +789,7 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
                 className="text-sm font-semibold text-[#142130] leading-snug"
                 data-testid="chart-v2-detail-title"
               >
-                {fullEventTitle(cardEvent)}
+                {moverShortText(cardEvent)}
               </h3>
               {cardEvent.isCommentary && (
                 <div className="mt-1">
@@ -807,21 +807,16 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
             </button>
           </div>
           <div id={cardBodyId} data-testid="chart-v2-detail-body">
-            {cardEvent.summary.trim() !== fullEventTitle(cardEvent) && (
-              <p
-                className={
-                  'mt-1 text-xs text-[#334155] leading-relaxed ' + (expanded ? '' : 'line-clamp-2')
-                }
-                title={cardEvent.summary}
-              >
-                {cardEvent.summary}
-              </p>
-            )}
             {expanded ? (
               <div
                 className="mt-2 space-y-1 text-xs text-[#334155]"
                 data-testid="chart-v2-detail-full"
               >
+                {moverTextCanExpand(cardEvent) ? (
+                  <p className="text-[#142130] leading-relaxed" data-testid="chart-v2-detail-long">
+                    {moverLongText(cardEvent)}
+                  </p>
+                ) : null}
                 {cardEvent.perceivedImpactPathway ? (
                   <p>
                     <span className="font-semibold">Pathway:</span> {cardEvent.perceivedImpactPathway}

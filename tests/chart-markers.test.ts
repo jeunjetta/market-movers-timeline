@@ -28,6 +28,21 @@ describe('eventChartLabel', () => {
       'Desk note'
     );
   });
+
+  it('truncates long text at a word boundary when short text is missing', () => {
+    const summary =
+      'Desk note inside the default chart window covering the latest Coinbase session and the next scheduled catalyst';
+    const label = eventChartLabel({
+      id: 'm-1',
+      title: '  ',
+      shortLabel: '',
+      summary,
+      timestampMs: T0,
+    });
+    assert.equal(label.endsWith('…'), true);
+    assert.equal(summary.startsWith(label.slice(0, -1)), true);
+    assert.equal(label.includes('catalyst'), false);
+  });
 });
 
 describe('mapEventsToChartGraphics', () => {

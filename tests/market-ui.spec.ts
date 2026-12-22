@@ -435,39 +435,21 @@ test('shows the full event title on hover and when the event is open', async ({ 
   await page.goto('/?event=m-nsa');
   const heading = page.getByRole('heading', { level: 2, name: /NSA\/CISA\/ONCD/ });
   await expect(heading).toBeVisible();
-  await expect(heading).toContainText('superintelligence');
-  const headingText = (await heading.innerText()).replace(/\s+/g, ' ').trim();
-  expect(headingText.endsWith('…')).toBe(false);
-  expect(headingText.length).toBeGreaterThan(80);
-
-  const clipped = page.locator('span.truncate[title]').first();
-  await expect(clipped).toBeVisible();
-  const tip = (await clipped.getAttribute('title')) ?? '';
-  const shown = (await clipped.innerText()).trim();
-  expect(tip.length).toBeGreaterThan(shown.length);
-  expect(tip.endsWith('…')).toBe(false);
+  await expect(heading).toHaveText('NSA/CISA/ONCD joint statement');
+  await expect(page.getByText(/superintelligence safeguards/)).toBeVisible();
 
   const markerLabels = await page.getByTestId('price-chart-marker').evaluateAll((nodes) =>
     nodes.map((node) => (node.getAttribute('aria-label') ?? '').trim())
   );
   expect(markerLabels.length).toBeGreaterThan(0);
   expect(markerLabels.every((text) => text.length > 0 && !text.endsWith('…'))).toBe(true);
+  expect(markerLabels.some((text) => text.includes('NSA/CISA/ONCD joint statement'))).toBe(true);
+  expect(markerLabels.some((text) => text.includes('superintelligence'))).toBe(false);
+  expect(markerLabels.some((text) => text.includes('Expanded fixture body for this mover'))).toBe(false);
 
   await page.getByRole('button', { name: 'Ledger', exact: true }).click();
-  const ledgerLabels = page.locator('table tbody tr div.font-semibold[title]');
-  await expect(ledgerLabels.first()).toBeVisible();
-  const count = await ledgerLabels.count();
-  let revealed = false;
-  for (let i = 0; i < count; i += 1) {
-    const label = ledgerLabels.nth(i);
-    const full = (await label.getAttribute('title')) ?? '';
-    const visible = (await label.innerText()).trim();
-    if (full.length > visible.length && !full.endsWith('…')) {
-      revealed = true;
-      break;
-    }
-  }
-  expect(revealed).toBe(true);
+  await expect(page.getByRole('table').getByText(/superintelligence safeguards/)).toBeVisible();
+  await expect(page.getByRole('table').getByText('Expanded fixture body for this mover').first()).toBeVisible();
   await assertNoPageOverflow(page);
 });
 

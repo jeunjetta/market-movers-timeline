@@ -769,4 +769,32 @@ describe('v3 dataset map from fixture CSVs', () => {
     assert.equal(JSON.stringify(dataset).includes('m-staged'), false);
     assert.equal(JSON.stringify(dataset).includes('e-gone'), false);
   });
+
+  it('truncates long_text at a word boundary when short_text is missing', () => {
+    const long =
+      'Desk note inside the default chart window covering the latest Coinbase session and the next scheduled catalyst';
+    const dataset = mapV3ToDataset({
+      movers: [
+        {
+          id: 'm-missing-short',
+          start_at: '2026-12-01T10:00:00Z',
+          short_text: '   ',
+          long_text: long,
+          type: 'announcement',
+        },
+      ],
+      priceMoves: [],
+      edges: [],
+      actors: [],
+      sources: [],
+      verified: [],
+      eventGroups: [],
+      priceBars: [],
+      nowMs: Date.parse('2026-12-02T00:00:00Z'),
+    });
+    const title = dataset.events[0]?.title ?? '';
+    assert.equal(title.endsWith('…'), true);
+    assert.equal(long.startsWith(title.slice(0, -1)), true);
+    assert.equal(dataset.events[0]?.summary, long);
+  });
 });

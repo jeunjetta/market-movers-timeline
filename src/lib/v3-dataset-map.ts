@@ -21,6 +21,7 @@ import type {
 } from '../types/market-graph.js';
 import { formatEasternClock, formatSydneyClock } from './time-format.js';
 import { compareVerificationLatest } from './verification-order.js';
+import { truncateMoverText } from './mover-text.js';
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -281,7 +282,9 @@ export function mapV3ToDataset(input: V3DatasetInput): MarketGraphDataset {
     const timestampMs = toMs(mover.start_at);
     if (timestampMs === null) continue;
     const date = utcDate(timestampMs);
-    const title = mover.short_text.trim() || mover.id;
+    const shortText = mover.short_text.trim();
+    const longText = mover.long_text.trim();
+    const title = shortText || truncateMoverText(longText) || mover.id;
     const pathway = (mover.perceived_impact_pathway ?? '').trim();
 
     const linkedMoves: EventPriceMove[] = [];

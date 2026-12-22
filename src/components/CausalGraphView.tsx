@@ -28,7 +28,7 @@ import {
   formatPct,
   formatShortDate,
 } from '../lib/graph-analytics';
-import { eventTitleTooltip } from '../lib/event-title';
+import { moverShortText, moverShortTooltip } from '../lib/mover-text';
 
 export type GraphScopeMode = 'ego' | 'entities' | 'chains';
 
@@ -232,7 +232,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
         y,
         w: isFocus ? 264 : 244,
         h: isFocus ? 88 : 80,
-        title: ev.shortLabel,
+        title: moverShortText(ev),
         subtitle: footerParts.join(' · '),
         metaRight:
           delta !== null
@@ -1224,7 +1224,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
                   : '#CBD5E1';
               const eventTip =
                 card.kind === 'event' && card.eventRef
-                  ? eventTitleTooltip(card.title, card.eventRef)
+                  ? moverShortTooltip(card.eventRef)
                   : undefined;
 
               return (

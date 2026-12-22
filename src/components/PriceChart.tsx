@@ -37,7 +37,7 @@ export interface PriceChartProps {
   fallbackPrices: readonly PricePoint[];
   selectedEventId: string | null;
   onSelectEvent: (id: string) => void;
-  /** UTC bounds of the page window (today ±7 days ET, widened for a deep link). */
+  /** UTC bounds of the page window (today ±7 days ET, or that span centred on a deep-linked event). */
   windowMinMs: number;
   windowMaxMs: number;
   /** Present when a `?event=` deep link should scroll the chart into view. */

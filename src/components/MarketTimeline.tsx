@@ -34,9 +34,8 @@ import { ET_ZONE } from '../lib/et-ticks';
 import { formatEasternClock } from '../lib/time-format';
 import { searchChartWindow, type ChartTimeWindow } from '../lib/chart-search-window';
 import {
-  chartWindowIncludingEvent,
-  defaultChartWindow,
   formatChartWindowEtLabel,
+  selectionChartWindow,
 } from '../lib/chart-default-window';
 import { moverShortText, moverShortTooltip, moverTextCanExpand } from '../lib/mover-text';
 import { readableTextOn } from '../lib/chrome-palette';
@@ -71,6 +70,10 @@ export interface MarketTimelineProps {
   hoveredEventId: string | null;
   compareEventIds: readonly string[];
   onSelectEvent: (id: string) => void;
+  /** Search may auto-select a match without moving the shared landing window. */
+  onSearchSelectEvent?: (id: string) => void;
+  /** Reset returns the chart and selection to the page-load landing window. */
+  onResetLanding?: () => void;
   onClearSelection?: () => void;
   onHoverEvent: (id: string | null) => void;
   onToggleCompare: (id: string) => void;
@@ -79,6 +82,8 @@ export interface MarketTimelineProps {
   compact?: boolean;
   /** UTC timestamp of a `?event=` deep link; centres the default window on that event when needed. */
   focusTimestampMs?: number | null;
+  /** UTC timestamp of the current selection; re-centres the chart when that event sits outside the landing window. */
+  selectionTimestampMs?: number | null;
   /** Page-load clock. Relative windows stay on this instant for the life of the page. */
   clockMs?: number;
   /** Compact Filters menu, aligned to the right of the chart header. */
@@ -114,6 +119,8 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   hoveredEventId,
   compareEventIds,
   onSelectEvent,
+  onSearchSelectEvent,
+  onResetLanding,
   onClearSelection,
   onHoverEvent,
   onToggleCompare,
@@ -121,6 +128,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   onChangeOrientation,
   compact = false,
   focusTimestampMs = null,
+  selectionTimestampMs = null,
   clockMs,
   filtersMenu,
   windowLabel,
@@ -137,18 +145,18 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
       return next;
     });
   };
-  const landingWindow = useMemo(() => {
-    const base = defaultChartWindow(pageClockMs);
-    return focusTimestampMs == null ? base : chartWindowIncludingEvent(base, focusTimestampMs);
-  }, [pageClockMs, focusTimestampMs]);
+  const landingWindow = useMemo(
+    () => selectionChartWindow(pageClockMs, selectionTimestampMs ?? focusTimestampMs),
+    [pageClockMs, selectionTimestampMs, focusTimestampMs]
+  );
   const landingWindowLabel = useMemo(() => formatChartWindowEtLabel(landingWindow), [landingWindow]);
   const [customWindow, setCustomWindow] = useState<ChartTimeWindow | null>(null);
   const customWindowRef = useRef(customWindow);
   customWindowRef.current = customWindow;
   const selectedEventIdRef = useRef(selectedEventId);
   selectedEventIdRef.current = selectedEventId;
-  const onSelectEventRef = useRef(onSelectEvent);
-  onSelectEventRef.current = onSelectEvent;
+  const onSelectEventRef = useRef(onSearchSelectEvent ?? onSelectEvent);
+  onSelectEventRef.current = onSearchSelectEvent ?? onSelectEvent;
   const onClearSelectionRef = useRef(onClearSelection);
   onClearSelectionRef.current = onClearSelection;
   const searchMatchKey = `${searchQuery.trim()}\0${events
@@ -237,6 +245,20 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     return landingWindow;
   }, [customWindow, landingWindow]);
 
+  // A Ledger, network, or chart selection that sits outside a zoomed/search window
+  // must bring the plotted span back onto the shared landing window.
+  const previousSelectionMs = useRef(selectionTimestampMs ?? focusTimestampMs);
+  useEffect(() => {
+    const selectedMs = selectionTimestampMs ?? focusTimestampMs;
+    const previousMs = previousSelectionMs.current;
+    previousSelectionMs.current = selectedMs;
+    if (selectedMs == null || !Number.isFinite(selectedMs) || selectedMs === previousMs) return;
+    if (searchQuery.trim()) return;
+    if (selectedMs >= minMs && selectedMs <= maxMs) return;
+    setCustomWindow(null);
+    setScrubX(null);
+  }, [selectionTimestampMs, focusTimestampMs, minMs, maxMs, searchQuery]);
+
   const visiblePrices = useMemo(
     () => prices.filter((p) => p.timestampMs >= minMs && p.timestampMs <= maxMs),
     [prices, minMs, maxMs]
@@ -256,6 +278,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     setCustomWindow(null);
     setScrubX(null);
     if (searchQuery.trim()) onChangeSearchQuery('');
+    onResetLanding?.();
   };
 
   const fitToFilteredEvents = () => {

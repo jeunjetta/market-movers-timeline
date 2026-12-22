@@ -51,6 +51,21 @@ export function chartWindowIncludingEvent(
 }
 
 /**
+ * Shared chart and network window for the current selection.
+ * Uses the page-load today ±7 ET span, or that same span centred on a selected
+ * event that sits outside it. A later Ledger, network, or chart click uses this
+ * same rule so both views move together without a reload.
+ */
+export function selectionChartWindow(
+  nowMs: number,
+  selectedTimestampMs: number | null
+): ChartTimeWindow {
+  const base = defaultChartWindow(nowMs);
+  if (selectedTimestampMs == null) return base;
+  return chartWindowIncludingEvent(base, selectedTimestampMs);
+}
+
+/**
  * Latest event whose timestamp falls inside `window`. Ties keep the higher id.
  * Returns null when the window contains no events.
  */

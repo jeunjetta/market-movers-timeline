@@ -28,10 +28,9 @@ import { LastUpdatedBadge } from './components/LastUpdatedBadge';
 import { VisitorAuthControls, VisitorMutationBridge } from './components/VisitorAuthControls';
 import { authorizedJsonHeaders, visitorWriteErrorMessage } from './lib/api-auth';
 import {
-  chartWindowIncludingEvent,
-  defaultChartWindow,
   defaultLandingEventId,
   formatChartWindowEtLabel,
+  selectionChartWindow,
 } from './lib/chart-default-window';
 import {
   eventsInChartWindow,
@@ -166,11 +165,36 @@ export default function App() {
     return disconnect;
   }, [applyLiveDataset]);
 
-  const handleSelectEvent = useCallback((id: string) => {
+  // Shared chart/network window follows a reader click, not a search auto-select.
+  const [windowAnchorMs, setWindowAnchorMs] = useState<number | null>(null);
+  const windowAnchorReady = useRef(false);
+
+  const handleSelectEvent = useCallback(
+    (id: string) => {
+      setSelectedEventId(id);
+      setSelectedEntityName(null);
+      setSelectedDate(null);
+      const timestampMs = dataset?.events.find((event) => event.id === id)?.timestampMs;
+      if (timestampMs != null && Number.isFinite(timestampMs)) setWindowAnchorMs(timestampMs);
+    },
+    [dataset]
+  );
+
+  const handleSearchSelectEvent = useCallback((id: string) => {
     setSelectedEventId(id);
     setSelectedEntityName(null);
     setSelectedDate(null);
   }, []);
+
+  const handleResetLanding = useCallback(() => {
+    if (!dataset) return;
+    const id = pickDefaultEventId(dataset);
+    setSelectedEventId(id);
+    setSelectedEntityName(null);
+    setSelectedDate(null);
+    const timestampMs = id ? dataset.events.find((event) => event.id === id)?.timestampMs : null;
+    setWindowAnchorMs(timestampMs != null && Number.isFinite(timestampMs) ? timestampMs : null);
+  }, [dataset, pickDefaultEventId]);
 
   const handleClearSelection = useCallback(() => {
     setSelectedEventId(null);
@@ -261,14 +285,20 @@ export default function App() {
     return discoverPotentialRelationships(dataset.events, dataset.edges, selectedEventId);
   }, [dataset, selectedEventId]);
 
-  const landingWindow = useMemo(() => {
-    const base = defaultChartWindow(clockMs);
-    return deepLinkTimestampMs == null ? base : chartWindowIncludingEvent(base, deepLinkTimestampMs);
-  }, [clockMs, deepLinkTimestampMs]);
+  useEffect(() => {
+    if (!dataset || windowAnchorReady.current) return;
+    windowAnchorReady.current = true;
+    if (deepLinkTimestampMs != null) setWindowAnchorMs(deepLinkTimestampMs);
+  }, [dataset, deepLinkTimestampMs]);
+  const selectionTimestampMs = windowAnchorMs ?? deepLinkTimestampMs;
+  const landingWindow = useMemo(
+    () => selectionChartWindow(clockMs, selectionTimestampMs),
+    [clockMs, selectionTimestampMs]
+  );
   const landingWindowLabel = useMemo(() => formatChartWindowEtLabel(landingWindow), [landingWindow]);
   const networkWindow = useMemo(
-    () => networkChartWindow(landingWindow, selectedEvent?.timestampMs ?? null),
-    [landingWindow, selectedEvent]
+    () => networkChartWindow(landingWindow, selectionTimestampMs),
+    [landingWindow, selectionTimestampMs]
   );
   const networkEvents = useMemo(() => {
     const windowed = eventsInChartWindow(filteredEvents, networkWindow);
@@ -675,6 +705,8 @@ export default function App() {
                       hoveredEventId={hoveredEventId}
                       compareEventIds={compareEventIds}
                       onSelectEvent={handleSelectEvent}
+                      onSearchSelectEvent={handleSearchSelectEvent}
+                      onResetLanding={handleResetLanding}
                       onClearSelection={handleClearSelection}
                       onHoverEvent={setHoveredEventId}
                       onToggleCompare={handleToggleCompare}
@@ -682,6 +714,7 @@ export default function App() {
                       onChangeOrientation={setTimelineOrientation}
                       compact
                       focusTimestampMs={deepLinkTimestampMs}
+                      selectionTimestampMs={selectionTimestampMs}
                       clockMs={clockMs}
                       filtersMenu={filtersMenu}
                       windowLabel={landingWindowLabel}
@@ -745,12 +778,15 @@ export default function App() {
                       hoveredEventId={hoveredEventId}
                       compareEventIds={compareEventIds}
                       onSelectEvent={handleSelectEvent}
+                      onSearchSelectEvent={handleSearchSelectEvent}
+                      onResetLanding={handleResetLanding}
                       onClearSelection={handleClearSelection}
                       onHoverEvent={setHoveredEventId}
                       onToggleCompare={handleToggleCompare}
                       orientation={timelineOrientation}
                       onChangeOrientation={setTimelineOrientation}
                       focusTimestampMs={deepLinkTimestampMs}
+                      selectionTimestampMs={selectionTimestampMs}
                       clockMs={clockMs}
                       filtersMenu={filtersMenu}
                       windowLabel={landingWindowLabel}

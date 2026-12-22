@@ -7,6 +7,7 @@ import {
   defaultLandingEventId,
   formatChartWindowEtLabel,
   latestEventIdInWindow,
+  selectionChartWindow,
 } from '../src/lib/chart-default-window.js';
 import { addEasternDays, easternDayStart, easternParts } from '../src/lib/et-ticks.js';
 
@@ -106,6 +107,21 @@ describe('chartWindowIncludingEvent', () => {
 
   it('ignores a non-finite event timestamp', () => {
     assert.deepEqual(chartWindowIncludingEvent(base, Number.NaN), base);
+  });
+});
+
+describe('selectionChartWindow', () => {
+  it('keeps the page-load window when nothing is selected or the event is inside it', () => {
+    const landing = defaultChartWindow(CLOCK_MS);
+    assert.deepEqual(selectionChartWindow(CLOCK_MS, null), landing);
+    assert.deepEqual(selectionChartWindow(CLOCK_MS, Date.UTC(2026, 11, 22, 16, 0, 0)), landing);
+  });
+
+  it('centres the same ±7 day span when a later selection sits outside the landing window', () => {
+    const cpiMs = Date.UTC(2026, 9, 14, 12, 30, 0);
+    const next = selectionChartWindow(CLOCK_MS, cpiMs);
+    assert.deepEqual(next, defaultChartWindow(cpiMs));
+    assert.ok(next.maxMs < defaultChartWindow(CLOCK_MS).minMs);
   });
 });
 

@@ -16,7 +16,7 @@ const accountClusterClass = 'flex items-center gap-2 min-w-0';
 const categoryFrameClass =
   'min-w-0 w-[8.5rem] max-w-[8.5rem] overflow-hidden max-[359px]:w-16 max-[359px]:max-w-16 sm:w-[11rem] sm:max-w-[11rem]';
 const categorySelectClass =
-  'block w-full min-w-0 truncate bg-white border border-[#DDE4EC] text-[#142130] text-xs rounded-lg px-2 py-1.5 focus:outline-none focus:border-[#0F766E] disabled:opacity-60';
+  'block w-full min-w-0 truncate bg-surface border border-line text-ink text-xs rounded-lg px-2 py-1.5 focus:outline-none focus:border-brand-border disabled:opacity-60';
 
 /** Layout-only stand-in for the 320px header test. It does not start a session. */
 function wantsSignedInHeaderPreview(): boolean {
@@ -82,14 +82,14 @@ function ClerkBoundAuthControls() {
         <button
           type="button"
           onClick={() => openAuth('sign-in')}
-          className={`${buttonClass} border border-[#DDE4EC] text-[#142130] bg-white hover:border-[#2546A6]`}
+          className={`${buttonClass} border border-line text-ink bg-surface hover:border-brand-border`}
         >
           Sign in
         </button>
         <button
           type="button"
           onClick={() => openAuth('sign-up')}
-          className={`${buttonClass} bg-[#2546A6] text-white hover:bg-[#1E3A8A]`}
+          className={`${buttonClass} bg-brand text-white border border-brand-border hover:bg-brand-hover`}
         >
           Sign up
         </button>
@@ -111,7 +111,7 @@ function SignedInHeaderPreview() {
       <CategorySelect value="" disabled onChange={() => undefined} />
       <span
         aria-hidden="true"
-        className="h-7 w-7 shrink-0 rounded-full border border-[#DDE4EC] bg-[#F8FAFC]"
+        className="h-7 w-7 shrink-0 rounded-full border border-line bg-inset"
       />
     </div>
   );

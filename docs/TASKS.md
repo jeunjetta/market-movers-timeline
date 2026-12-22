@@ -14,7 +14,7 @@
 
 ### Timeline, Graph & UI
 
-- [x] Calm institutional visual theme (cool slate, deep teal `#0F766E`, steel indigo `#2546A6`, rose crimson `#BE123C`; zero orange/yellow).
+- [x] Dark gunmetal chrome theme (blue-grey surfaces, steel indigo `#2546A6`, crimson `#BE123C`; no green or teal in chrome).
 - [x] Dual synchronized views: **Compare** (split Timeline + Network), **Timeline** (Chart + Vertical Feed), **Network** (Focused / People & Orgs / Causal Chains), and **Ledger** (searchable full table).
 - [x] Signal-over-noise filtering (**Key Movers** default, **Major Shocks**, **All Rows**), **Storyline Lenses** with 4-step **Crux Summaries**, and synonym-expanded semantic search.
 - [x] Tablet/mobile-safe chart layout: zero-overlap numbered catalyst pins (`1`–`6`), full-sentence readout bar, clickable full-sentence legend, and enlarged architectural graph cards with visible dates.

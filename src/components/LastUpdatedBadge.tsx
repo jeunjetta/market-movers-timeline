@@ -17,13 +17,13 @@ export function LastUpdatedBadge({ meta, fallbackIso, className = '' }: LastUpda
       data-testid="last-updated"
       className={`leading-tight text-[11px] font-mono tabular-nums ${className}`}
     >
-      <span className="text-[#526478]">
+      <span className="text-muted">
         Last updated{' '}
-        <time dateTime={iso ?? undefined} className="font-semibold text-[#142130]">
+        <time dateTime={iso ?? undefined} className="font-semibold text-ink">
           {formatEasternClock(iso)}
         </time>
       </span>
-      {meta && <span className="text-[#2546A6]">{formatBuildLabel(meta)}</span>}
+      {meta && <span className="text-link">{formatBuildLabel(meta)}</span>}
     </div>
   );
 }

@@ -41,7 +41,7 @@ const MarketTimelineV2Spike = lazy(() => import('./components/MarketTimelineV2Sp
 function ChartV2Fallback() {
   return (
     <div
-      className="bg-white border border-[#DDE4EC] rounded-xl p-4 text-sm text-[#526478]"
+      className="bg-surface border border-line rounded-xl p-4 text-sm text-muted"
       style={{ minHeight: 470 }}
       role="status"
     >
@@ -471,13 +471,13 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F3F6FA] text-[#142130] flex flex-col">
+    <div className="min-h-screen bg-chrome text-ink flex flex-col">
       <VisitorMutationBridge onChange={onMutationAccess} />
       {/* Brand and actions stay on the first row. Tabs get a full-width scroll row on phones. */}
-      <header className="sticky top-0 z-30 bg-white border-b border-[#DDE4EC]">
+      <header className="sticky top-0 z-30 bg-surface border-b border-line">
         <div className="max-w-[1600px] mx-auto px-4 sm:px-6 sm:h-14 flex flex-col sm:flex-row sm:items-center gap-x-4">
           <div className="flex w-full min-w-0 items-center justify-between gap-3 py-2 sm:contents">
-            <span className="font-bold text-[15px] tracking-tight text-[#142130] shrink-0 sm:order-1">
+            <span className="font-bold text-[15px] tracking-tight text-ink shrink-0 sm:order-1">
               MarketMovers
             </span>
             <div className="flex min-w-0 items-center gap-2 sm:order-3 sm:shrink-0">
@@ -493,7 +493,7 @@ export default function App() {
                   setModalTab('research');
                   setModalOpen(true);
                 }}
-                className="relative shrink-0 inline-flex items-center justify-center gap-1.5 min-h-11 min-w-11 px-3.5 text-xs font-semibold bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors whitespace-nowrap max-[359px]:px-0"
+                className="relative shrink-0 inline-flex items-center justify-center gap-1.5 min-h-11 min-w-11 px-3.5 text-xs font-semibold bg-brand text-white border border-brand-border rounded-lg hover:bg-brand-hover transition-colors whitespace-nowrap max-[359px]:px-0"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span className="max-[359px]:sr-only">Add Event</span>
@@ -521,20 +521,20 @@ export default function App() {
                 onClick={() => setView(item.id)}
                 className={`relative shrink-0 snap-start inline-flex items-center min-h-11 sm:min-h-0 sm:py-4 text-xs sm:text-[13px] font-medium whitespace-nowrap transition-colors ${
                   view === item.id
-                    ? 'text-[#142130] font-semibold'
-                    : 'text-[#526478] hover:text-[#142130]'
+                    ? 'text-ink font-semibold'
+                    : 'text-muted hover:text-ink'
                 }`}
               >
                 {item.label}
                 {view === item.id && (
-                  <span className="absolute inset-x-0 bottom-0 h-0.5 bg-[#0F766E]" />
+                  <span className="absolute inset-x-0 bottom-0 h-0.5 bg-brand" />
                 )}
               </button>
             ))}
           </nav>
         </div>
         {/* Narrow screens: the readout sits on its own line so the nav never clips */}
-        <div className="md:hidden border-t border-[#EDF2F7] bg-[#F8FAFC]">
+        <div className="md:hidden border-t border-line bg-inset">
           <LastUpdatedBadge
             meta={meta}
             fallbackIso={dataset?.updatedAt}
@@ -546,7 +546,7 @@ export default function App() {
       {actionNotice && (
         <p
           role="status"
-          className="max-w-[1600px] mx-auto px-4 sm:px-6 pt-3 text-xs text-[#0F766E]"
+          className="max-w-[1600px] mx-auto px-4 sm:px-6 pt-3 text-xs text-link"
         >
           {actionNotice}
         </p>
@@ -555,24 +555,24 @@ export default function App() {
       {/* Main Workspace */}
       <main className="flex-1 max-w-[1600px] w-full min-w-0 mx-auto px-4 sm:px-6 py-4 space-y-4">
         {/* Clean Workspace Filter & Action Strip */}
-        <div className="bg-white border border-[#DDE4EC] rounded-xl px-4 py-3 flex flex-col gap-3">
+        <div className="bg-surface border border-line rounded-xl px-4 py-3 flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             {/* Search Box */}
             <div className="relative flex-1 min-w-[220px] max-w-md">
-              <Search className="w-3.5 h-3.5 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-3.5 h-3.5 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search cryptography, RSA, AI, Fed, Nvidia, hacks..."
-                className="w-full pl-8 pr-8 py-1.5 text-xs bg-[#F8FAFC] border border-[#DDE4EC] rounded-lg text-[#142130] placeholder:text-[#64748B] focus:outline-none focus:bg-white focus:border-[#0F766E]"
+                className="w-full pl-8 pr-8 py-1.5 text-xs bg-inset border border-line rounded-lg text-ink placeholder:text-muted focus:outline-none focus:bg-surface focus:border-brand-border"
               />
               {searchQuery && (
                 <button
                   type="button"
                   aria-label="Clear search"
                   onClick={() => setSearchQuery('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#94A3B8] hover:text-[#142130]"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted hover:text-ink"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -581,8 +581,8 @@ export default function App() {
 
             {/* Dataset Summary Readout (clean plain text with middot separators) */}
             {summaryStats && (
-              <div className="hidden xl:flex items-center gap-2 text-xs text-[#526478] font-mono tabular-nums">
-                <span className="font-semibold text-[#142130]">{filteredEvents.length} shown</span>
+              <div className="hidden xl:flex items-center gap-2 text-xs text-muted font-mono tabular-nums">
+                <span className="font-semibold text-ink">{filteredEvents.length} shown</span>
                 <span aria-hidden="true">/</span>
                 <span>{summaryStats.totalEvents} total</span>
                 <span aria-hidden="true">·</span>
@@ -596,7 +596,7 @@ export default function App() {
             <div className="flex flex-wrap items-center gap-2">
               <div
                 aria-label="Display timezone"
-                className="inline-flex items-center p-0.5 bg-[#EDF2F7] rounded-lg text-[11px] font-mono"
+                className="inline-flex items-center p-0.5 bg-raised rounded-lg text-[11px] font-mono"
               >
                 {(['ET', 'UTC', 'AEDT'] as const).map((tz) => (
                   <button
@@ -605,8 +605,8 @@ export default function App() {
                     onClick={() => setTimezone(tz)}
                     className={`px-2 py-1 rounded-md font-medium transition-colors ${
                       timezone === tz
-                        ? 'bg-white text-[#142130] shadow-xs'
-                        : 'text-[#526478] hover:text-[#142130]'
+                        ? 'bg-surface text-ink shadow-xs'
+                        : 'text-muted hover:text-ink'
                     }`}
                   >
                     {tz === 'AEDT' ? 'Sydney' : tz}
@@ -620,9 +620,9 @@ export default function App() {
                   setModalTab('research');
                   setModalOpen(true);
                 }}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[#142130] bg-white border border-[#CBD5E1] rounded-lg hover:bg-[#F8FAFC] whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-ink bg-surface border border-line rounded-lg hover:bg-raised whitespace-nowrap"
               >
-                <Globe className="w-3.5 h-3.5 text-[#0F766E]" />
+                <Globe className="w-3.5 h-3.5 text-link" />
                 Web Search
               </button>
               <button
@@ -631,16 +631,16 @@ export default function App() {
                   setModalTab('sync');
                   setModalOpen(true);
                 }}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[#142130] bg-white border border-[#CBD5E1] rounded-lg hover:bg-[#F8FAFC] whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-ink bg-surface border border-line rounded-lg hover:bg-raised whitespace-nowrap"
               >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-[#2546A6]" />
+                <FileSpreadsheet className="w-3.5 h-3.5 text-link" />
                 Import / Sync
               </button>
             </div>
           </div>
 
           {/* Category Group + Status Filter Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#F1F5F9]">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-line">
             <div className="flex flex-wrap items-center gap-1">
               {CATEGORY_GROUPS.map((grp) => (
                 <button
@@ -649,15 +649,15 @@ export default function App() {
                   onClick={() => setCategoryGroup(grp.key)}
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                     categoryGroup === grp.key
-                      ? 'bg-[#142130] text-white'
-                      : 'text-[#526478] hover:bg-[#EDF2F7] hover:text-[#142130]'
+                      ? 'bg-brand text-white border border-brand-border'
+                      : 'text-muted hover:bg-raised hover:text-ink'
                   }`}
                 >
                   {grp.key !== 'all' && (
                     <span
                       className="w-1.5 h-1.5 rounded-full"
                       style={{
-                        backgroundColor: categoryGroup === grp.key ? '#FFFFFF' : grp.color,
+                        backgroundColor: categoryGroup === grp.key ? 'var(--chrome-on-brand)' : grp.color,
                       }}
                     />
                   )}
@@ -673,8 +673,8 @@ export default function App() {
                   onClick={() => setEventGroupId('all')}
                   className={`px-2.5 py-1 text-xs font-medium rounded-md whitespace-nowrap ${
                     eventGroupId === 'all'
-                      ? 'bg-[#142130] text-white'
-                      : 'text-[#526478] hover:bg-[#EDF2F7] hover:text-[#142130]'
+                      ? 'bg-brand text-white border border-brand-border'
+                      : 'text-muted hover:bg-raised hover:text-ink'
                   }`}
                 >
                   All groups
@@ -686,8 +686,8 @@ export default function App() {
                     onClick={() => setEventGroupId(group.id)}
                     className={`px-2.5 py-1 text-xs font-medium rounded-md whitespace-nowrap ${
                       eventGroupId === group.id
-                        ? 'bg-[#2546A6] text-white'
-                        : 'text-[#526478] hover:bg-[#EDF2F7] hover:text-[#142130]'
+                        ? 'bg-brand text-white border border-brand-border'
+                        : 'text-muted hover:bg-raised hover:text-ink'
                     }`}
                   >
                     {group.shortText}
@@ -703,8 +703,8 @@ export default function App() {
                 aria-pressed={hideCommentary}
                 className={`px-2 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
                   hideCommentary
-                    ? 'bg-[#0F766E] text-white'
-                    : 'text-[#64748B] hover:text-[#142130]'
+                    ? 'bg-brand text-white border border-brand-border'
+                    : 'text-muted hover:text-ink'
                 }`}
               >
                 {hideCommentary ? 'Commentary hidden' : 'Hide commentary'}
@@ -722,8 +722,8 @@ export default function App() {
                   onClick={() => setStatusFilter(st.key)}
                   className={`px-2 py-1 rounded-md text-xs font-medium transition-colors ${
                     statusFilter === st.key
-                      ? 'bg-[#EDF2F7] text-[#142130] font-semibold'
-                      : 'text-[#64748B] hover:text-[#142130]'
+                      ? 'bg-raised text-ink font-semibold'
+                      : 'text-muted hover:text-ink'
                   }`}
                 >
                   {st.label}
@@ -735,13 +735,13 @@ export default function App() {
 
         {/* Loading / Error States */}
         {loading && (
-          <div className="bg-white border border-[#DDE4EC] rounded-xl p-10 text-center text-sm text-[#526478]">
+          <div className="bg-surface border border-line rounded-xl p-10 text-center text-sm text-muted">
             Loading market timeline and entity graph...
           </div>
         )}
 
         {error && !loading && (
-          <div className="bg-[#FFF1F2] border border-[#FECDD3] rounded-xl p-4 text-sm text-[#9F1239]">
+          <div className="bg-surface border border-loss rounded-xl p-4 text-sm text-ink">
             {error}
           </div>
         )}

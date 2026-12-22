@@ -16,14 +16,15 @@ import {
   type LightweightSeriesApi,
 } from '../lib/lightweight-charts-loader';
 import { formatEasternClock } from '../lib/time-format';
+import { CHROME_PALETTE } from '../lib/chrome-palette';
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 const MAX_HOURLY_SPAN_MS = 180 * DAY_MS;
-const TEAL = '#0F766E';
-const INDIGO = '#2546A6';
-const SLATE = '#142130';
-const BAND_FILL = 'rgba(15, 118, 110, 0.16)';
+const TEAL = '#2DD4BF';
+const LINE = '#60A5FA';
+const MARKER = '#5EEAD4';
+const BAND_FILL = 'rgba(45, 212, 191, 0.18)';
 
 export interface OverlaySeries {
   ticker: string;
@@ -242,19 +243,19 @@ export const PriceChart: React.FC<PriceChartProps> = ({
         chart = lib.createChart(canvasRef.current, {
           autoSize: true,
           layout: {
-            background: { type: lib.ColorType.Solid, color: '#FFFFFF' },
-            textColor: '#526478',
+            background: { type: lib.ColorType.Solid, color: CHROME_PALETTE.inset },
+            textColor: CHROME_PALETTE.muted,
             fontFamily: 'JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, monospace',
             fontSize: 11,
             attributionLogo: true,
           },
           grid: {
-            vertLines: { color: '#EDF2F7' },
-            horzLines: { color: '#EDF2F7' },
+            vertLines: { color: CHROME_PALETTE.line },
+            horzLines: { color: CHROME_PALETTE.line },
           },
-          rightPriceScale: { borderColor: '#DDE4EC' },
+          rightPriceScale: { borderColor: CHROME_PALETTE.line },
           timeScale: {
-            borderColor: '#DDE4EC',
+            borderColor: CHROME_PALETTE.line,
             timeVisible: true,
             secondsVisible: false,
             // Leave room so the last ET day label is not covered by the price scale.
@@ -285,8 +286,8 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           },
           crosshair: {
             mode: lib.CrosshairMode.Normal,
-            vertLine: { color: '#94A3B8', width: 1, labelBackgroundColor: SLATE },
-            horzLine: { color: '#94A3B8', width: 1, labelBackgroundColor: INDIGO },
+            vertLine: { color: CHROME_PALETTE.line, width: 1, labelBackgroundColor: CHROME_PALETTE.raised },
+            horzLine: { color: CHROME_PALETTE.line, width: 1, labelBackgroundColor: CHROME_PALETTE.brand },
           },
           handleScroll: {
             mouseWheel: true,
@@ -301,7 +302,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           },
         });
         const series = chart.addSeries(lib.LineSeries, {
-          color: INDIGO,
+          color: LINE,
           lineWidth: 2,
           priceLineVisible: false,
           lastValueVisible: true,
@@ -379,7 +380,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           windowMaxMs
         );
         const line = chart.addSeries(lib.LineSeries, {
-          color: index === 0 ? TEAL : SLATE,
+          color: index === 0 ? TEAL : CHROME_PALETTE.muted,
           lineWidth: 2,
           priceLineVisible: false,
           lastValueVisible: false,
@@ -409,7 +410,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           time: toUnix(timeMs),
           position: 'aboveBar',
           shape: 'circle',
-          color: marker.eventId === selectedEventId ? SLATE : TEAL,
+          color: marker.eventId === selectedEventId ? CHROME_PALETTE.ink : MARKER,
           // Short text only, and only on the selected marker, so labels cannot overlap.
           // The selected short label is drawn in HTML so it can stay inside a narrow plot.
           text: '',
@@ -561,15 +562,15 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     : `Coinbase BTC/USD price chart. ${rangeLabel}. Drag to pan, scroll or pinch to zoom.`;
 
   return (
-    <div ref={hostRef} id="price-chart" className="bg-white" data-testid="price-chart">
-      <div className="flex items-center justify-between gap-3 px-4 pt-2 text-[11px] text-[#526478]">
+    <div ref={hostRef} id="price-chart" className="bg-surface" data-testid="price-chart">
+      <div className="flex items-center justify-between gap-3 px-4 pt-2 text-[11px] text-muted">
         <p id={labelId} className="font-mono tabular-nums">
           <span data-testid="price-chart-range">{rangeLabel}</span>
-          <span className="mx-1.5 text-[#CBD5E1]" aria-hidden="true">
+          <span className="mx-1.5 text-muted" aria-hidden="true">
             ·
           </span>
           <span data-testid="price-chart-interval">{selected.interval}</span>
-          <span className="mx-1.5 text-[#CBD5E1]" aria-hidden="true">
+          <span className="mx-1.5 text-muted" aria-hidden="true">
             ·
           </span>
           <span className="tabular-nums">{selected.bars.length} bars</span>
@@ -579,7 +580,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           href="https://www.tradingview.com/"
           target="_blank"
           rel="noopener noreferrer"
-          className="shrink-0 font-medium text-[#2546A6] underline-offset-2 hover:underline"
+          className="shrink-0 font-medium text-link underline-offset-2 hover:underline"
         >
           Charting by TradingView
         </a>
@@ -610,7 +611,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           onTouchMove={() => {
             userAdjustedRef.current = true;
           }}
-          className="h-full w-full touch-pan-y outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E] focus-visible:ring-offset-2"
+          className="h-full w-full touch-pan-y outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2"
         />
         <div className="pointer-events-none absolute inset-0" aria-hidden="true">
           {placed.bands.map((band) => (
@@ -650,7 +651,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
               <div
                 key={`label-${marker.eventId}`}
                 data-testid="price-chart-marker-label"
-                className="pointer-events-none absolute z-10 rounded bg-white/90 px-1 text-center text-[10px] leading-tight text-[#142130]"
+                className="pointer-events-none absolute z-10 rounded bg-surface/90 px-1 text-center text-[10px] leading-tight text-ink"
                 style={{ left, top, width: labelWidth }}
               >
                 {marker.label}
@@ -661,17 +662,17 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           <div
             role="status"
             data-testid="price-chart-tooltip"
-            className="pointer-events-none absolute top-2 z-20 max-w-[220px] rounded-md border border-[#DDE4EC] bg-white px-2 py-1 text-[11px] text-[#142130] shadow-sm"
+            className="pointer-events-none absolute top-2 z-20 max-w-[220px] rounded-md border border-line bg-raised px-2 py-1 text-[11px] text-ink shadow-sm"
             style={{ left: Math.max(8, Math.min(tooltip.x, (canvasRef.current?.clientWidth ?? 240) - 180)) }}
           >
             <p className="font-medium leading-snug">{tooltip.label}</p>
-            <p className="font-mono tabular-nums text-[#526478]">{tooltip.time}</p>
+            <p className="font-mono tabular-nums text-muted">{tooltip.time}</p>
           </div>
         ) : null}
       </div>
 
       {loadError ? (
-        <p role="alert" className="px-4 py-2 text-xs text-[#526478]">
+        <p role="alert" className="px-4 py-2 text-xs text-muted">
           {loadError}
         </p>
       ) : null}

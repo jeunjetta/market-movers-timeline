@@ -80,10 +80,10 @@ interface PositionedEdge {
 }
 
 const ENTITY_TYPE_STYLE: Record<EntityKind, { tag: string; color: string; bg: string }> = {
-  organisation: { tag: 'ORG', color: '#2546A6', bg: '#F8FAFF' },
-  person: { tag: 'PERSON', color: '#0F766E', bg: '#F4FBF9' },
-  regulator: { tag: 'REGULATOR', color: '#6D28D9', bg: '#FAF7FF' },
-  market_group: { tag: 'GROUP', color: '#475569', bg: '#F8FAFC' },
+  organisation: { tag: 'ORG', color: '#60A5FA', bg: '#252C36' },
+  person: { tag: 'PERSON', color: '#2DD4BF', bg: '#252C36' },
+  regulator: { tag: 'REGULATOR', color: '#C4B5FD', bg: '#252C36' },
+  market_group: { tag: 'GROUP', color: '#C5D0DC', bg: '#2A313B' },
 };
 
 function edgeStrokeColor(type: RelationType): string {
@@ -93,21 +93,21 @@ function edgeStrokeColor(type: RelationType): string {
     case 'amplified':
       return '#9F1239';
     case 'preceded':
-      return '#475569';
+      return '#9AA8B8';
     case 'mitigated':
-      return '#0F766E';
+      return '#2DD4BF';
     case 'affiliated_with':
-      return '#2546A6';
+      return '#60A5FA';
     case 'acquaintance_of':
-      return '#0E7490';
+      return '#67E8F9';
     case 'competes_with':
       return '#BE123C';
     case 'collaborates_with':
-      return '#0F766E';
+      return '#2DD4BF';
     case 'occurred_on':
-      return '#94A3B8';
+      return '#9AA8B8';
     case 'involves':
-      return '#64748B';
+      return '#C5D0DC';
     case 'in_response_to':
     case 'in_anticipation_of':
     case 'friend_of':
@@ -116,7 +116,7 @@ function edgeStrokeColor(type: RelationType): string {
     case 'cites':
     case 'member_of':
     case 'triggered_by':
-      return '#475569';
+      return '#9AA8B8';
   }
 }
 
@@ -299,7 +299,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
         h: isFocus ? 74 : 66,
         title: formatShortDate(dateStr),
         subtitle: `${sameDayCount} ${sameDayCount === 1 ? 'event' : 'events'} on US Eastern date`,
-        accentColor: '#334155',
+        accentColor: '#C5D0DC',
         tag: 'DATE NODE',
         isFocus,
         dateStr,
@@ -376,7 +376,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
             to: card,
             type: 'involves',
             label: 'Involved in',
-            color: '#64748B',
+            color: '#C5D0DC',
             dashed: true,
             directed: true,
           });
@@ -405,7 +405,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
             to: card,
             type: 'occurred_on',
             label: 'Occurred on',
-            color: '#64748B',
+            color: '#C5D0DC',
             directed: false,
           });
         });
@@ -424,7 +424,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
             to: focusCard,
             type: 'involves',
             label: 'Active on date',
-            color: '#94A3B8',
+            color: '#9AA8B8',
             dashed: true,
             directed: false,
           });
@@ -505,7 +505,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
             to: focusCard,
             type: 'occurred_on',
             label: 'Date node',
-            color: '#94A3B8',
+            color: '#9AA8B8',
             dashed: true,
             directed: false,
           });
@@ -529,7 +529,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
             to: focusCard,
             type: 'preceded',
             label: 'Shared actor',
-            color: '#94A3B8',
+            color: '#9AA8B8',
             dashed: true,
             directed: true,
           });
@@ -581,7 +581,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
             to: tCard,
             type: 'preceded',
             label: 'Shared actor',
-            color: '#94A3B8',
+            color: '#9AA8B8',
             dashed: true,
             directed: true,
           });
@@ -593,7 +593,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
             to: eCard,
             type: 'involves',
             label: 'Involves',
-            color: '#64748B',
+            color: '#C5D0DC',
             dashed: true,
             directed: false,
           });
@@ -865,14 +865,14 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
   const viewH = compact ? 430 : 540;
 
   return (
-    <section className="flex flex-col bg-white border border-[#DDE4EC] rounded-xl overflow-hidden">
+    <section className="flex flex-col bg-surface border border-line rounded-xl overflow-hidden">
       {/* Institutional Graph Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 border-b border-[#E5ECF2] bg-[#FAFBFD]">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 border-b border-line bg-inset">
         <div className="min-w-0">
-          <h2 className="text-sm font-semibold text-[#142130] tracking-tight">
+          <h2 className="text-sm font-semibold text-ink tracking-tight">
             Knowledge & Causal Network
           </h2>
-          <p className="text-xs text-[#5A6D82] tabular-nums">
+          <p className="text-xs text-muted tabular-nums">
             {scope === 'ego'
               ? selectedEntityName
                 ? `Focused on entity: ${selectedEntityName}`
@@ -887,7 +887,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
 
         <div className="flex flex-wrap items-center gap-2">
           {/* Scope Mode Switcher */}
-          <div className="inline-flex items-center p-0.5 bg-[#EDF2F7] rounded-lg">
+          <div className="inline-flex items-center p-0.5 bg-raised rounded-lg">
             <button
               type="button"
               onClick={() => {
@@ -896,8 +896,8 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
               }}
               className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                 scope === 'ego'
-                  ? 'bg-white text-[#142130] shadow-xs'
-                  : 'text-[#526478] hover:text-[#142130]'
+                  ? 'bg-surface text-ink shadow-xs'
+                  : 'text-muted hover:text-ink'
               }`}
             >
               <Network className="w-3.5 h-3.5" />
@@ -911,8 +911,8 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
               }}
               className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                 scope === 'entities'
-                  ? 'bg-white text-[#142130] shadow-xs'
-                  : 'text-[#526478] hover:text-[#142130]'
+                  ? 'bg-surface text-ink shadow-xs'
+                  : 'text-muted hover:text-ink'
               }`}
             >
               <Users className="w-3.5 h-3.5" />
@@ -926,8 +926,8 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
               }}
               className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                 scope === 'chains'
-                  ? 'bg-white text-[#142130] shadow-xs'
-                  : 'text-[#526478] hover:text-[#142130]'
+                  ? 'bg-surface text-ink shadow-xs'
+                  : 'text-muted hover:text-ink'
               }`}
             >
               <GitBranch className="w-3.5 h-3.5" />
@@ -936,12 +936,12 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
           </div>
 
           {/* Zoom Controls */}
-          <div className="inline-flex items-center border border-[#DDE4EC] rounded-lg bg-white overflow-hidden">
+          <div className="inline-flex items-center border border-line rounded-lg bg-surface overflow-hidden">
             <button
               type="button"
               aria-label="Zoom out graph"
               onClick={() => setZoom((z) => Math.max(0.55, Number((z - 0.15).toFixed(2))))}
-              className="p-1.5 text-[#526478] hover:bg-[#F1F5F9] hover:text-[#142130]"
+              className="p-1.5 text-muted hover:bg-raised hover:text-ink"
             >
               <ZoomOut className="w-3.5 h-3.5" />
             </button>
@@ -949,7 +949,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
               type="button"
               aria-label="Zoom in graph"
               onClick={() => setZoom((z) => Math.min(1.6, Number((z + 0.15).toFixed(2))))}
-              className="p-1.5 text-[#526478] hover:bg-[#F1F5F9] hover:text-[#142130] border-l border-[#EDF1F5]"
+              className="p-1.5 text-muted hover:bg-raised hover:text-ink border-l border-line"
             >
               <ZoomIn className="w-3.5 h-3.5" />
             </button>
@@ -957,7 +957,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
               type="button"
               aria-label="Reset graph view"
               onClick={resetView}
-              className="p-1.5 text-[#526478] hover:bg-[#F1F5F9] hover:text-[#142130] border-l border-[#EDF1F5]"
+              className="p-1.5 text-muted hover:bg-raised hover:text-ink border-l border-line"
             >
               <Maximize2 className="w-3.5 h-3.5" />
             </button>
@@ -966,7 +966,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
       </div>
 
       {/* Sub-bar: Layer toggles & concise legend */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-[#EDF1F5] bg-white text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-line bg-surface text-xs">
         <div className="flex flex-wrap items-center gap-2">
           {scope === 'ego' && (
             <>
@@ -975,8 +975,8 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
                 onClick={() => setShowDates((v) => !v)}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-medium transition-colors ${
                   showDates
-                    ? 'bg-[#F1F5F9] border-[#CBD5E1] text-[#142130]'
-                    : 'bg-white border-[#E2E8F0] text-[#64748B]'
+                    ? 'bg-raised border-line text-ink'
+                    : 'bg-surface border-line text-muted'
                 }`}
               >
                 <Calendar className="w-3 h-3" />
@@ -987,8 +987,8 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
                 onClick={() => setShowEntities((v) => !v)}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-medium transition-colors ${
                   showEntities
-                    ? 'bg-[#F1F5F9] border-[#CBD5E1] text-[#142130]'
-                    : 'bg-white border-[#E2E8F0] text-[#64748B]'
+                    ? 'bg-raised border-line text-ink'
+                    : 'bg-surface border-line text-muted'
                 }`}
               >
                 <Building2 className="w-3 h-3" />
@@ -1013,8 +1013,8 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
                   onClick={() => setEntityFilter(item.key)}
                   className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors ${
                     entityFilter === item.key
-                      ? 'bg-[#142130] text-white'
-                      : 'text-[#526478] hover:bg-[#EDF2F7]'
+                      ? 'bg-brand text-white border border-brand-border'
+                      : 'text-muted hover:bg-raised'
                   }`}
                 >
                   {item.label}
@@ -1024,23 +1024,23 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
           )}
 
           {scope === 'chains' && (
-            <span className="text-[11px] text-[#526478]">
+            <span className="text-[11px] text-muted">
               Chronological left-to-right sequence · drag canvas to pan
             </span>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#526478]">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
           <span className="inline-flex items-center gap-1.5">
             <span className="w-2.5 h-0.5 bg-[#BE123C]" />
             Triggered / Competes
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-0.5 bg-[#2546A6]" />
+            <span className="w-2.5 h-0.5 bg-[#60A5FA]" />
             Affiliated Org
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-0.5 bg-[#0F766E]" />
+            <span className="w-2.5 h-0.5 bg-[#2DD4BF]" />
             Countered / Partners
           </span>
         </div>
@@ -1048,7 +1048,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
 
       {/* Crisp Pan & Zoom Architectural SVG Canvas */}
       <div
-        className="relative w-full overflow-hidden bg-[#F8FAFC] cursor-grab active:cursor-grabbing select-none"
+        className="relative w-full overflow-hidden bg-inset cursor-grab active:cursor-grabbing select-none"
         style={{ height: `${viewH}px` }}
         onMouseDown={(e) => {
           dragRef.current = {
@@ -1082,7 +1082,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
           <defs>
             {/* Subtle architectural dot grid */}
             <pattern id="archGrid" width="24" height="24" patternUnits="userSpaceOnUse">
-              <circle cx="1" cy="1" r="0.8" fill="#CBD5E1" opacity="0.65" />
+              <circle cx="1" cy="1" r="0.8" fill="#8B9AAB" opacity="0.65" />
             </pattern>
             <marker
               id="arrowRose"
@@ -1104,7 +1104,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
               markerHeight="5.5"
               orient="auto"
             >
-              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#0F766E" />
+              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#2DD4BF" />
             </marker>
             <marker
               id="arrowSlate"
@@ -1115,7 +1115,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
               markerHeight="5.5"
               orient="auto"
             >
-              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#64748B" />
+              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#9AA8B8" />
             </marker>
           </defs>
 
@@ -1126,7 +1126,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
           >
             {/* Column Headers in Entities mode */}
             {scope === 'entities' && (
-              <g pointerEvents="none" className="font-mono text-[10px] uppercase tracking-wider fill-[#64748B]">
+              <g pointerEvents="none" className="font-mono text-[10px] uppercase tracking-wider fill-muted">
                 <text x={165} y={26} textAnchor="middle">
                   People & Figures
                 </text>
@@ -1152,7 +1152,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
               const markerEnd = edge.directed
                 ? edge.color === '#BE123C' || edge.color === '#9F1239'
                   ? 'url(#arrowRose)'
-                  : edge.color === '#0F766E'
+                  : edge.color === '#2DD4BF'
                     ? 'url(#arrowTeal)'
                     : 'url(#arrowSlate)'
                 : undefined;
@@ -1186,10 +1186,10 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
                       x={midX}
                       y={midY}
                       textAnchor="middle"
-                      className="font-mono text-[9.5px] font-medium fill-[#334155]"
+                      className="font-mono text-[9.5px] font-medium fill-muted"
                       style={{
                         paintOrder: 'stroke',
-                        stroke: '#F8FAFC',
+                        stroke: '#1A2028',
                         strokeWidth: 4,
                         strokeLinejoin: 'round',
                       }}
@@ -1210,18 +1210,18 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
 
               const cardBg =
                 card.isFocus
-                  ? '#FFFFFF'
+                  ? '#2A313B'
                   : card.kind === 'date'
-                    ? '#F1F5F9'
+                    ? '#252C36'
                     : card.kind === 'entity'
                       ? ENTITY_TYPE_STYLE[card.entityType ?? 'organisation'].bg
-                      : '#FFFFFF';
+                      : '#252C36';
 
               const borderColor = card.isFocus
                 ? card.accentColor
                 : isHovered
-                  ? '#142130'
-                  : '#CBD5E1';
+                  ? '#F3F6FA'
+                  : '#8B9AAB';
               const eventTip =
                 card.kind === 'event' && card.eventRef
                   ? moverShortTooltip(card.eventRef)
@@ -1265,7 +1265,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
                       width={card.w}
                       height={card.h}
                       rx={6}
-                      fill="#0F172A"
+                      fill="#0B1016"
                       opacity={0.07}
                     />
                   )}
@@ -1293,7 +1293,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
                     x={left + 22}
                     y={top + 17}
                     className={`font-mono text-[10px] font-semibold tracking-tight ${
-                      card.kind === 'event' ? 'fill-[#334155]' : 'uppercase tracking-wider fill-[#64748B]'
+                      card.kind === 'event' ? 'fill-muted' : 'uppercase tracking-wider fill-muted'
                     }`}
                   >
                     {card.tag}
@@ -1306,10 +1306,10 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
                       textAnchor="end"
                       className={`font-mono text-[10px] font-semibold tabular-nums ${
                         card.metaRightTone === 'neg'
-                          ? 'fill-[#BE123C]'
+                          ? 'fill-[#FDA4AF]'
                           : card.metaRightTone === 'pos'
-                            ? 'fill-[#0F766E]'
-                            : 'fill-[#475569]'
+                            ? 'fill-link'
+                            : 'fill-muted'
                       }`}
                     >
                       {card.metaRight}
@@ -1321,7 +1321,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
                     x={left + 11}
                     y={top + 35}
                     className={`text-[11.5px] ${
-                      card.isFocus ? 'font-bold fill-[#0F172A]' : 'font-semibold fill-[#1E293B]'
+                      card.isFocus ? 'font-bold fill-ink' : 'font-semibold fill-ink'
                     }`}
                   >
                     {line1}
@@ -1330,7 +1330,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
                     <text
                       x={left + 11}
                       y={top + 49}
-                      className="text-[11px] font-medium fill-[#334155]"
+                      className="text-[11px] font-medium fill-muted"
                     >
                       {line2}
                     </text>
@@ -1340,7 +1340,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
                   <text
                     x={left + 11}
                     y={top + card.h - 10}
-                    className="font-mono text-[9.5px] fill-[#64748B]"
+                    className="font-mono text-[9.5px] fill-muted"
                   >
                     {truncateText(card.subtitle, card.isFocus ? 36 : 33)}
                   </text>
@@ -1351,8 +1351,8 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
         </svg>
 
         {/* Bottom-left helper chip */}
-        <div className="pointer-events-none absolute bottom-2.5 left-3 flex items-center gap-2 text-[11px] text-[#526478] bg-white/90 backdrop-blur-xs border border-[#E2E8F0] rounded-md px-2.5 py-1">
-          <User className="w-3 h-3 text-[#0F766E]" />
+        <div className="pointer-events-none absolute bottom-2.5 left-3 flex items-center gap-2 text-[11px] text-muted bg-surface/90 backdrop-blur-xs border border-line rounded-md px-2.5 py-1">
+          <User className="w-3 h-3 text-link" />
           <span>Click any card to pivot network · Drag canvas to pan</span>
         </div>
       </div>

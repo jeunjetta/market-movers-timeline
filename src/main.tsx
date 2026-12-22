@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import { markClerkActive, readClerkPublishableKey } from './lib/api-auth';
+import { CHROME_PALETTE } from './lib/chrome-palette';
 import './index.css';
 
 const bakedKey = readClerkPublishableKey(
@@ -11,16 +12,16 @@ const bakedKey = readClerkPublishableKey(
 
 const clerkAppearance = {
   variables: {
-    colorPrimary: '#0F766E',
-    colorBackground: '#FFFFFF',
-    colorText: '#142130',
-    colorTextSecondary: '#526478',
-    colorInputBackground: '#F8FAFC',
-    colorInputText: '#142130',
-    colorDanger: '#2546A6',
-    colorSuccess: '#0F766E',
-    colorWarning: '#526478',
-    colorNeutral: '#64748B',
+    colorPrimary: CHROME_PALETTE.brand,
+    colorBackground: CHROME_PALETTE.surface,
+    colorText: CHROME_PALETTE.ink,
+    colorTextSecondary: CHROME_PALETTE.muted,
+    colorInputBackground: CHROME_PALETTE.inset,
+    colorInputText: CHROME_PALETTE.ink,
+    colorDanger: CHROME_PALETTE.brand,
+    colorSuccess: CHROME_PALETTE.link,
+    colorWarning: CHROME_PALETTE.muted,
+    colorNeutral: CHROME_PALETTE.line,
     borderRadius: '0.5rem',
     fontFamily: 'DM Sans, system-ui, sans-serif',
   },

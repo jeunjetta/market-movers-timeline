@@ -265,16 +265,16 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F172A]/45 backdrop-blur-xs p-4">
-      <div className="w-full max-w-2xl bg-white border border-[#DDE4EC] rounded-xl shadow-xl overflow-hidden flex flex-col max-h-[88vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-inset/80 backdrop-blur-xs p-4">
+      <div className="w-full max-w-2xl bg-surface border border-line rounded-xl shadow-xl overflow-hidden flex flex-col max-h-[88vh]">
         {/* Modal Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-[#E5ECF2] bg-[#FAFBFD]">
-          <div className="flex items-center gap-1 bg-[#EDF2F7] p-0.5 rounded-lg">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-line bg-inset">
+          <div className="flex items-center gap-1 bg-raised p-0.5 rounded-lg">
             <button
               type="button"
               onClick={() => setTab('research')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
-                tab === 'research' ? 'bg-white text-[#142130] shadow-xs' : 'text-[#526478]'
+                tab === 'research' ? 'bg-surface text-ink shadow-xs' : 'text-muted'
               }`}
             >
               <Globe className="w-3.5 h-3.5" />
@@ -284,7 +284,7 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
               type="button"
               onClick={() => setTab('manual')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
-                tab === 'manual' ? 'bg-white text-[#142130] shadow-xs' : 'text-[#526478]'
+                tab === 'manual' ? 'bg-surface text-ink shadow-xs' : 'text-muted'
               }`}
             >
               <Plus className="w-3.5 h-3.5" />
@@ -294,7 +294,7 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
               type="button"
               onClick={() => setTab('sync')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
-                tab === 'sync' ? 'bg-white text-[#142130] shadow-xs' : 'text-[#526478]'
+                tab === 'sync' ? 'bg-surface text-ink shadow-xs' : 'text-muted'
               }`}
             >
               <FileSpreadsheet className="w-3.5 h-3.5" />
@@ -305,7 +305,7 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close dialog"
-            className="p-1 text-[#64748B] hover:text-[#142130]"
+            className="p-1 text-muted hover:text-ink"
           >
             <X className="w-4 h-4" />
           </button>
@@ -316,7 +316,7 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
           {tab === 'research' && (
             <div className="space-y-4">
               <div>
-                <p className="text-xs text-[#526478] mb-2">
+                <p className="text-xs text-muted mb-2">
                   Search real-time news or historical market catalysts online, review sourced metrics,
                   and insert directly into the timeline and entity graph.
                 </p>
@@ -328,19 +328,19 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                   className="flex gap-2"
                 >
                   <div className="relative flex-1">
-                    <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2" />
+                    <Search className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       value={query}
                       onChange={(e) => setQuery(e.target.value)}
                       placeholder="Ask about any market catalyst, hack, rate decision, or actor..."
-                      className="w-full pl-9 pr-3 py-2 text-sm border border-[#CBD5E1] rounded-lg focus:outline-none focus:border-[#0F766E]"
+                      className="w-full pl-9 pr-3 py-2 text-sm border border-line rounded-lg focus:outline-none focus:border-brand-border"
                     />
                   </div>
                   <button
                     type="submit"
                     disabled={searching || !query.trim()}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-brand text-white border border-brand-border rounded-lg hover:bg-brand-hover disabled:opacity-50"
                   >
                     {searching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Search'}
                   </button>
@@ -352,7 +352,7 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                       key={ex}
                       type="button"
                       onClick={() => void runSearch(ex)}
-                      className="text-[11px] text-[#526478] hover:text-[#0F766E] bg-[#F8FAFC] border border-[#E2E8F0] rounded-md px-2 py-1"
+                      className="text-[11px] text-muted hover:text-link bg-inset border border-line rounded-md px-2 py-1"
                     >
                       {ex}
                     </button>
@@ -361,25 +361,25 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
               </div>
 
               {researchError && (
-                <div className="p-3 rounded-lg bg-[#FFF1F2] border border-[#FECDD3] text-xs text-[#9F1239]">
+                <div className="p-3 rounded-lg bg-surface border border-loss text-xs text-ink">
                   {researchError}
                 </div>
               )}
 
               {result && (
                 <div className="space-y-4">
-                  <div className="p-3.5 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0]">
-                    <h3 className="text-xs font-semibold text-[#142130] mb-1">Web Briefing</h3>
-                    <p className="text-xs text-[#334155] leading-relaxed">{result.answer}</p>
+                  <div className="p-3.5 rounded-lg bg-inset border border-line">
+                    <h3 className="text-xs font-semibold text-ink mb-1">Web Briefing</h3>
+                    <p className="text-xs text-ink leading-relaxed">{result.answer}</p>
                     {result.sources.length > 0 && (
-                      <div className="flex flex-wrap gap-x-3 gap-y-1 mt-2 pt-2 border-t border-[#E2E8F0]">
+                      <div className="flex flex-wrap gap-x-3 gap-y-1 mt-2 pt-2 border-t border-line">
                         {result.sources.slice(0, 5).map((s, idx) => (
                           <a
                             key={idx}
                             href={s.url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-[11px] text-[#2546A6] hover:underline"
+                            className="inline-flex items-center gap-1 text-[11px] text-link hover:underline"
                           >
                             <ExternalLink className="w-3 h-3" />
                             {s.title}
@@ -391,7 +391,7 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
 
                   {result.candidates.length > 0 && (
                     <div className="space-y-2.5">
-                      <h3 className="text-xs font-semibold uppercase tracking-wider text-[#526478]">
+                      <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">
                         Propose for review ({result.candidates.length})
                       </h3>
                       {result.candidates.map((cand, idx) => {
@@ -399,11 +399,11 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                         return (
                           <div
                             key={idx}
-                            className="p-3.5 rounded-lg border border-[#DDE4EC] bg-white space-y-2"
+                            className="p-3.5 rounded-lg border border-line bg-surface space-y-2"
                           >
                             <div className="flex items-start justify-between gap-3">
                               <div>
-                                <div className="flex items-center gap-2 text-[11px] font-mono text-[#526478]">
+                                <div className="flex items-center gap-2 text-[11px] font-mono text-muted">
                                   <span>{cand.date}</span>
                                   <span>·</span>
                                   <span>{categoryMeta(cand.category).shortLabel}</span>
@@ -418,7 +418,7 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                                       <span>·</span>
                                       <span
                                         className={
-                                          cand.btcMove24hPct < 0 ? 'text-[#BE123C]' : 'text-[#0F766E]'
+                                          cand.btcMove24hPct < 0 ? 'move-loss' : 'text-link'
                                         }
                                       >
                                         24h {formatPct(cand.btcMove24hPct)}
@@ -426,7 +426,7 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                                     </>
                                   )}
                                 </div>
-                                <h4 className="text-sm font-semibold text-[#142130] mt-0.5">
+                                <h4 className="text-sm font-semibold text-ink mt-0.5">
                                   {cand.title}
                                 </h4>
                               </div>
@@ -436,8 +436,8 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                                 onClick={() => void addCandidate(cand)}
                                 className={`shrink-0 inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-md ${
                                   isAdded
-                                    ? 'bg-[#EDF7F6] text-[#0F766E]'
-                                    : 'bg-[#0F766E] text-white hover:bg-[#115E59]'
+                                    ? 'bg-raised text-link'
+                                    : 'bg-brand text-white border border-brand-border hover:bg-brand-hover'
                                 }`}
                               >
                                 {isAdded ? (
@@ -453,9 +453,9 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                                 )}
                               </button>
                             </div>
-                            <p className="text-xs text-[#475569] leading-relaxed">{cand.summary}</p>
+                            <p className="text-xs text-muted leading-relaxed">{cand.summary}</p>
                             {cand.entities.length > 0 && (
-                              <div className="text-[11px] text-[#526478]">
+                              <div className="text-[11px] text-muted">
                                 Entities: {cand.entities.join(', ')}
                               </div>
                             )}
@@ -474,7 +474,7 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
             <form onSubmit={handleManualSubmit} className="space-y-3.5">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium text-[#334155] mb-1">
+                  <label className="block text-xs font-medium text-ink mb-1">
                     Event Title *
                   </label>
                   <input
@@ -483,11 +483,11 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     placeholder="e.g., FOMC holds rates steady at 3.75%"
-                    className="w-full px-3 py-2 text-xs border border-[#CBD5E1] rounded-lg"
+                    className="w-full px-3 py-2 text-xs border border-line rounded-lg"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[#334155] mb-1">
+                  <label className="block text-xs font-medium text-ink mb-1">
                     UTC Date *
                   </label>
                   <input
@@ -495,18 +495,18 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                     type="date"
                     value={date}
                     onChange={(e) => setDate(e.target.value)}
-                    className="w-full px-3 py-2 text-xs font-mono border border-[#CBD5E1] rounded-lg"
+                    className="w-full px-3 py-2 text-xs font-mono border border-line rounded-lg"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <div>
-                  <label className="block text-xs font-medium text-[#334155] mb-1">Category</label>
+                  <label className="block text-xs font-medium text-ink mb-1">Category</label>
                   <select
                     value={category}
                     onChange={(e) => setCategory(e.target.value as MarketEventCategory)}
-                    className="w-full px-2.5 py-2 text-xs border border-[#CBD5E1] rounded-lg bg-white"
+                    className="w-full px-2.5 py-2 text-xs border border-line rounded-lg bg-surface"
                   >
                     {Object.values(CATEGORY_META).map((c) => (
                       <option key={c.key} value={c.key}>
@@ -516,11 +516,11 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[#334155] mb-1">Direction</label>
+                  <label className="block text-xs font-medium text-ink mb-1">Direction</label>
                   <select
                     value={impactDirection}
                     onChange={(e) => setImpactDirection(e.target.value as ImpactDirection)}
-                    className="w-full px-2.5 py-2 text-xs border border-[#CBD5E1] rounded-lg bg-white"
+                    className="w-full px-2.5 py-2 text-xs border border-line rounded-lg bg-surface"
                   >
                     <option value="negative">Negative / Risk-Off</option>
                     <option value="positive">Positive / Catalyst</option>
@@ -528,11 +528,11 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[#334155] mb-1">Status</label>
+                  <label className="block text-xs font-medium text-ink mb-1">Status</label>
                   <select
                     value={status}
                     onChange={(e) => setStatus(e.target.value as EventStatus)}
-                    className="w-full px-2.5 py-2 text-xs border border-[#CBD5E1] rounded-lg bg-white"
+                    className="w-full px-2.5 py-2 text-xs border border-line rounded-lg bg-surface"
                   >
                     <option value="occurred">Occurred</option>
                     <option value="scheduled">Scheduled</option>
@@ -541,11 +541,11 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[#334155] mb-1">Confidence</label>
+                  <label className="block text-xs font-medium text-ink mb-1">Confidence</label>
                   <select
                     value={confidence}
                     onChange={(e) => setConfidence(e.target.value as ConfidenceLevel)}
-                    className="w-full px-2.5 py-2 text-xs border border-[#CBD5E1] rounded-lg bg-white"
+                    className="w-full px-2.5 py-2 text-xs border border-line rounded-lg bg-surface"
                   >
                     <option value="fact">Fact</option>
                     <option value="reported">Reported</option>
@@ -556,7 +556,7 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <div>
-                  <label className="block text-xs font-medium text-[#334155] mb-1">
+                  <label className="block text-xs font-medium text-ink mb-1">
                     BTC Spot ($)
                   </label>
                   <input
@@ -565,11 +565,11 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                     value={btcPrice}
                     onChange={(e) => setBtcPrice(e.target.value)}
                     placeholder="e.g. 52400"
-                    className="w-full px-2.5 py-2 text-xs font-mono border border-[#CBD5E1] rounded-lg"
+                    className="w-full px-2.5 py-2 text-xs font-mono border border-line rounded-lg"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[#334155] mb-1">
+                  <label className="block text-xs font-medium text-ink mb-1">
                     1h BTC Δ (%)
                   </label>
                   <input
@@ -578,11 +578,11 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                     value={btcMove1h}
                     onChange={(e) => setBtcMove1h(e.target.value)}
                     placeholder="-1.4"
-                    className="w-full px-2.5 py-2 text-xs font-mono border border-[#CBD5E1] rounded-lg"
+                    className="w-full px-2.5 py-2 text-xs font-mono border border-line rounded-lg"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[#334155] mb-1">
+                  <label className="block text-xs font-medium text-ink mb-1">
                     24h BTC Δ (%)
                   </label>
                   <input
@@ -591,17 +591,17 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                     value={btcMove24h}
                     onChange={(e) => setBtcMove24h(e.target.value)}
                     placeholder="-5.8"
-                    className="w-full px-2.5 py-2 text-xs font-mono border border-[#CBD5E1] rounded-lg"
+                    className="w-full px-2.5 py-2 text-xs font-mono border border-line rounded-lg"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[#334155] mb-1">
+                  <label className="block text-xs font-medium text-ink mb-1">
                     Impact
                   </label>
                   <select
                     value={severity}
                     onChange={(e) => setSeverity(e.target.value as EventSeverity)}
-                    className="w-full px-2.5 py-2 text-xs font-mono border border-[#CBD5E1] rounded-lg bg-white"
+                    className="w-full px-2.5 py-2 text-xs font-mono border border-line rounded-lg bg-surface"
                   >
                     {(['high', 'medium', 'low', 'unknown'] as const).map((level) => (
                       <option key={level} value={level}>
@@ -613,7 +613,7 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[#334155] mb-1">
+                <label className="block text-xs font-medium text-ink mb-1">
                   Event Summary
                 </label>
                 <textarea
@@ -621,13 +621,13 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                   value={summary}
                   onChange={(e) => setSummary(e.target.value)}
                   placeholder="Describe what happened and its immediate market impact..."
-                  className="w-full px-3 py-2 text-xs border border-[#CBD5E1] rounded-lg"
+                  className="w-full px-3 py-2 text-xs border border-line rounded-lg"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-[#334155] mb-1">
+                  <label className="block text-xs font-medium text-ink mb-1">
                     Actors / Organisations / People (comma-separated)
                   </label>
                   <input
@@ -635,11 +635,11 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                     value={entitiesRaw}
                     onChange={(e) => setEntitiesRaw(e.target.value)}
                     placeholder="Nvidia, Jensen Huang, OpenAI"
-                    className="w-full px-3 py-2 text-xs border border-[#CBD5E1] rounded-lg"
+                    className="w-full px-3 py-2 text-xs border border-line rounded-lg"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[#334155] mb-1">
+                  <label className="block text-xs font-medium text-ink mb-1">
                     Perceived impact pathway
                   </label>
                   <input
@@ -647,20 +647,20 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                     value={perceivedImpactPathway}
                     onChange={(e) => setPerceivedImpactPathway(e.target.value)}
                     placeholder="e.g., ETF desks sold into the print"
-                    className="w-full px-3 py-2 text-xs border border-[#CBD5E1] rounded-lg"
+                    className="w-full px-3 py-2 text-xs border border-line rounded-lg"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium text-[#334155] mb-1">
+                  <label className="block text-xs font-medium text-ink mb-1">
                     Link to Existing Event (optional)
                   </label>
                   <select
                     value={relatedEventId}
                     onChange={(e) => setRelatedEventId(e.target.value)}
-                    className="w-full px-2.5 py-2 text-xs border border-[#CBD5E1] rounded-lg bg-white"
+                    className="w-full px-2.5 py-2 text-xs border border-line rounded-lg bg-surface"
                   >
                     <option value="">None</option>
                     {existingEvents.slice(0, 80).map((e) => (
@@ -671,7 +671,7 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[#334155] mb-1">Relation</label>
+                  <label className="block text-xs font-medium text-ink mb-1">Relation</label>
                   <select
                     value={relatedType}
                     onChange={(e) =>
@@ -679,7 +679,7 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                         e.target.value as 'triggered' | 'amplified' | 'preceded' | 'mitigated'
                       )
                     }
-                    className="w-full px-2.5 py-2 text-xs border border-[#CBD5E1] rounded-lg bg-white"
+                    className="w-full px-2.5 py-2 text-xs border border-line rounded-lg bg-surface"
                   >
                     <option value="triggered">Triggered by</option>
                     <option value="amplified">Amplified by</option>
@@ -690,7 +690,7 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[#334155] mb-1">
+                <label className="block text-xs font-medium text-ink mb-1">
                   Source URL (optional)
                 </label>
                 <input
@@ -698,12 +698,12 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                   value={sourceUrl}
                   onChange={(e) => setSourceUrl(e.target.value)}
                   placeholder="https://..."
-                  className="w-full px-3 py-2 text-xs border border-[#CBD5E1] rounded-lg"
+                  className="w-full px-3 py-2 text-xs border border-line rounded-lg"
                 />
               </div>
 
               {manualError && (
-                <p role="alert" className="text-xs text-[#2546A6]">
+                <p role="alert" className="text-xs text-link">
                   {manualError}
                 </p>
               )}
@@ -712,14 +712,14 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-3.5 py-2 text-xs font-medium text-[#526478] hover:text-[#142130]"
+                  className="px-3.5 py-2 text-xs font-medium text-muted hover:text-ink"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={savingManual || !title.trim()}
-                  className="px-4 py-2 text-xs font-semibold bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] disabled:opacity-50"
+                  className="px-4 py-2 text-xs font-semibold bg-brand text-white border border-brand-border rounded-lg hover:bg-brand-hover disabled:opacity-50"
                 >
                   {savingManual ? 'Submitting...' : 'Submit for review'}
                 </button>
@@ -730,34 +730,34 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
           {/* TAB 3: MULTI-SHEET SPREADSHEET IMPORT & DAILY AUTO-SYNC */}
           {tab === 'sync' && (
             <div className="space-y-5">
-              <div className="p-4 rounded-lg border border-[#DDE4EC] bg-[#FAFBFD] space-y-3">
+              <div className="p-4 rounded-lg border border-line bg-inset space-y-3">
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <h3 className="text-sm font-semibold text-[#142130]">
+                    <h3 className="text-sm font-semibold text-ink">
                       Import Multi-Sheet Workbook (.xlsx / .csv / .json)
                     </h3>
-                    <p className="text-xs text-[#526478] mt-0.5">
+                    <p className="text-xs text-muted mt-0.5">
                       Automatically reads Events, BTC Prices, Causal Links, and Players /
                       Organisations / Acquaintances sheets. Changes broadcast live to all viewers.
                     </p>
                   </div>
                 </div>
 
-                <label className="flex items-center gap-2 text-xs text-[#334155]">
+                <label className="flex items-center gap-2 text-xs text-ink">
                   <input
                     type="checkbox"
                     checked={replaceExisting}
                     onChange={(e) => setReplaceExisting(e.target.checked)}
-                    className="rounded border-[#CBD5E1]"
+                    className="rounded border-line"
                   />
                   Replace current dataset instead of merging new rows
                 </label>
 
-                <label className="flex items-center justify-center gap-2 px-4 py-3 border-2 border-dashed border-[#CBD5E1] rounded-lg bg-white hover:border-[#0F766E] cursor-pointer text-xs font-medium text-[#142130]">
+                <label className="flex items-center justify-center gap-2 px-4 py-3 border-2 border-dashed border-line rounded-lg bg-surface hover:border-brand-border cursor-pointer text-xs font-medium text-ink">
                   {uploading ? (
-                    <Loader2 className="w-4 h-4 animate-spin text-[#0F766E]" />
+                    <Loader2 className="w-4 h-4 animate-spin text-link" />
                   ) : (
-                    <Upload className="w-4 h-4 text-[#0F766E]" />
+                    <Upload className="w-4 h-4 text-link" />
                   )}
                   <span>{uploading ? 'Parsing workbook...' : 'Choose .xlsx, .csv, or .json file'}</span>
                   <input
@@ -769,15 +769,15 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                 </label>
 
                 {uploadNotice && (
-                  <p className="text-xs text-[#0F766E] font-medium">{uploadNotice}</p>
+                  <p className="text-xs text-link font-medium">{uploadNotice}</p>
                 )}
               </div>
 
-              <div className="p-4 rounded-lg border border-[#DDE4EC] bg-white space-y-3">
-                <h3 className="text-sm font-semibold text-[#142130]">
+              <div className="p-4 rounded-lg border border-line bg-surface space-y-3">
+                <h3 className="text-sm font-semibold text-ink">
                   Automatic Daily Feed Sync (Google Sheets CSV / JSON URL)
                 </h3>
-                <p className="text-xs text-[#526478]">
+                <p className="text-xs text-muted">
                   Point to a published Google Sheets CSV export URL or JSON endpoint. The server
                   re-ingests updates automatically and pushes live updates to the site.
                 </p>
@@ -787,12 +787,12 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                     value={feedUrl}
                     onChange={(e) => setFeedUrl(e.target.value)}
                     placeholder="https://docs.google.com/spreadsheets/d/.../export?format=csv"
-                    className="sm:col-span-2 px-3 py-2 text-xs border border-[#CBD5E1] rounded-lg"
+                    className="sm:col-span-2 px-3 py-2 text-xs border border-line rounded-lg"
                   />
                   <select
                     value={refreshMins}
                     onChange={(e) => setRefreshMins(Number(e.target.value))}
-                    className="px-2.5 py-2 text-xs border border-[#CBD5E1] rounded-lg bg-white"
+                    className="px-2.5 py-2 text-xs border border-line rounded-lg bg-surface"
                   >
                     <option value={15}>Every 15 min</option>
                     <option value={60}>Every hour</option>
@@ -801,7 +801,7 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                   </select>
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <span className="text-[11px] font-mono text-[#64748B]">
+                  <span className="text-[11px] font-mono text-muted">
                     Active source: {syncConfig.sourceName}
                   </span>
                   <div className="flex items-center gap-2">
@@ -826,7 +826,7 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                           setSyncingFeed(false);
                         }
                       }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#142130] text-white rounded-lg hover:bg-[#1E293B] disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-brand text-white border border-brand-border rounded-lg hover:bg-brand-hover disabled:opacity-50"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${syncingFeed ? 'animate-spin' : ''}`} />
                       Save & Sync Now
@@ -834,7 +834,7 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                   </div>
                 </div>
                 {(syncNotice || syncConfig.lastSyncMessage) && (
-                  <p className="text-xs text-[#2546A6] font-medium">
+                  <p className="text-xs text-link font-medium">
                     {syncNotice ?? syncConfig.lastSyncMessage}
                   </p>
                 )}

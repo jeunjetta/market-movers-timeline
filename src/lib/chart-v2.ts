@@ -10,16 +10,16 @@ import { toEtWallMs } from './et-ticks.js';
 const DAY_MS = 86_400_000;
 
 /**
- * Explicit series palette for the spike: cool slate, deep teal and steel indigo
- * tints only. No red, green, orange or yellow (AGENTS.md palette rule, #2).
+ * Series palette for the spike. Data colours may include green or teal when
+ * those hues read clearly on the dark chrome.
  */
 export const CHART_V2_PALETTE = [
-  '#0F766E',
-  '#2546A6',
-  '#475569',
-  '#0D9488',
-  '#3B82F6',
-  '#64748B',
+  '#2DD4BF',
+  '#60A5FA',
+  '#C5D0DC',
+  '#5EEAD4',
+  '#93C5FD',
+  '#9AA8B8',
 ] as const;
 
 export type LaneKey = 'macro' | 'markets' | 'rails' | 'tech' | 'risk';

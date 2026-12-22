@@ -10,8 +10,9 @@ import {
 import { formatBtcPrice, formatEventTime, formatPct, ledgerCsvTimes } from '../lib/graph-analytics';
 import { ledgerZoneLabel } from '../lib/time-format';
 import { moverLongText, moverShortText } from '../lib/mover-text';
+import { showsExpectedBadge } from '../lib/v3-dataset-map';
 import { CommentaryBadge } from './CommentaryBadge';
-import { ForecastBadge } from './ForecastBadge';
+import { ExpectedBadge } from './ExpectedBadge';
 
 export interface EventsLedgerViewProps {
   events: readonly MarketEventNode[];
@@ -23,6 +24,8 @@ export interface EventsLedgerViewProps {
   onSelectEntity: (name: string) => void;
   onToggleCompare: (id: string) => void;
   filtersMenu?: React.ReactNode;
+  /** Page-load clock. The Expected badge uses this instant for the life of the page. */
+  clockMs?: number;
 }
 
 type SortKey = 'timestamp' | 'btcPrice' | 'move1h' | 'move24h' | 'severity';
@@ -37,7 +40,10 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
   onSelectEntity,
   onToggleCompare,
   filtersMenu,
+  clockMs,
 }) => {
+  const [mountedClockMs] = useState(() => Date.now());
+  const pageClockMs = clockMs ?? mountedClockMs;
   const [sortKey, setSortKey] = useState<SortKey>('timestamp');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
 
@@ -239,9 +245,9 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
                         <CommentaryBadge />
                       </div>
                     )}
-                    {ev.isForecast && (
+                    {showsExpectedBadge(ev.isForecast, ev.timestampMs, pageClockMs) && (
                       <div className="mt-1">
-                        <ForecastBadge />
+                        <ExpectedBadge />
                       </div>
                     )}
                     {ev.perceivedImpactPathway && (

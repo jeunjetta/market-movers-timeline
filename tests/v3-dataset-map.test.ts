@@ -13,6 +13,7 @@ import {
   displayActorName,
   forecastDisplayCopy,
   mapV3ToDataset,
+  showsExpectedBadge,
   OUTCOME_PENDING_TEXT,
   publicActorName,
   UNKNOWN_DISPLAY_NAME,
@@ -938,6 +939,12 @@ describe('forecast display and per-citation source labels', () => {
     assert.equal(plain.isForecast, false);
     assert.equal(plain.title, 'Plain mover');
     assert.equal(plain.summary, 'Plain mover details');
+    assert.equal(showsExpectedBadge(future.isForecast, future.timestampMs, nowMs), true);
+    assert.equal(showsExpectedBadge(oracle.isForecast, oracle.timestampMs, nowMs), false);
+    assert.equal(showsExpectedBadge(micron.isForecast, micron.timestampMs, nowMs), false);
+    assert.equal(showsExpectedBadge(plain.isForecast, plain.timestampMs, nowMs), false);
+    assert.equal(showsExpectedBadge(true, nowMs, nowMs), false);
+    assert.equal(showsExpectedBadge(true, Number.NaN, nowMs), false);
   });
 
   it('uses each event citation title and falls back to the URL-shared label', () => {

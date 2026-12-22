@@ -203,6 +203,18 @@ function statusOf(moverId: string, verified: readonly V3MapVerified[]): EventSta
 export const OUTCOME_PENDING_TEXT = 'Outcome pending';
 
 /**
+ * #139: show the Expected label only while a forecast start is still ahead of now.
+ * Past forecasts keep the verified outcome or Outcome pending, with no badge.
+ */
+export function showsExpectedBadge(
+  isForecast: boolean | undefined,
+  startMs: number,
+  nowMs: number
+): boolean {
+  return isForecast === true && Number.isFinite(startMs) && startMs > nowMs;
+}
+
+/**
  * Display copy for a mover. Non-forecast rows keep movers text verbatim.
  * A future forecast keeps movers text. A past forecast uses the latest live
  * verified short/long text when a check exists, otherwise Outcome pending.

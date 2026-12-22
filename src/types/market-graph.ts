@@ -129,7 +129,7 @@ export interface MarketEventNode {
   whoBenefits: string;
   /** Marks opinion or commentary (`movers.is_commentary`). */
   isCommentary?: boolean;
-  /** Marks a scheduled forecast (`movers.is_forecast`). */
+  /** Marks a scheduled forecast (`movers.is_forecast`). The Expected badge shows only while `timestampMs` is still ahead of now. */
   isForecast?: boolean;
   /** `movers.perceived_impact_pathway`. Empty when the source row has none. */
   perceivedImpactPathway: string;

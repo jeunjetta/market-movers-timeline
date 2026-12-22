@@ -323,4 +323,4 @@ Karin's final mapping for #103. The T5 mapper is not in the tree yet; this is th
 | `whoBenefits` | #103: `movers.perceived_impact_pathway` text, plus `skew` on `involves` edges. #120: `movers.who_benefits`. `skew` on `involves` edges stays an extra signal. |
 | `status` | Latest live `verified.conclusion`; else `unverified`. |
 | `isCommentary` | #103: Dropped. No v3 source. #120: `movers.is_commentary`. |
-| `isForecast` | #139: `movers.is_forecast`. |
+| `isForecast` | #139: `movers.is_forecast`. The Expected badge shows only while the forecast start is still ahead of now. |

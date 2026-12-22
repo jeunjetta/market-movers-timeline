@@ -137,6 +137,13 @@ function fixtureMovers(): FixtureMover[] {
       bar: true,
     },
     {
+      id: 'm-now-quiet',
+      start: hoursFromClockIso(-1),
+      title: 'Quiet ETF outflow print',
+      impact: 'low',
+      bar: true,
+    },
+    {
       id: 'm-now-next',
       start: hoursFromClockIso(48),
       title: 'Scheduled catalyst in the coming week',
@@ -166,6 +173,7 @@ export function e2eFixtureTabs(): Record<string, string> {
       'id,from_id,from_type,to_id,to_type,type,skew,created_by,staging,staging_note',
       'e-cause,m-dec1,mover,m-nsa,mover,in_response_to,,Market Hound,,',
       'e-now,m-now-past,mover,m-now,mover,in_response_to,,Market Hound,,',
+      'e-quiet,m-now,mover,m-now-quiet,mover,in_response_to,,Market Hound,,',
       'e-next,m-now,mover,m-now-next,mover,in_response_to,,Market Hound,,',
       'e-fed,m-nsa,mover,act-fed,actor,involves,neutral,Market Hound,,',
       'e-next-fed,m-now-next,mover,act-fed,actor,involves,neutral,Market Hound,,',

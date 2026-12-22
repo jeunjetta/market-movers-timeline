@@ -87,7 +87,7 @@ test('the site serves the seeded v3 dataset', async ({ page }) => {
     expect(graph.events.map((event) => event.id)).toEqual(['m-move']);
 
     await page.goto(`${base}/?event=m-move`);
-    await expect(page.getByText('Linked drop').first()).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Linked drop' })).toBeVisible();
   } finally {
     child.kill('SIGTERM');
     fs.rmSync(runtimeDir, { recursive: true, force: true });

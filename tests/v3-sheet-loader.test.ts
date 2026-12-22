@@ -22,6 +22,7 @@ import {
   type V3TabData,
 } from '../server/v3-sheet-loader.js';
 import { V2SheetInputError } from '../server/v2-sheet-importer.js';
+import { evaluatePrivacyContent } from '../server/privacy-guard.js';
 
 type MemoryDb = {
   instance: DuckDBInstance;
@@ -578,49 +579,59 @@ describe('D14 delete cascade', () => {
 });
 
 describe('v3 privacy guard', () => {
-  it('rejects a personal-holdings row before any write', async () => {
+  it('rejects a first-person holdings row before any write', async () => {
     const { conn } = await openMemoryDb();
     const tabs = baseTabs();
-    tabs.movers![0]!.long_text = 'Token unlocks for Alex\'s coins';
+    tabs.movers![0]!.long_text = 'my portfolio';
     const result = await loadV3Tabs(conn, tabs);
     assert.equal(result.success, false);
     assert.match(errorText(result.errors), /personal portfolio\/trading data/);
     assert.equal(Number((await rows(conn, `SELECT count(*) AS n FROM movers`))[0]?.n), 0);
   });
 
-  it('blocks a named person at an institution and still allows an institutional subject', async () => {
-    const blocked = [
+  it('warns on a named-person trade and still loads an institutional subject (#156)', async () => {
+    const namedPersonNotes = [
       'Dave at Tesla sold 2 BTC',
       'Dave and Tesla sold 2 BTC',
       'Dave & Tesla sold 2 BTC',
       'Dave (Tesla) sold 2 BTC',
-      'Tesla (Dave) sold 2 BTC',
-      'Tesla (DAVE) sold 2 BTC',
-      'Coinbase (BOB) sold 2 BTC',
       'Dave - Tesla sold 2 BTC',
       'Dave—Tesla sold 2 BTC',
       'Dave alongside Tesla sold 2 BTC',
       'Dave Tesla sold 2 BTC',
-      'Employees of publicly listed companies sold 10 BTC',
-      'I bought 2 BTC',
-      'my friend at Coinbase bought 1 BTC',
     ];
-    for (const note of blocked) {
+    const institutionalNotes = [
+      'Tesla (Dave) sold 2 BTC',
+      'Tesla (DAVE) sold 2 BTC',
+      'Coinbase (BOB) sold 2 BTC',
+      'Employees of publicly listed companies sold 10 BTC',
+      'my friend at Coinbase bought 1 BTC',
+      'Tesla sold 2 BTC',
+      'Strategy (MSTR) bought 500 BTC',
+      "Token unlocks for Alex's coins",
+    ];
+    for (const note of [...namedPersonNotes, ...institutionalNotes]) {
       const { conn } = await openMemoryDb();
       const tabs = baseTabs();
       tabs.movers![0]!.long_text = note;
       const result = await loadV3Tabs(conn, tabs);
-      assert.equal(result.success, false, note);
-      assert.match(errorText(result.errors), /personal portfolio\/trading data/);
-      assert.equal(Number((await rows(conn, `SELECT count(*) AS n FROM movers`))[0]?.n), 0);
+      assert.equal(result.success, true, `${note}: ${errorText(result.errors)}`);
+      assert.equal(Number((await rows(conn, `SELECT count(*) AS n FROM movers`))[0]?.n), 1);
+      const evaluation = evaluatePrivacyContent(note);
+      if (namedPersonNotes.includes(note)) {
+        assert.equal(evaluation.warnings.some((warning) => warning.rule === 'named-person-trade'), true, note);
+      } else {
+        assert.equal(evaluation.warnings.length, 0, note);
+      }
     }
 
     const { conn } = await openMemoryDb();
     const tabs = baseTabs();
-    tabs.movers![0]!.long_text = 'Tesla sold 2 BTC';
-    const allowed = await loadV3Tabs(conn, tabs);
-    assert.equal(allowed.success, true, errorText(allowed.errors));
-    assert.equal(Number((await rows(conn, `SELECT count(*) AS n FROM movers`))[0]?.n), 1);
+    tabs.movers![0]!.long_text = 'I bought 2 BTC';
+    const blocked = await loadV3Tabs(conn, tabs);
+    assert.equal(blocked.success, false);
+    assert.match(errorText(blocked.errors), /personal portfolio\/trading data/);
+    assert.equal(Number((await rows(conn, `SELECT count(*) AS n FROM movers`))[0]?.n), 0);
   });
 
   it('uses actors-tab tickers and joined institution subjects', async () => {
@@ -644,8 +655,7 @@ describe('v3 privacy guard', () => {
       const tabs = baseTabs();
       tabs.movers![0]!.long_text = 'Tesla (TSLA) sold 2 BTC';
       const result = await loadV3Tabs(conn, tabs);
-      assert.equal(result.success, false);
-      assert.match(errorText(result.errors), /personal portfolio\/trading data/);
+      assert.equal(result.success, true, errorText(result.errors));
     }
 
     {
@@ -654,8 +664,7 @@ describe('v3 privacy guard', () => {
       tabs.actors = tickerActors;
       tabs.movers![0]!.long_text = 'Tesla (DAVE) sold 2 BTC';
       const result = await loadV3Tabs(conn, tabs);
-      assert.equal(result.success, false);
-      assert.match(errorText(result.errors), /personal portfolio\/trading data/);
+      assert.equal(result.success, true, errorText(result.errors));
     }
 
     {
@@ -671,8 +680,7 @@ describe('v3 privacy guard', () => {
       const tabs = baseTabs();
       tabs.movers![0]!.long_text = 'Dave and Tesla sold 2 BTC';
       const result = await loadV3Tabs(conn, tabs);
-      assert.equal(result.success, false);
-      assert.match(errorText(result.errors), /personal portfolio\/trading data/);
+      assert.equal(result.success, true, errorText(result.errors));
     }
   });
 
@@ -747,9 +755,8 @@ describe('v3 privacy guard', () => {
       tabs.actors = tickerActors;
       tabs.movers![0]!.long_text = note;
       const result = await loadV3Tabs(conn, tabs);
-      assert.equal(result.success, false, note);
-      assert.match(errorText(result.errors), /personal portfolio\/trading data/);
-      assert.equal(Number((await rows(conn, `SELECT count(*) AS n FROM movers`))[0]?.n), 0);
+      assert.equal(result.success, true, `${note}: ${errorText(result.errors)}`);
+      assert.equal(Number((await rows(conn, `SELECT count(*) AS n FROM movers`))[0]?.n), 1);
     }
   });
 

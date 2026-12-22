@@ -127,7 +127,7 @@ describe('directory import', () => {
         path.join(dir, 'movers.csv'),
         [
           'id,start_at,short_text,long_text,type',
-          'm1,2026-12-01T10:00:00Z,Headline,personal watchlist update,announcement',
+          'm1,2026-12-01T10:00:00Z,Headline,my portfolio update,announcement',
         ].join('\n')
       );
       const store = await memoryStore();

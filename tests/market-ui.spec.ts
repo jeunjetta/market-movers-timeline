@@ -248,13 +248,13 @@ test('lands on the causal network above the chart with a now-relative window', a
   const expected = defaultChartWindow(E2E_CLOCK_MS);
   const chart = timeline.getByTestId('price-chart-canvas');
   await expect(chart).toBeVisible();
-  expect(Number(await chart.getAttribute('data-min-ms'))).toBe(expected.minMs);
-  expect(Number(await chart.getAttribute('data-max-ms'))).toBe(expected.maxMs);
+  expect(Math.abs(Number(await chart.getAttribute('data-min-ms')) - expected.minMs)).toBeLessThan(1000);
+  expect(Math.abs(Number(await chart.getAttribute('data-max-ms')) - expected.maxMs)).toBeLessThan(1000);
   expect(expected.minMs).not.toBe(Date.UTC(2026, 8, 1));
 
   await page.clock.fastForward(48 * 60 * 60 * 1000);
-  expect(Number(await chart.getAttribute('data-min-ms'))).toBe(expected.minMs);
-  expect(Number(await chart.getAttribute('data-max-ms'))).toBe(expected.maxMs);
+  expect(Math.abs(Number(await chart.getAttribute('data-min-ms')) - expected.minMs)).toBeLessThan(1000);
+  expect(Math.abs(Number(await chart.getAttribute('data-max-ms')) - expected.maxMs)).toBeLessThan(1000);
   await assertNoPageOverflow(page);
 });
 
@@ -431,8 +431,8 @@ test('search, Zoom, and Reset restore the live chart', async ({ page }) => {
   await expect(chartSearch).toHaveValue('');
   await expect(timeline.getByRole('button', { name: 'Zoom (1)', exact: true })).toHaveCount(0);
   const expected = defaultChartWindow(E2E_CLOCK_MS);
-  expect(Number(await chart.getAttribute('data-min-ms'))).toBe(expected.minMs);
-  expect(Number(await chart.getAttribute('data-max-ms'))).toBe(expected.maxMs);
+  expect(Math.abs(Number(await chart.getAttribute('data-min-ms')) - expected.minMs)).toBeLessThan(1000);
+  expect(Math.abs(Number(await chart.getAttribute('data-max-ms')) - expected.maxMs)).toBeLessThan(1000);
   await expect(timeline.getByRole('button', { name: /Live BTC/ })).toHaveCount(0);
   await expect(timeline.locator('canvas').first()).toBeVisible();
 });

@@ -38,6 +38,7 @@ import {
 import { ET_ZONE } from '../lib/et-ticks';
 import { formatEasternClock } from '../lib/time-format';
 import { searchChartWindow, type ChartTimeWindow } from '../lib/chart-search-window';
+import { chartWindowIncludingEvent, defaultChartWindow } from '../lib/chart-default-window';
 import { eventTitleTooltip, fullEventTitle } from '../lib/event-title';
 import { CommentaryBadge } from './CommentaryBadge';
 
@@ -92,6 +93,8 @@ export interface MarketTimelineProps {
   orientation: TimelineOrientation;
   onChangeOrientation: (orientation: TimelineOrientation) => void;
   compact?: boolean;
+  /** UTC timestamp of a `?event=` deep link; expands the default window when needed. */
+  focusTimestampMs?: number | null;
 }
 
 function nicePriceTicks(minVal: number, maxVal: number): number[] {
@@ -130,8 +133,14 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   orientation,
   onChangeOrientation,
   compact = false,
+  focusTimestampMs = null,
 }) => {
-  const [activePresetId, setActivePresetId] = useState<string>('occurred');
+  const [clockMs] = useState(() => Date.now());
+  const landingWindow = useMemo(() => {
+    const base = defaultChartWindow(clockMs);
+    return focusTimestampMs == null ? base : chartWindowIncludingEvent(base, focusTimestampMs);
+  }, [clockMs, focusTimestampMs]);
+  const [activePresetId, setActivePresetId] = useState<string>('around-now');
   const [customWindow, setCustomWindow] = useState<ChartTimeWindow | null>(null);
   const customWindowRef = useRef(customWindow);
   customWindowRef.current = customWindow;
@@ -192,6 +201,12 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     const upcomingEndMs = Math.max(parseIsoDateMs('2027-02-20'), upcomingStartMs + 45 * 86400 * 1000);
     return [
       {
+        id: 'around-now',
+        label: `${formatCompactEtDate(landingWindow.minMs)} – ${formatCompactEtDate(landingWindow.maxMs)}`,
+        minMs: landingWindow.minMs,
+        maxMs: landingWindow.maxMs,
+      },
+      {
         id: 'occurred',
         label: `Sep – ${liveShortLabel} (Live BTC)`,
         minMs: parseIsoDateMs('2026-09-01'),
@@ -222,7 +237,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
         maxMs: upcomingEndMs,
       },
     ];
-  }, [liveCutoffMs, liveEndMs, liveShortLabel, upcomingStartMs]);
+  }, [landingWindow, liveCutoffMs, liveEndMs, liveShortLabel, upcomingStartMs]);
 
   // Automatically zoom chart window when user activates a Storyline Lens
   useEffect(() => {
@@ -239,7 +254,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
       });
     } else if (storylineLens === 'all') {
       setCustomWindow(null);
-      setActivePresetId('occurred');
+      setActivePresetId('around-now');
     }
   }, [storylineLens, upcomingStartMs, liveEndMs]);
 
@@ -326,7 +341,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   const isFutureOnlyWindow = visiblePrices.length === 0;
   const isModifiedView =
     customWindow !== null ||
-    activePresetId !== 'occurred' ||
+    activePresetId !== 'around-now' ||
     searchQuery.trim().length > 0 ||
     storylineLens !== 'all';
 
@@ -334,7 +349,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     savedSearchView.current = undefined;
     appliedSearchKey.current = null;
     setCustomWindow(null);
-    setActivePresetId('occurred');
+    setActivePresetId('around-now');
     setScrubX(null);
     if (searchQuery.trim()) onChangeSearchQuery('');
     if (storylineLens !== 'all') onChangeStorylineLens('all');
@@ -871,6 +886,8 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
             height={totalH}
             className="block w-full"
             data-span-days={spanDays}
+            data-min-ms={minMs}
+            data-max-ms={maxMs}
             onMouseMove={(e) => {
               const rect = e.currentTarget.getBoundingClientRect();
               const mx = e.clientX - rect.left;

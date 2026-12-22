@@ -15,6 +15,13 @@ const NSA_TITLE =
 
 const UPSTREAM_TITLE = 'December open after the prior week desk notes and the funding print';
 
+const NOW_WINDOW_TITLE =
+  'Desk note inside the default chart window covering the latest Coinbase session and the next scheduled catalyst';
+
+function hoursFromNowIso(hours: number): string {
+  return new Date(Date.now() + hours * 3_600_000).toISOString().replace(/\.\d{3}Z$/, '.000Z');
+}
+
 interface FixtureMover {
   id: string;
   start: string;
@@ -96,6 +103,27 @@ function fixtureMovers(): FixtureMover[] {
       title: 'Week close',
       impact: 'medium',
       bar: true,
+    },
+    {
+      id: 'm-now-past',
+      start: hoursFromNowIso(-48),
+      title: NOW_WINDOW_TITLE,
+      impact: 'high',
+      bar: true,
+    },
+    {
+      id: 'm-now',
+      start: hoursFromNowIso(-6),
+      title: 'Latest session print',
+      impact: 'high',
+      bar: true,
+    },
+    {
+      id: 'm-now-next',
+      start: hoursFromNowIso(48),
+      title: 'Scheduled catalyst in the coming week',
+      impact: 'high',
+      bar: false,
     }
   );
   return rows;
@@ -118,6 +146,7 @@ export function e2eFixtureTabs(): Record<string, string> {
     links: [
       'id,from_id,from_type,to_id,to_type,type,skew,created_by,staging,staging_note',
       'e-cause,m-dec1,mover,m-nsa,mover,in_response_to,,Market Hound,,',
+      'e-now,m-now-past,mover,m-now,mover,in_response_to,,Market Hound,,',
       'e-fed,m-nsa,mover,act-fed,actor,involves,neutral,Market Hound,,',
     ].join('\n'),
   };
@@ -141,6 +170,16 @@ export async function seedE2eDatabase(file: string): Promise<void> {
       await setup.run(
         `INSERT INTO price_bars (ticker, "interval", ts_ms, close, source, fetched_at)
          VALUES ('BTC-USD', '1h', ${Date.parse(mover.start)}, ${close}, 'fixture', ${Date.parse(mover.start)})`
+      );
+    }
+    const hourMs = 3_600_000;
+    const nowMs = Date.now();
+    for (let ts = nowMs - 7 * 24 * hourMs; ts <= nowMs; ts += hourMs) {
+      close += 5;
+      await setup.run(
+        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, source, fetched_at)
+         VALUES ('BTC-USD', '1h', ${ts}, ${close}, 'fixture', ${ts})
+         ON CONFLICT DO NOTHING`
       );
     }
   } finally {

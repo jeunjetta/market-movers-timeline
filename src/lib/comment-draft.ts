@@ -5,7 +5,8 @@
 
 export const SIGN_IN_TO_CONTINUE_LABEL = 'Sign in to continue';
 
-const EVENT_ID = /^evt-[A-Za-z0-9][A-Za-z0-9_-]{0,120}$/;
+/** Legacy `evt-…` ids and v3 mover ids (`m-nsa`, sheet keys). Rejects path characters. */
+const EVENT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const DRAFT_PREFIX = 'mmt.comment-draft.';
 
 export interface CommentDraftStore {

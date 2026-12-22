@@ -151,9 +151,13 @@ describe('comment draft helpers', () => {
     assert.equal(readSelectedEventId('?event='), null);
     assert.equal(readSelectedEventId('?event=../etc'), null);
     assert.equal(readSelectedEventId('?event=evt-ok'), 'evt-ok');
+    assert.equal(readSelectedEventId('?event=m-nsa'), 'm-nsa');
     assert.equal(isEventId('evt-20261201-001'), true);
-    assert.equal(isEventId('event-1'), false);
-    assert.equal(withEventSearch('', 'not-an-event'), '');
+    assert.equal(isEventId('m-nsa'), true);
+    assert.equal(isEventId('event-1'), true);
+    assert.equal(isEventId('../etc'), false);
+    assert.equal(withEventSearch('', 'not an event'), '');
+    assert.equal(withEventSearch('', 'm-nsa'), '?event=m-nsa');
     assert.equal(
       withEventSearch('?chart=v2', 'evt-20261201-001'),
       '?chart=v2&event=evt-20261201-001'
@@ -191,7 +195,7 @@ describe('comment draft helpers', () => {
     assert.equal(
       commentSignInRedirectUrl(
         { origin: 'https://marketmoverstimeline.com', pathname: '/', search: '', hash: '' },
-        'nope'
+        '../etc'
       ),
       'https://marketmoverstimeline.com/'
     );
@@ -227,8 +231,8 @@ describe('comment draft helpers', () => {
 
   it('ignores drafts for ids that are not events and survives a blocked session store', () => {
     const store = new MemoryDraftStore();
-    writeCommentDraft(store, 'not-an-event', 'nope');
-    assert.equal(readCommentDraft(store, 'not-an-event'), '');
+    writeCommentDraft(store, '../etc', 'nope');
+    assert.equal(readCommentDraft(store, '../etc'), '');
     clearCommentDraft(store, '');
     assert.equal(store.getItem(commentDraftStorageKey('evt-x')), null);
 

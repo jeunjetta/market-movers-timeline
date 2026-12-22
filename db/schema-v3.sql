@@ -84,6 +84,7 @@ CREATE TABLE movers (
   perceived_impact_pathway VARCHAR,
   who_benefits             VARCHAR,              -- who comes out ahead; not the pathway (#120)
   is_commentary            BOOLEAN NOT NULL DEFAULT false,  -- opinion/commentary, not a market event (#120)
+  is_forecast              BOOLEAN NOT NULL DEFAULT false,  -- scheduled forecast; sheet movers column Q (#139)
   CHECK (end_at IS NULL OR end_at >= start_at),
   staging      VARCHAR CHECK (staging IS NULL OR staging IN ('new','review','edit','delete','archive')),  -- NULL = live
   staging_note VARCHAR,

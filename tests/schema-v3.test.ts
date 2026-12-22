@@ -294,4 +294,22 @@ describe('schema-v3 DDL', () => {
     assert.equal(seeded[0]?.who_benefits ?? null, null);
     assert.equal(seeded[0]?.is_commentary, false);
   });
+
+  it('adds is_forecast on movers with a false default', async () => {
+    const { conn } = await openMemoryDb();
+    await applySchema(conn);
+    await seedActorAndMover(conn);
+    const cols = await rows(
+      conn,
+      `SELECT column_name, data_type, is_nullable
+       FROM information_schema.columns
+       WHERE table_schema = 'main' AND table_name = 'movers'
+         AND column_name = 'is_forecast'`
+    );
+    assert.equal(cols.length, 1);
+    assert.equal(String(cols[0]?.data_type).toUpperCase().includes('BOOLEAN'), true);
+    assert.equal(String(cols[0]?.is_nullable).toUpperCase(), 'NO');
+    const seeded = await rows(conn, `SELECT is_forecast FROM movers WHERE id = 'm1'`);
+    assert.equal(seeded[0]?.is_forecast, false);
+  });
 });

@@ -4,8 +4,11 @@
  */
 
 import { expect, test as base, type Page } from '@playwright/test';
+import { E2E_CLOCK_MS } from './e2e-clock';
 
 const E2E_EXPAND_PHRASE = 'Expanded fixture body for this mover';
+/** 10:00 EST: Latest session is the latest past Key Mover; Quiet ETF is still upcoming. */
+const SHORT_TEXT_CLOCK_MS = E2E_CLOCK_MS - 2 * 3_600_000;
 
 const test = base.extend<{ diagnostics: void }>({
   diagnostics: [
@@ -30,6 +33,10 @@ function catalystRow(page: Page) {
     .locator('button[aria-expanded]')
     .filter({ hasText: 'Scheduled catalyst in the coming week' });
 }
+
+test.beforeEach(async ({ page }) => {
+  await page.clock.install({ time: SHORT_TEXT_CLOCK_MS });
+});
 
 test('chart and graph stay on short text while a catalyst row expands', async ({ page }) => {
   await page.goto('/');

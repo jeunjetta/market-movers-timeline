@@ -183,6 +183,7 @@ describe('public /api/v3 routes', () => {
     assert.equal(bot?.verified_by_name, 'Market Hound');
     assert.equal(bot?.who_benefits ?? null, null);
     assert.equal(bot?.is_commentary, false);
+    assert.equal(bot?.is_forecast, false);
     assertUtc(bot?.start_at, 'mover start_at');
     assert.equal(bot?.start_at, '2026-12-02T10:00:00.000Z');
     assertPublicPayload(moversBody, '/api/v3/movers');

@@ -726,6 +726,7 @@ export default function App() {
                   <EventDetailPanel
                     selectedEvent={selectedEvent}
                     canMutate={canMutate}
+                    clockMs={clockMs}
                     selectedEntityName={selectedEntityName}
                     selectedDate={selectedDate}
                     allEvents={dataset.events}
@@ -797,6 +798,7 @@ export default function App() {
                   <EventDetailPanel
                     selectedEvent={selectedEvent}
                     canMutate={canMutate}
+                    clockMs={clockMs}
                     selectedEntityName={selectedEntityName}
                     selectedDate={selectedDate}
                     allEvents={dataset.events}
@@ -849,6 +851,7 @@ export default function App() {
                   <EventDetailPanel
                     selectedEvent={selectedEvent}
                     canMutate={canMutate}
+                    clockMs={clockMs}
                     selectedEntityName={selectedEntityName}
                     selectedDate={selectedDate}
                     allEvents={dataset.events}
@@ -890,12 +893,14 @@ export default function App() {
                     }}
                     onToggleCompare={handleToggleCompare}
                     filtersMenu={filtersMenu}
+                    clockMs={clockMs}
                   />
                 </div>
                 <div className="xl:col-span-4 min-w-0 xl:sticky xl:top-18">
                   <EventDetailPanel
                     selectedEvent={selectedEvent}
                     canMutate={canMutate}
+                    clockMs={clockMs}
                     selectedEntityName={selectedEntityName}
                     selectedDate={selectedDate}
                     allEvents={dataset.events}

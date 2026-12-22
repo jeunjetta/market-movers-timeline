@@ -34,8 +34,10 @@ import {
 } from '../lib/graph-analytics';
 import { formatSydneyClock } from '../lib/time-format';
 import { moverLongText, moverShortText, moverShortTooltip } from '../lib/mover-text';
+import { showsExpectedBadge } from '../lib/v3-dataset-map';
 import { EventCommentForm } from './EventCommentForm';
 import { CommentaryBadge } from './CommentaryBadge';
+import { ExpectedBadge } from './ExpectedBadge';
 
 export interface EventDetailPanelProps {
   selectedEvent: MarketEventNode | null;
@@ -72,6 +74,8 @@ export interface EventDetailPanelProps {
   onSubmitComment?: (eventId: string, text: string) => Promise<void>;
   /** True only for a signed-in visitor. Hides the causal-link form and trash icons. */
   canMutate?: boolean;
+  /** Page-load clock. The Expected badge uses this instant for the life of the page. */
+  clockMs?: number;
 }
 
 function formatVerificationTime(check: EventVerificationCheck, timezone: DisplayTimezone): string {
@@ -179,7 +183,10 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
   onDeleteEntityRelation,
   onSubmitComment,
   canMutate = false,
+  clockMs,
 }) => {
+  const [mountedClockMs] = useState(() => Date.now());
+  const pageClockMs = clockMs ?? mountedClockMs;
   // Event causal link creation state
   const [linkTargetId, setLinkTargetId] = useState<string>('');
   const [linkDirection, setLinkDirection] = useState<'outgoing' | 'incoming'>('outgoing');
@@ -654,6 +661,9 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
               </>
             )}
             {selectedEvent.isCommentary && <CommentaryBadge />}
+            {showsExpectedBadge(selectedEvent.isForecast, selectedEvent.timestampMs, pageClockMs) && (
+              <ExpectedBadge />
+            )}
           </div>
           <button
             type="button"

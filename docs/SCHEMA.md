@@ -102,6 +102,7 @@ CREATE TABLE IF NOT EXISTS movers (
   num_views       INTEGER,                            -- Engagement metric (optional)
   potential_impact VARCHAR,                           -- 'high', 'medium', 'low', 'unknown'
   perceived_impact_pathway VARCHAR,                   -- How the mover is believed to reach the price
+  is_forecast     BOOLEAN NOT NULL DEFAULT FALSE,     -- Scheduled forecast; sheet movers column Q (#139)
   created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );

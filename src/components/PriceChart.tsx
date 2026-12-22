@@ -1,0 +1,644 @@
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import type { MarketEventNode, PricePoint } from '../types/market-graph';
+import type { MarketPricesResponse, PriceSeries } from '../types/price-series';
+import { barsFromColumnar, barsFromPricePoints, selectChartBars, type ChartBar } from '../lib/chart-bars';
+import { rebaseSeriesToIndex100, shouldIndexOverlay } from '../lib/chart-index';
+import {
+  eventChartLabel,
+  mapEventsToChartGraphics,
+  snapMarkerTimeMs,
+} from '../lib/chart-markers';
+import { ET_ZONE, zoneLabelForRange } from '../lib/et-ticks';
+import {
+  loadLightweightCharts,
+  type LightweightChartApi,
+  type LightweightMarkersApi,
+  type LightweightSeriesApi,
+} from '../lib/lightweight-charts-loader';
+import { formatEasternClock } from '../lib/time-format';
+
+const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
+const MAX_HOURLY_SPAN_MS = 180 * DAY_MS;
+const TEAL = '#0F766E';
+const INDIGO = '#2546A6';
+const SLATE = '#142130';
+const BAND_FILL = 'rgba(15, 118, 110, 0.16)';
+
+export interface OverlaySeries {
+  ticker: string;
+  label: string;
+  bars: readonly ChartBar[];
+}
+
+export interface PriceChartProps {
+  events: readonly MarketEventNode[];
+  /** Dataset quotes used when the price API has no bars. */
+  fallbackPrices: readonly PricePoint[];
+  selectedEventId: string | null;
+  onSelectEvent: (id: string) => void;
+  /** UTC bounds of the page window (today ±7 days ET, widened for a deep link). */
+  windowMinMs: number;
+  windowMaxMs: number;
+  /** Present when a `?event=` deep link should scroll the chart into view. */
+  focusTimestampMs?: number | null;
+  /**
+   * Extra series plotted with BTC. Two or more series are rebased to 100
+   * at the window start. A single series keeps its own price.
+   */
+  overlays?: readonly OverlaySeries[];
+}
+
+interface PlacedMarker {
+  eventId: string;
+  label: string;
+  x: number;
+  y: number;
+}
+
+interface PlacedBand {
+  eventId: string;
+  label: string;
+  left: number;
+  width: number;
+}
+
+function formatEtDay(ms: number): string {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: ET_ZONE,
+    month: 'short',
+    day: 'numeric',
+  }).format(new Date(ms));
+}
+
+function formatTick(ms: number, spanMs: number): string {
+  const parts: Record<string, string> = {};
+  for (const part of new Intl.DateTimeFormat('en-US', {
+    timeZone: ET_ZONE,
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(ms))) {
+    parts[part.type] = part.value;
+  }
+  const dayNum = parts.day ?? '';
+  const month = parts.month ?? '';
+  // Compact ET ticks so the first and last labels stay fully visible at the plot edges.
+  if (spanMs <= 3 * DAY_MS) {
+    const hour = String(Number(parts.hour ?? '0') % 24).padStart(2, '0');
+    return `${hour}:${parts.minute ?? '00'}`;
+  }
+  if (dayNum === '1') return `${month} ${dayNum}`.trim();
+  return dayNum;
+}
+
+function toUnix(ms: number): number {
+  return Math.floor(ms / 1000);
+}
+
+async function fetchTickerBars(
+  ticker: string,
+  interval: '1h' | '1d',
+  fromMs: number,
+  toMs: number
+): Promise<ChartBar[]> {
+  if (!(toMs > fromMs)) return [];
+  const params = new URLSearchParams({
+    tickers: ticker,
+    from: String(fromMs),
+    to: String(toMs),
+    interval,
+  });
+  const res = await fetch(`/api/market/prices?${params.toString()}`);
+  if (!res.ok) return [];
+  const body = (await res.json()) as MarketPricesResponse;
+  const series = body.series.find((item: PriceSeries) => item.ticker === ticker);
+  if (!series) return [];
+  return barsFromColumnar(series.t, series.c);
+}
+
+export const PriceChart: React.FC<PriceChartProps> = ({
+  events,
+  fallbackPrices,
+  selectedEventId,
+  onSelectEvent,
+  windowMinMs,
+  windowMaxMs,
+  focusTimestampMs = null,
+  overlays = [],
+}) => {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLDivElement | null>(null);
+  const chartRef = useRef<LightweightChartApi | null>(null);
+  const seriesRef = useRef<LightweightSeriesApi | null>(null);
+  const overlaySeriesRef = useRef<LightweightSeriesApi[]>([]);
+  const markersRef = useRef<LightweightMarkersApi | null>(null);
+  const userAdjustedRef = useRef(false);
+  const spanRef = useRef(Math.max(HOUR_MS, windowMaxMs - windowMinMs));
+  const onSelectRef = useRef(onSelectEvent);
+  onSelectRef.current = onSelectEvent;
+  const labelId = useId();
+
+  const [hourly, setHourly] = useState<ChartBar[] | null>(null);
+  const [daily, setDaily] = useState<ChartBar[] | null>(null);
+  const [ready, setReady] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [tooltip, setTooltip] = useState<{ label: string; time: string; x: number } | null>(null);
+  const [placed, setPlaced] = useState<{ markers: PlacedMarker[]; bands: PlacedBand[] }>({
+    markers: [],
+    bands: [],
+  });
+  const [visible, setVisible] = useState({ minMs: windowMinMs, maxMs: windowMaxMs });
+  spanRef.current = Math.max(HOUR_MS, visible.maxMs - visible.minMs);
+
+  useEffect(() => {
+    userAdjustedRef.current = false;
+    setVisible({ minMs: windowMinMs, maxMs: windowMaxMs });
+  }, [windowMinMs, windowMaxMs]);
+
+  useEffect(() => {
+    if (focusTimestampMs == null) return;
+    hostRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [focusTimestampMs]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const toMs = Math.max(windowMaxMs, windowMinMs + HOUR_MS);
+    const hourlyFrom = Math.max(windowMinMs, toMs - MAX_HOURLY_SPAN_MS);
+    void (async () => {
+      const [hourBars, dayBars] = await Promise.all([
+        fetchTickerBars('BTC-USD', '1h', hourlyFrom, toMs),
+        fetchTickerBars('BTC-USD', '1d', windowMinMs - DAY_MS, toMs),
+      ]);
+      if (cancelled) return;
+      setHourly(hourBars);
+      setDaily(dayBars);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [windowMinMs, windowMaxMs]);
+
+  const selected = useMemo(() => {
+    const fetched = selectChartBars(hourly ?? [], daily ?? [], windowMinMs, windowMaxMs);
+    if (fetched.bars.length > 0) return fetched;
+    const fallback = selectChartBars(barsFromPricePoints(fallbackPrices), [], windowMinMs, windowMaxMs);
+    if (fallback.bars.length > 0) return fallback;
+    return selectChartBars([], barsFromPricePoints(fallbackPrices), windowMinMs, windowMaxMs);
+  }, [hourly, daily, fallbackPrices, windowMinMs, windowMaxMs]);
+
+  const indexed = shouldIndexOverlay(1 + overlays.length);
+  const mainPoints = useMemo(() => {
+    const priced = indexed
+      ? rebaseSeriesToIndex100(
+          { t: selected.bars.map((bar) => bar.tsMs), c: selected.bars.map((bar) => bar.close) },
+          windowMinMs,
+          windowMaxMs
+        ).points.map((point) => ({ time: toUnix(point.tsMs), value: point.value }))
+      : selected.bars.map((bar) => ({ time: toUnix(bar.tsMs), value: bar.close }));
+    // Whitespace keeps the ±7 day window on the scale when later bars do not exist yet.
+    const byTime = new Map<number, { time: number; value?: number }>();
+    for (const point of priced) byTime.set(point.time, point);
+    const addGap = (ms: number) => {
+      const time = toUnix(ms);
+      if (!byTime.has(time)) byTime.set(time, { time });
+    };
+    addGap(windowMinMs);
+    addGap(windowMaxMs);
+    for (let ms = windowMinMs; ms <= windowMaxMs; ms += HOUR_MS) addGap(ms);
+    for (const event of events) {
+      if (event.timestampMs >= windowMinMs && event.timestampMs <= windowMaxMs) addGap(event.timestampMs);
+      if (
+        event.endTimestampMs &&
+        event.endTimestampMs >= windowMinMs &&
+        event.endTimestampMs <= windowMaxMs
+      ) {
+        addGap(event.endTimestampMs);
+      }
+    }
+    return [...byTime.values()].sort((a, b) => a.time - b.time);
+  }, [indexed, selected.bars, windowMinMs, windowMaxMs, events]);
+
+  const graphics = useMemo(
+    () => mapEventsToChartGraphics(events, windowMinMs, windowMaxMs),
+    [events, windowMinMs, windowMaxMs]
+  );
+
+  const barTimes = useMemo(() => selected.bars.map((bar) => bar.tsMs), [selected.bars]);
+
+  useEffect(() => {
+    const node = canvasRef.current;
+    if (!node) return;
+    let cancelled = false;
+    let chart: LightweightChartApi | null = null;
+
+    void loadLightweightCharts()
+      .then((lib) => {
+        if (cancelled || !canvasRef.current) return;
+        chart = lib.createChart(canvasRef.current, {
+          autoSize: true,
+          layout: {
+            background: { type: lib.ColorType.Solid, color: '#FFFFFF' },
+            textColor: '#526478',
+            fontFamily: 'JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, monospace',
+            fontSize: 11,
+            attributionLogo: true,
+          },
+          grid: {
+            vertLines: { color: '#EDF2F7' },
+            horzLines: { color: '#EDF2F7' },
+          },
+          rightPriceScale: { borderColor: '#DDE4EC' },
+          timeScale: {
+            borderColor: '#DDE4EC',
+            timeVisible: true,
+            secondsVisible: false,
+            rightOffset: 2,
+            // Hourly bars across a deep-linked month must still fit a 390px plot.
+            minBarSpacing: 0.05,
+            tickMarkFormatter: (time: number) => formatTick(Number(time) * 1000, spanRef.current),
+          },
+          localization: {
+            timeFormatter: (time: number) => formatEasternClock(Number(time) * 1000),
+            priceFormatter: (price: number) =>
+              indexed
+                ? price.toFixed(1)
+                : `$${Math.round(price).toLocaleString('en-US')}`,
+          },
+          crosshair: {
+            mode: lib.CrosshairMode.Normal,
+            vertLine: { color: '#94A3B8', width: 1, labelBackgroundColor: SLATE },
+            horzLine: { color: '#94A3B8', width: 1, labelBackgroundColor: INDIGO },
+          },
+          handleScroll: {
+            mouseWheel: true,
+            pressedMouseMove: true,
+            horzTouchDrag: true,
+            vertTouchDrag: false,
+          },
+          handleScale: {
+            axisPressedMouseMove: { time: true, price: false },
+            mouseWheel: true,
+            pinch: true,
+          },
+        });
+        const series = chart.addSeries(lib.LineSeries, {
+          color: INDIGO,
+          lineWidth: 2,
+          priceLineVisible: false,
+          lastValueVisible: true,
+          crosshairMarkerVisible: true,
+          crosshairMarkerRadius: 4,
+          title: indexed ? 'BTC' : 'BTC-USD',
+        });
+        chartRef.current = chart;
+        seriesRef.current = series;
+        markersRef.current = lib.createSeriesMarkers(series, []);
+        userAdjustedRef.current = false;
+        setReady(true);
+        setLoadError(null);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setLoadError(err instanceof Error ? err.message : 'Chart failed to load.');
+      });
+
+    return () => {
+      cancelled = true;
+      markersRef.current?.detach();
+      markersRef.current = null;
+      seriesRef.current = null;
+      overlaySeriesRef.current = [];
+      chart?.remove();
+      chartRef.current = null;
+      setReady(false);
+    };
+  }, [indexed]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    const series = seriesRef.current;
+    if (!chart || !series || !ready) return;
+    series.setData(mainPoints);
+    // Re-fit after bars arrive. Lightweight Charts clamps an early range to
+    // whatever points existed then, which hid a deep-linked December window.
+    if (!userAdjustedRef.current) {
+      chart.timeScale().setVisibleRange({
+        from: toUnix(windowMinMs),
+        to: toUnix(windowMaxMs),
+      });
+    }
+  }, [ready, mainPoints, windowMinMs, windowMaxMs]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart || !ready) return;
+    let cancelled = false;
+    void loadLightweightCharts().then((lib) => {
+      if (cancelled || chartRef.current !== chart) return;
+      overlaySeriesRef.current = [];
+      if (!indexed) return;
+      overlays.forEach((overlay, index) => {
+        const rebased = rebaseSeriesToIndex100(
+          { t: overlay.bars.map((bar) => bar.tsMs), c: overlay.bars.map((bar) => bar.close) },
+          windowMinMs,
+          windowMaxMs
+        );
+        const line = chart.addSeries(lib.LineSeries, {
+          color: index === 0 ? TEAL : SLATE,
+          lineWidth: 2,
+          priceLineVisible: false,
+          lastValueVisible: false,
+          title: overlay.label,
+        });
+        line.setData(rebased.points.map((point) => ({ time: toUnix(point.tsMs), value: point.value })));
+        overlaySeriesRef.current.push(line);
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [ready, indexed, overlays, windowMinMs, windowMaxMs]);
+
+  useEffect(() => {
+    const markersApi = markersRef.current;
+    if (!markersApi || !ready) return;
+    markersApi.setMarkers(
+      graphics.markers.map((marker) => {
+        const snapped = snapMarkerTimeMs(marker.timeMs, barTimes);
+        const timeMs =
+          snapped !== null && Math.abs(snapped - marker.timeMs) <= 2 * HOUR_MS
+            ? snapped
+            : marker.timeMs;
+        return {
+          id: marker.eventId,
+          time: toUnix(timeMs),
+          position: 'aboveBar',
+          shape: 'circle',
+          color: marker.eventId === selectedEventId ? SLATE : TEAL,
+          // Short text only, and only on the selected marker, so labels cannot overlap.
+          text: marker.eventId === selectedEventId ? marker.label : '',
+        };
+      })
+    );
+  }, [ready, graphics.markers, barTimes, selectedEventId]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart || !ready) return;
+
+    const place = () => {
+      const scale = chart.timeScale();
+      const series = seriesRef.current;
+      const width = canvasRef.current?.clientWidth ?? 0;
+      const markers: PlacedMarker[] = [];
+      for (const marker of graphics.markers) {
+        const snapped = snapMarkerTimeMs(marker.timeMs, barTimes);
+        const timeMs =
+          snapped !== null && Math.abs(snapped - marker.timeMs) <= 2 * HOUR_MS
+            ? snapped
+            : marker.timeMs;
+        const x = scale.timeToCoordinate(toUnix(timeMs));
+        if (x === null || x < 0 || x > width) continue;
+        const bar = selected.bars.find((item) => item.tsMs === timeMs);
+        const y = bar && series ? (series.priceToCoordinate(bar.close) ?? 28) : 28;
+        markers.push({ eventId: marker.eventId, label: marker.label, x, y: Math.max(8, y - 14) });
+      }
+      const bands: PlacedBand[] = [];
+      for (const band of graphics.bands) {
+        const left = scale.timeToCoordinate(toUnix(band.startMs));
+        const right = scale.timeToCoordinate(toUnix(band.endMs));
+        if (left === null || right === null) continue;
+        const x0 = Math.max(0, Math.min(left, right));
+        const x1 = Math.min(width, Math.max(left, right));
+        if (x1 - x0 < 2) continue;
+        bands.push({ eventId: band.eventId, label: band.label, left: x0, width: x1 - x0 });
+      }
+      setPlaced({ markers, bands });
+    };
+
+    const onRange = () => {
+      const range = chart.timeScale().getVisibleRange();
+      if (range) {
+        setVisible({ minMs: Number(range.from) * 1000, maxMs: Number(range.to) * 1000 });
+      } else {
+        setVisible({ minMs: windowMinMs, maxMs: windowMaxMs });
+      }
+      place();
+    };
+    const onClick = (param: { hoveredObjectId?: string | number; time?: number; point?: { x: number } }) => {
+      const objectId = param.hoveredObjectId;
+      if (typeof objectId === 'string' && events.some((event) => event.id === objectId)) {
+        onSelectRef.current(objectId);
+        return;
+      }
+      if (typeof param.time !== 'number') return;
+      const timeMs = param.time * 1000;
+      let nearest: { id: string; gap: number } | null = null;
+      for (const marker of graphics.markers) {
+        const gap = Math.abs(marker.timeMs - timeMs);
+        if (!nearest || gap < nearest.gap) nearest = { id: marker.eventId, gap };
+      }
+      if (nearest && nearest.gap <= 12 * HOUR_MS) onSelectRef.current(nearest.id);
+    };
+    const onMove = (param: { time?: number; point?: { x: number } }) => {
+      if (typeof param.time !== 'number' || !param.point) {
+        setTooltip(null);
+        return;
+      }
+      const timeMs = param.time * 1000;
+      let nearest: { label: string; gap: number } | null = null;
+      for (const marker of graphics.markers) {
+        const gap = Math.abs(marker.timeMs - timeMs);
+        if (!nearest || gap < nearest.gap) nearest = { label: marker.label, gap };
+      }
+      if (!nearest || nearest.gap > 6 * HOUR_MS) {
+        setTooltip(null);
+        return;
+      }
+      setTooltip({
+        label: nearest.label,
+        time: formatEasternClock(timeMs),
+        x: param.point.x,
+      });
+    };
+
+    chart.subscribeClick(onClick);
+    chart.subscribeCrosshairMove(onMove);
+    chart.timeScale().subscribeVisibleTimeRangeChange(onRange);
+    place();
+    return () => {
+      chart.unsubscribeClick(onClick);
+      chart.unsubscribeCrosshairMove(onMove);
+      chart.timeScale().unsubscribeVisibleTimeRangeChange(onRange);
+    };
+  }, [ready, graphics, barTimes, events, selected.bars]);
+
+  const shiftRange = (fraction: number) => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    userAdjustedRef.current = true;
+    const span = Math.max(HOUR_MS, visible.maxMs - visible.minMs);
+    const next = {
+      from: toUnix(visible.minMs + span * fraction),
+      to: toUnix(visible.maxMs + span * fraction),
+    };
+    chart.timeScale().setVisibleRange(next);
+  };
+
+  const zoomRange = (factor: number) => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    userAdjustedRef.current = true;
+    const span = Math.max(HOUR_MS, visible.maxMs - visible.minMs);
+    const centre = (visible.minMs + visible.maxMs) / 2;
+    const half = (span * factor) / 2;
+    chart.timeScale().setVisibleRange({ from: toUnix(centre - half), to: toUnix(centre + half) });
+  };
+
+  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      shiftRange(-0.2);
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      shiftRange(0.2);
+    } else if (event.key === '+' || event.key === '=') {
+      event.preventDefault();
+      zoomRange(0.7);
+    } else if (event.key === '-' || event.key === '_') {
+      event.preventDefault();
+      zoomRange(1.4);
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      userAdjustedRef.current = false;
+      chartRef.current?.timeScale().setVisibleRange({
+        from: toUnix(windowMinMs),
+        to: toUnix(windowMaxMs),
+      });
+    }
+  };
+
+  const zone = zoneLabelForRange(visible.minMs, visible.maxMs);
+  const rangeLabel = `${formatEtDay(visible.minMs)} – ${formatEtDay(visible.maxMs)} ${zone}`;
+  const ariaLabel = indexed
+    ? `Price chart, series rebased to 100 at the window start. ${rangeLabel}. Drag to pan, scroll or pinch to zoom.`
+    : `Coinbase BTC/USD price chart. ${rangeLabel}. Drag to pan, scroll or pinch to zoom.`;
+
+  return (
+    <div ref={hostRef} id="price-chart" className="bg-white" data-testid="price-chart">
+      <div className="flex items-center justify-between gap-3 px-4 pt-2 text-[11px] text-[#526478]">
+        <p id={labelId} className="font-mono tabular-nums">
+          <span data-testid="price-chart-range">{rangeLabel}</span>
+          <span className="mx-1.5 text-[#CBD5E1]" aria-hidden="true">
+            ·
+          </span>
+          <span data-testid="price-chart-interval">{selected.interval}</span>
+          <span className="mx-1.5 text-[#CBD5E1]" aria-hidden="true">
+            ·
+          </span>
+          <span className="tabular-nums">{selected.bars.length} bars</span>
+          {indexed ? <span> · indexed to 100</span> : null}
+        </p>
+        <a
+          href="https://www.tradingview.com/"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="shrink-0 font-medium text-[#2546A6] underline-offset-2 hover:underline"
+        >
+          Charting by TradingView
+        </a>
+      </div>
+
+      <div
+        className="relative mx-2 mt-1 h-[280px] sm:h-[320px] lg:h-[360px]"
+        data-min-ms={Math.round(visible.minMs)}
+        data-max-ms={Math.round(visible.maxMs)}
+        data-interval={selected.interval}
+        data-bar-count={selected.bars.length}
+        data-indexed={indexed ? 'true' : 'false'}
+        data-testid="price-chart-canvas"
+      >
+        <div
+          ref={canvasRef}
+          tabIndex={0}
+          role="application"
+          aria-labelledby={labelId}
+          aria-label={ariaLabel}
+          onKeyDown={onKeyDown}
+          onPointerMove={(event) => {
+            if (event.buttons !== 0) userAdjustedRef.current = true;
+          }}
+          onWheel={() => {
+            userAdjustedRef.current = true;
+          }}
+          onTouchMove={() => {
+            userAdjustedRef.current = true;
+          }}
+          className="h-full w-full touch-pan-y outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E] focus-visible:ring-offset-2"
+        />
+        <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+          {placed.bands.map((band) => (
+            <div
+              key={band.eventId}
+              data-testid="price-chart-band"
+              data-event-id={band.eventId}
+              title={band.label}
+              className="absolute top-0 bottom-8"
+              style={{ left: band.left, width: band.width, backgroundColor: BAND_FILL }}
+            />
+          ))}
+        </div>
+        {placed.markers.map((marker) => (
+          <button
+            key={marker.eventId}
+            type="button"
+            data-testid="price-chart-marker"
+            data-event-id={marker.eventId}
+            aria-label={marker.label}
+            aria-pressed={marker.eventId === selectedEventId}
+            onClick={() => onSelectEvent(marker.eventId)}
+            className="absolute z-10 h-6 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full"
+            style={{ left: marker.x, top: marker.y }}
+          >
+            <span className="sr-only">{marker.label}</span>
+          </button>
+        ))}
+        {tooltip ? (
+          <div
+            role="status"
+            data-testid="price-chart-tooltip"
+            className="pointer-events-none absolute top-2 z-20 max-w-[220px] rounded-md border border-[#DDE4EC] bg-white px-2 py-1 text-[11px] text-[#142130] shadow-sm"
+            style={{ left: Math.max(8, Math.min(tooltip.x, (canvasRef.current?.clientWidth ?? 240) - 180)) }}
+          >
+            <p className="font-medium leading-snug">{tooltip.label}</p>
+            <p className="font-mono tabular-nums text-[#526478]">{tooltip.time}</p>
+          </div>
+        ) : null}
+      </div>
+
+      {loadError ? (
+        <p role="alert" className="px-4 py-2 text-xs text-[#526478]">
+          {loadError}
+        </p>
+      ) : null}
+
+      <ul className="sr-only" data-testid="price-chart-fallback" aria-label="Events in the visible window">
+        {graphics.markers.map((marker) => {
+          const event = events.find((item) => item.id === marker.eventId);
+          return (
+            <li key={marker.eventId}>
+              <button type="button" onClick={() => onSelectEvent(marker.eventId)}>
+                {eventChartLabel(event ?? { id: marker.eventId, title: marker.label, timestampMs: marker.timeMs })}
+                {event ? `, ${formatEasternClock(event.timestampMs)}` : ''}
+              </button>
+            </li>
+          );
+        })}
+        {graphics.markers.length === 0 ? <li>No events in this window.</li> : null}
+      </ul>
+    </div>
+  );
+};

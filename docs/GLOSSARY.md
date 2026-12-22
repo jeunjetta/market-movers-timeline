@@ -24,6 +24,7 @@ Canonical vocabulary for **MarketMoversTimeline**. Use these exact terms in UI c
 | **Now Cutoff** | Timestamp boundary separating occurred historical events (backed by real Coinbase candles) from future scheduled catalysts. | `NOW_CUTOFF_MS` (`src/components/MarketTimeline.tsx`) |
 | **Scheduled / Future-Only Window** | Chart state when `visiblePrices.length === 0` (e.g., `Upcoming` preset or zooming to a 2027 event); renders a hatched timeline track with a **Back to Live BTC** banner instead of an empty dollar grid. | `isFutureOnlyWindow` (`src/components/MarketTimeline.tsx`) |
 | **Default Chart Window** | Landing BTC chart span: the US Eastern calendar day seven days ago through seven days ahead. A `?event=` deep link outside that span centres the same ±7 day window on the linked event. A plain `/` load selects the latest event inside the window, or none when the window is empty. | `defaultChartWindow`, `chartWindowIncludingEvent`, `defaultLandingEventId` (`src/lib/chart-default-window.ts`) |
+| **Landing price chart** | Interactive BTC/USD chart on the landing page, drawn with vendored Lightweight Charts 5.4.0. Default window is today ±7 US Eastern days. Hourly stored bars are used where they exist, otherwise daily. Event markers and tooltips use short text. | `PriceChart` (`src/components/PriceChart.tsx`), `selectChartBars` (`src/lib/chart-bars.ts`) |
 
 ## Filtering, Search & UI Concepts
 

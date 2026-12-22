@@ -195,6 +195,8 @@ export interface MultiTickerPriceServiceOptions {
   maxEntries?: number;
   /** Durable bar store (DuckDB / MotherDuck). Omit to keep the service purely in-memory. */
   barStore?: PriceBarStore;
+  /** When false, upstream bars are served but not written back to the store. */
+  persistBars?: boolean;
   /** Receives sanitized store failures; defaults to `console.warn`. */
   warn?: (message: string) => void;
 }
@@ -225,11 +227,13 @@ export class MultiTickerPriceService {
   private readonly cache = new Map<string, CacheEntry>();
   private readonly inflight = new Map<string, Promise<CacheEntry>>();
   private readonly barStore: PriceBarStore | undefined;
+  private readonly persistBars: boolean;
   private readonly warn: (message: string) => void;
   private readonly pendingWrites = new Set<Promise<void>>();
 
   constructor(options: MultiTickerPriceServiceOptions = {}) {
     this.barStore = options.barStore;
+    this.persistBars = options.persistBars ?? process.env.MMT_PERSIST_PRICE_BARS !== '0';
     this.warn = options.warn ?? ((message) => console.warn(message));
     this.providers = { ...createDefaultProviders(), ...options.providers };
     this.now = options.now ?? (() => Date.now());
@@ -540,6 +544,7 @@ export class MultiTickerPriceService {
     source: string,
     fetchedAtMs: number
   ): void {
+    if (!this.persistBars) return;
     const store = this.barStore;
     if (!store || !store.isConnected()) return;
     const size = INTERVAL_MS[interval];

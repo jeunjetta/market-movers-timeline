@@ -354,6 +354,7 @@ function serializePublicMover(row: PublicMover): Record<string, unknown> {
     perceived_impact_pathway: row.perceived_impact_pathway,
     who_benefits: row.who_benefits,
     is_commentary: row.is_commentary === true,
+    is_forecast: row.is_forecast === true,
     created_at: isoUtc(row.created_at),
     updated_at: isoUtc(row.updated_at),
     created_by_name: row.created_by_name,

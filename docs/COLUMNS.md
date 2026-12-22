@@ -79,6 +79,7 @@ One catalyst, claim, or market-moving event. Timeline events come from this tabl
 | `perceived_impact_pathway` | How the mover is believed to reach the price. Shown in the UI next to `whoBenefits`. | Free text | No |
 | `who_benefits` | Who comes out ahead from the mover (for example short sellers, bond holders, the US dollar). Not the same as `perceived_impact_pathway`. UI `whoBenefits` (#120). | Free text, or blank | No |
 | `is_commentary` | Marks opinion or commentary, not a real market event. UI `isCommentary` (#120). | `true` / `false` (sheet also accepts `yes` / `no` / `1` / `0`) | Yes (defaults to `false`) |
+| `is_forecast` | Marks a scheduled forecast (sheet movers column Q). UI `isForecast` (#139). | `true` / `false` (sheet also accepts `yes` / `no` / `1` / `0`) | Yes (defaults to `false`) |
 
 Plus staging and the six audit columns.
 
@@ -133,7 +134,7 @@ One row per distinct URL. Sources are nodes. A citation is a `cites` edge, not c
 | `url` | The source URL. One row per URL. | Unique; must start with `http://` or `https://` | Yes |
 | `publisher` | Site domain, e.g. `coindesk.com`. | Text, or blank | No |
 | `source_type` | Kind of source. | `article` / `tweet` / `filing` / `video` / `press_release` / `report` / `blog` / `forum` / `data_feed`, or blank | No |
-| `title` | Canonical title for this URL. Per-citation titles live on the `cites` edge as `context_title`. | Free text | No |
+| `title` | Canonical title for this URL, taken from the lowest old source id that shares the URL. Per-citation titles live on the `cites` edge as `context_title`. The site shows `context_title` for that event, and falls back to this URL-shared title only when the citation has none. | Free text | No |
 | `published_at` | Canonical publish time (UTC). Per-citation times live on the `cites` edge as `context_at`. | Timestamp, or blank | No |
 
 Plus staging and the six audit columns.
@@ -322,3 +323,4 @@ Karin's final mapping for #103. The T5 mapper is not in the tree yet; this is th
 | `whoBenefits` | #103: `movers.perceived_impact_pathway` text, plus `skew` on `involves` edges. #120: `movers.who_benefits`. `skew` on `involves` edges stays an extra signal. |
 | `status` | Latest live `verified.conclusion`; else `unverified`. |
 | `isCommentary` | #103: Dropped. No v3 source. #120: `movers.is_commentary`. |
+| `isForecast` | #139: `movers.is_forecast`. |

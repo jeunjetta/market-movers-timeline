@@ -37,6 +37,7 @@ import { severityRank, type MarketEventNode, type PricePoint } from '../types/ma
 import { formatBtcPrice, formatPct } from '../lib/graph-analytics';
 import { moverLongText, moverShortText, moverTextCanExpand } from '../lib/mover-text';
 import { CommentaryBadge } from './CommentaryBadge';
+import { ForecastBadge } from './ForecastBadge';
 import {
   addEasternDays,
   easternDayStart,
@@ -794,6 +795,11 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
               {cardEvent.isCommentary && (
                 <div className="mt-1">
                   <CommentaryBadge />
+                </div>
+              )}
+              {cardEvent.isForecast && (
+                <div className="mt-1">
+                  <ForecastBadge />
                 </div>
               )}
             </div>

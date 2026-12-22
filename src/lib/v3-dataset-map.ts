@@ -39,6 +39,7 @@ export interface V3MapMover {
   perceived_impact_pathway?: string | null;
   who_benefits?: string | null;
   is_commentary?: boolean | null;
+  is_forecast?: boolean | null;
   created_at?: Date | string | number | null;
   created_by_name?: string | null;
   staging?: string | null;
@@ -63,6 +64,7 @@ export interface V3MapEdge {
   to_type: string;
   type: string;
   skew?: string | null;
+  context_title?: string | null;
   staging?: string | null;
 }
 
@@ -89,6 +91,7 @@ export interface V3MapVerified {
   verified_at: Date | string | number;
   verified_by_name?: string | null;
   short_text?: string | null;
+  long_text?: string | null;
   staging?: string | null;
 }
 
@@ -196,6 +199,68 @@ function statusOf(moverId: string, verified: readonly V3MapVerified[]): EventSta
   return verificationChecksForMover(moverId, verified)[0]?.conclusion ?? 'unverified';
 }
 
+/** Shown when a past forecast has no live verified row. */
+export const OUTCOME_PENDING_TEXT = 'Outcome pending';
+
+/**
+ * Display copy for a mover. Non-forecast rows keep movers text verbatim.
+ * A future forecast keeps movers text. A past forecast uses the latest live
+ * verified short/long text when a check exists, otherwise Outcome pending.
+ */
+export function forecastDisplayCopy(input: {
+  isForecast: boolean;
+  startMs: number;
+  nowMs: number;
+  moverShort: string;
+  moverLong: string;
+  verifiedShort?: string | null;
+  verifiedLong?: string | null;
+  hasVerified: boolean;
+}): { title: string; summary: string } {
+  if (!input.isForecast) {
+    return { title: input.moverShort, summary: input.moverLong };
+  }
+  if (input.startMs > input.nowMs) {
+    return { title: input.moverShort, summary: input.moverLong };
+  }
+  if (input.hasVerified) {
+    const short = (input.verifiedShort ?? '').trim();
+    const long = (input.verifiedLong ?? '').trim();
+    return {
+      title: short || long || input.moverShort,
+      summary: long || short || input.moverLong,
+    };
+  }
+  return { title: OUTCOME_PENDING_TEXT, summary: OUTCOME_PENDING_TEXT };
+}
+
+/** Per-citation label: this event's source-row title, else the URL-shared source title. */
+export function citationSourceLabel(
+  contextTitle: string | null | undefined,
+  source: Pick<V3MapSource, 'title' | 'publisher' | 'url'>
+): string {
+  const own = (contextTitle ?? '').trim();
+  if (own) return own;
+  return (source.title || source.publisher || source.url).trim();
+}
+
+function latestLiveVerified(
+  moverId: string,
+  verified: readonly V3MapVerified[]
+): V3MapVerified | null {
+  const live = verified.filter((row) => isLive(row.staging) && row.id_mover === moverId);
+  if (live.length === 0) return null;
+  live.sort((a, b) => {
+    const aMs = toMs(a.verified_at) ?? 0;
+    const bMs = toMs(b.verified_at) ?? 0;
+    return compareVerificationLatest(
+      { id: a.id, verifiedAtMs: aMs },
+      { id: b.id, verifiedAtMs: bMs }
+    );
+  });
+  return live[0] ?? null;
+}
+
 function sortedBars(bars: readonly V3MapPriceBar[]): V3MapPriceBar[] {
   return bars
     .filter((bar) => Number.isFinite(bar.tsMs) && Number.isFinite(bar.close) && bar.close > 0)
@@ -282,9 +347,22 @@ export function mapV3ToDataset(input: V3DatasetInput): MarketGraphDataset {
     const timestampMs = toMs(mover.start_at);
     if (timestampMs === null) continue;
     const date = utcDate(timestampMs);
-    const shortText = mover.short_text.trim();
-    const longText = mover.long_text.trim();
-    const title = shortText || truncateMoverText(longText) || mover.id;
+    const moverShort = mover.short_text.trim();
+    const moverLong = mover.long_text.trim();
+    const isForecast = mover.is_forecast === true;
+    const latestVerified = latestLiveVerified(mover.id, verified);
+    const display = forecastDisplayCopy({
+      isForecast,
+      startMs: timestampMs,
+      nowMs: input.nowMs,
+      moverShort: moverShort || truncateMoverText(moverLong) || mover.id,
+      moverLong: moverLong || moverShort,
+      verifiedShort: latestVerified?.short_text,
+      verifiedLong: latestVerified?.long_text,
+      hasVerified: latestVerified !== null,
+    });
+    const title = display.title;
+    const longText = display.summary;
     const pathway = (mover.perceived_impact_pathway ?? '').trim();
 
     const linkedMoves: EventPriceMove[] = [];
@@ -320,7 +398,7 @@ export function mapV3ToDataset(input: V3DatasetInput): MarketGraphDataset {
       if (edge.type === 'cites' && edge.from_id === mover.id && edge.to_type === 'source') {
         const source = sourceById.get(edge.to_id);
         if (!source) continue;
-        const label = (source.title || source.publisher || source.url).trim();
+        const label = citationSourceLabel(edge.context_title, source);
         if (!label) continue;
         sourceRefs.push({ title: label, url: source.url });
       }
@@ -353,9 +431,10 @@ export function mapV3ToDataset(input: V3DatasetInput): MarketGraphDataset {
       btcMove1hPct: inTheFuture ? null : btcMoveFromBars(input.priceBars, timestampMs, HOUR_MS),
       btcMove24hPct: inTheFuture ? null : btcMoveFromBars(input.priceBars, timestampMs, DAY_MS),
       actorRaw: entities.join(', ') || 'Market',
-      summary: mover.long_text.trim() || title,
+      summary: longText || title,
       whoBenefits: (mover.who_benefits ?? '').trim(),
       isCommentary: mover.is_commentary === true,
+      isForecast,
       perceivedImpactPathway: pathway,
       actorSkews: skews,
       priceMoves: linkedMoves,

@@ -152,6 +152,47 @@ describe('MultiTickerPriceService with a durable bar store', () => {
     assert.deepEqual(b.c, a.c);
   });
 
+  it('treats MMT_PERSIST_PRICE_BARS=0 as persistBars false', async () => {
+    const previous = process.env.MMT_PERSIST_PRICE_BARS;
+    process.env.MMT_PERSIST_PRICE_BARS = '0';
+    try {
+      const store = await realStore();
+      await store.upsertBars('BTC-USD', '1h', { t: [NOW - H], c: [42] }, 'fixture', NOW);
+      const coinbase = provider('coinbase', stepBars(H));
+      const svc = new MultiTickerPriceService({
+        providers: { coinbase },
+        now: () => NOW + 30 * 60_000,
+        barStore: store,
+      });
+      await svc.getSeries(def('BTC-USD'), NOW - 2 * D, NOW + 30 * 60_000, '1h');
+      await svc.flushStoreWrites();
+      const stored = await store.getBars('BTC-USD', '1h', 0, NOW + D);
+      assert.deepEqual(stored.t, [NOW - H]);
+      assert.equal(coinbase.calls.length, 1);
+    } finally {
+      if (previous === undefined) delete process.env.MMT_PERSIST_PRICE_BARS;
+      else process.env.MMT_PERSIST_PRICE_BARS = previous;
+    }
+  });
+
+  it('skips persisting upstream bars when persistBars is false', async () => {
+    const store = await realStore();
+    await store.upsertBars('BTC-USD', '1h', { t: [NOW - H], c: [42] }, 'fixture', NOW);
+    const coinbase = provider('coinbase', stepBars(H));
+    const svc = new MultiTickerPriceService({
+      providers: { coinbase },
+      now: () => NOW + 30 * 60_000,
+      barStore: store,
+      persistBars: false,
+    });
+    await svc.getSeries(def('BTC-USD'), NOW - 2 * D, NOW + 30 * 60_000, '1h');
+    await svc.flushStoreWrites();
+    const stored = await store.getBars('BTC-USD', '1h', 0, NOW + D);
+    assert.deepEqual(stored.t, [NOW - H]);
+    assert.deepEqual(stored.c, [42]);
+    assert.equal(coinbase.calls.length, 1);
+  });
+
   it('always goes upstream for windows that include the current bar and never stores the open bar', async () => {
     const store = await realStore();
     const coinbase = provider('coinbase', stepBars(H));

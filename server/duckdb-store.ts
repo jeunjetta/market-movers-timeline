@@ -221,6 +221,7 @@ export const MOVERS_DDL = `CREATE TABLE IF NOT EXISTS movers (
   perceived_impact_pathway VARCHAR,
   who_benefits VARCHAR,
   is_commentary BOOLEAN NOT NULL DEFAULT false,
+  is_forecast BOOLEAN NOT NULL DEFAULT false,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 )`;
@@ -394,6 +395,7 @@ export interface Mover {
   perceived_impact_pathway?: string | null;
   who_benefits?: string | null;
   is_commentary?: boolean;
+  is_forecast?: boolean;
   created_at?: Date;
   updated_at?: Date;
 }
@@ -495,6 +497,7 @@ export interface PublicMover extends PublicAuditNames {
   perceived_impact_pathway: string | null;
   who_benefits: string | null;
   is_commentary: boolean;
+  is_forecast: boolean;
   created_at: Date;
   updated_at: Date | null;
 }
@@ -926,12 +929,15 @@ export class DuckDbStore implements PriceBarStore {
     await write.run('ALTER TABLE actors ADD COLUMN IF NOT EXISTS ticker VARCHAR');
   }
 
-  /** Add #120 mover columns on databases created before those columns existed. */
+  /** Add #120 / #139 mover columns on databases created before those columns existed. */
   async #ensureMoverCommentaryColumns(): Promise<void> {
     const write = this.#write as ConnectionLike;
     await write.run('ALTER TABLE movers ADD COLUMN IF NOT EXISTS who_benefits VARCHAR');
     await write.run(
       'ALTER TABLE movers ADD COLUMN IF NOT EXISTS is_commentary BOOLEAN DEFAULT false'
+    );
+    await write.run(
+      'ALTER TABLE movers ADD COLUMN IF NOT EXISTS is_forecast BOOLEAN DEFAULT false'
     );
   }
 
@@ -1319,14 +1325,14 @@ export class DuckDbStore implements PriceBarStore {
             await write.run(
               `INSERT INTO movers (id, content_hash, start_at, start_variance, end_at, end_variance,
                short_text, long_text, type, num_views, potential_impact, perceived_impact_pathway,
-               who_benefits, is_commentary, created_at, updated_at)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, COALESCE($15, now()), now())`,
+               who_benefits, is_commentary, is_forecast, created_at, updated_at)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, COALESCE($16, now()), now())`,
               [
                 m.id, m.content_hash ?? null, m.start_at.toISOString(), m.start_variance ?? null,
                 m.end_at?.toISOString() ?? null, m.end_variance ?? null, m.short_text, m.long_text,
                 m.type, m.num_views ?? null, m.potential_impact ?? null,
                 m.perceived_impact_pathway ?? null, m.who_benefits ?? null, m.is_commentary === true,
-                createdAt,
+                m.is_forecast === true, createdAt,
               ]
             );
           }
@@ -1835,7 +1841,7 @@ export class DuckDbStore implements PriceBarStore {
     const result = await read.runAndReadAll(
       `SELECT id, content_hash, start_at, start_variance, end_at, end_variance,
               short_text, long_text, type, num_views, potential_impact, perceived_impact_pathway,
-              who_benefits, is_commentary, created_at, updated_at
+              who_benefits, is_commentary, is_forecast, created_at, updated_at
        FROM movers
        ${liveOnly}
        ORDER BY start_at DESC, id ASC
@@ -1857,6 +1863,7 @@ export class DuckDbStore implements PriceBarStore {
       perceived_impact_pathway: toOptionalString(row.perceived_impact_pathway),
       who_benefits: toOptionalString(row.who_benefits),
       is_commentary: toBooleanFlag(row.is_commentary),
+      is_forecast: toBooleanFlag(row.is_forecast),
       created_at: toDate(row.created_at) ?? undefined,
       updated_at: toDate(row.updated_at) ?? undefined,
     }));
@@ -1885,7 +1892,7 @@ export class DuckDbStore implements PriceBarStore {
     const result = await read.runAndReadAll(
       `SELECT m.id, m.content_hash, m.start_at, m.start_variance, m.end_at, m.end_variance,
               m.short_text, m.long_text, m.type, m.num_views, m.potential_impact,
-              m.perceived_impact_pathway, m.who_benefits, m.is_commentary, m.created_at, m.updated_at,
+              m.perceived_impact_pathway, m.who_benefits, m.is_commentary, m.is_forecast, m.created_at, m.updated_at,
               ${AUDIT_NAME_SELECT}
        FROM movers m
        ${auditNameJoins('m')}
@@ -1908,6 +1915,7 @@ export class DuckDbStore implements PriceBarStore {
       perceived_impact_pathway: toOptionalString(row.perceived_impact_pathway),
       who_benefits: toOptionalString(row.who_benefits),
       is_commentary: toBooleanFlag(row.is_commentary),
+      is_forecast: toBooleanFlag(row.is_forecast),
       created_at: toDate(row.created_at) ?? new Date(0),
       updated_at: toDate(row.updated_at),
       ...auditNames(row),

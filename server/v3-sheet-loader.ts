@@ -163,6 +163,7 @@ interface MoverRow extends AuditFields {
   perceived_impact_pathway: string | null;
   who_benefits: string | null;
   is_commentary: boolean;
+  is_forecast: boolean;
 }
 
 interface PriceMoveRow extends AuditFields {
@@ -269,12 +270,13 @@ const COMMENTARY_TRUE = new Set(['true', 'yes', '1']);
 const COMMENTARY_FALSE = new Set(['false', 'no', '0']);
 
 /** Blank / missing is false. Accepts true/false/yes/no/1/0, case-insensitive. */
-function parseIsCommentary(
+function parseBooleanFlag(
   row: Record<string, unknown>,
+  field: 'is_commentary' | 'is_forecast',
   errors: V3LoadError[],
   rowNum: number
 ): boolean | null {
-  const raw = row['is_commentary'];
+  const raw = row[field];
   if (raw === null || raw === undefined || raw === '') return false;
   if (typeof raw === 'boolean') return raw;
   if (typeof raw === 'number') {
@@ -288,8 +290,8 @@ function parseIsCommentary(
   errors.push({
     tab: 'movers',
     row: rowNum,
-    field: 'is_commentary',
-    message: `"is_commentary" must be one of [true, false, yes, no, 1, 0], got "${String(raw).trim()}"`,
+    field,
+    message: `"${field}" must be one of [true, false, yes, no, 1, 0], got "${String(raw).trim()}"`,
   });
   return null;
 }
@@ -723,8 +725,10 @@ function parseMovers(
       potentialImpact = impactRaw as MoverRow['potential_impact'];
     }
     const numViews = parseNumber(row, 'num_views');
-    const isCommentary = parseIsCommentary(row, errors, rowNum);
+    const isCommentary = parseBooleanFlag(row, 'is_commentary', errors, rowNum);
     if (isCommentary === null) continue;
+    const isForecast = parseBooleanFlag(row, 'is_forecast', errors, rowNum);
+    if (isForecast === null) continue;
     movers.push({
       id,
       content_hash: getString(row, 'content_hash'),
@@ -740,6 +744,7 @@ function parseMovers(
       perceived_impact_pathway: getString(row, 'perceived_impact_pathway'),
       who_benefits: getString(row, 'who_benefits'),
       is_commentary: isCommentary,
+      is_forecast: isForecast,
       ...audit,
       ...staging,
     });
@@ -1435,13 +1440,13 @@ async function writeBatch(conn: V3SqlConnection, batch: ParsedBatch): Promise<vo
     await conn.run(
       `INSERT INTO movers (
          id, content_hash, start_at, start_variance, end_at, end_variance, short_text, long_text, type,
-         num_views, potential_impact, perceived_impact_pathway, who_benefits, is_commentary, staging, staging_note,
+         num_views, potential_impact, perceived_impact_pathway, who_benefits, is_commentary, is_forecast, staging, staging_note,
          created_by, updated_by, verified_by, created_at, updated_at, verified_at
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
       [
         mover.id, mover.content_hash, mover.start_at, mover.start_variance, mover.end_at, mover.end_variance,
         mover.short_text, mover.long_text, mover.type, mover.num_views, mover.potential_impact,
-        mover.perceived_impact_pathway, mover.who_benefits, mover.is_commentary, mover.staging, mover.staging_note,
+        mover.perceived_impact_pathway, mover.who_benefits, mover.is_commentary, mover.is_forecast, mover.staging, mover.staging_note,
         mover.created_by, mover.updated_by, mover.verified_by, mover.created_at, mover.updated_at, mover.verified_at,
       ]
     );

@@ -9,8 +9,11 @@ import { DuckDbStore, type DuckDbStoreConfig, type InstanceLike } from '../serve
 import { applyV3Schema, loadV3Sheet } from '../server/v3-sheet-loader.js';
 import {
   btcMoveFromBars,
+  citationSourceLabel,
   displayActorName,
+  forecastDisplayCopy,
   mapV3ToDataset,
+  OUTCOME_PENDING_TEXT,
   publicActorName,
   UNKNOWN_DISPLAY_NAME,
   verificationChecksForMover,
@@ -796,5 +799,281 @@ describe('v3 dataset map from fixture CSVs', () => {
     assert.equal(title.endsWith('…'), true);
     assert.equal(long.startsWith(title.slice(0, -1)), true);
     assert.equal(dataset.events[0]?.summary, long);
+  });
+});
+
+describe('forecast display and per-citation source labels', () => {
+  it('covers future, past verified, past unverified, and non-forecast copy', () => {
+    const nowMs = Date.parse('2026-12-20T00:00:00Z');
+    assert.deepEqual(
+      forecastDisplayCopy({
+        isForecast: true,
+        startMs: Date.parse('2026-12-21T00:00:00Z'),
+        nowMs,
+        moverShort: 'SCHEDULED: Oracle earnings',
+        moverLong: 'SCHEDULED: Oracle reports',
+        hasVerified: false,
+      }),
+      { title: 'SCHEDULED: Oracle earnings', summary: 'SCHEDULED: Oracle reports' }
+    );
+    assert.deepEqual(
+      forecastDisplayCopy({
+        isForecast: true,
+        startMs: Date.parse('2026-12-18T00:00:00Z'),
+        nowMs,
+        moverShort: 'SCHEDULED: Oracle earnings',
+        moverLong: 'SCHEDULED: Oracle reports',
+        verifiedShort: 'Oracle beat estimates',
+        verifiedLong: 'Oracle reported higher cloud revenue.',
+        hasVerified: true,
+      }),
+      { title: 'Oracle beat estimates', summary: 'Oracle reported higher cloud revenue.' }
+    );
+    assert.deepEqual(
+      forecastDisplayCopy({
+        isForecast: true,
+        startMs: Date.parse('2026-12-18T00:00:00Z'),
+        nowMs,
+        moverShort: 'SCHEDULED: Micron earnings',
+        moverLong: 'SCHEDULED: Micron reports',
+        hasVerified: false,
+      }),
+      { title: OUTCOME_PENDING_TEXT, summary: OUTCOME_PENDING_TEXT }
+    );
+    assert.deepEqual(
+      forecastDisplayCopy({
+        isForecast: false,
+        startMs: Date.parse('2026-12-18T00:00:00Z'),
+        nowMs,
+        moverShort: 'Fed holds rates',
+        moverLong: 'The Fed held rates steady.',
+        verifiedShort: 'Confirmed hold',
+        verifiedLong: 'The hold was confirmed.',
+        hasVerified: true,
+      }),
+      { title: 'Fed holds rates', summary: 'The Fed held rates steady.' }
+    );
+  });
+
+  it('maps forecast rows onto the dataset with verified outcome text', () => {
+    const nowMs = Date.parse('2026-12-20T12:00:00Z');
+    const dataset = mapV3ToDataset({
+      movers: [
+        {
+          id: 'm-future',
+          start_at: '2026-12-22T10:00:00Z',
+          short_text: 'SCHEDULED: Future print',
+          long_text: 'SCHEDULED: Future print details',
+          type: 'data_release',
+          is_forecast: true,
+        },
+        {
+          id: 'm-oracle',
+          start_at: '2026-12-18T10:00:00Z',
+          short_text: 'SCHEDULED: Oracle earnings',
+          long_text: 'SCHEDULED: Oracle reports',
+          type: 'data_release',
+          is_forecast: true,
+        },
+        {
+          id: 'm-micron',
+          start_at: '2026-12-18T11:00:00Z',
+          short_text: 'SCHEDULED: Micron earnings',
+          long_text: 'SCHEDULED: Micron reports',
+          type: 'data_release',
+          is_forecast: true,
+        },
+        {
+          id: 'm-plain',
+          start_at: '2026-12-18T09:00:00Z',
+          short_text: 'Plain mover',
+          long_text: 'Plain mover details',
+          type: 'announcement',
+          is_forecast: false,
+        },
+      ],
+      priceMoves: [],
+      edges: [],
+      actors: [],
+      sources: [],
+      verified: [
+        {
+          id: 'ver-oracle',
+          id_mover: 'm-oracle',
+          conclusion: 'confirmed',
+          confidence: 90,
+          verified_at: '2026-12-18T16:00:00Z',
+          verified_by_name: 'Market Hound',
+          short_text: 'Oracle beat estimates',
+          long_text: 'Oracle reported higher cloud revenue.',
+        },
+        {
+          id: 'ver-plain',
+          id_mover: 'm-plain',
+          conclusion: 'confirmed',
+          confidence: 80,
+          verified_at: '2026-12-18T16:00:00Z',
+          verified_by_name: 'Market Hound',
+          short_text: 'Plain confirmed',
+          long_text: 'Plain confirmed details',
+        },
+      ],
+      eventGroups: [],
+      priceBars: [],
+      nowMs,
+    });
+    const future = dataset.events.find((event) => event.id === 'm-future')!;
+    const oracle = dataset.events.find((event) => event.id === 'm-oracle')!;
+    const micron = dataset.events.find((event) => event.id === 'm-micron')!;
+    const plain = dataset.events.find((event) => event.id === 'm-plain')!;
+    assert.equal(future.isForecast, true);
+    assert.equal(future.title, 'SCHEDULED: Future print');
+    assert.equal(future.summary, 'SCHEDULED: Future print details');
+    assert.equal(oracle.isForecast, true);
+    assert.equal(oracle.title, 'Oracle beat estimates');
+    assert.equal(oracle.summary, 'Oracle reported higher cloud revenue.');
+    assert.equal(micron.isForecast, true);
+    assert.equal(micron.title, OUTCOME_PENDING_TEXT);
+    assert.equal(micron.summary, OUTCOME_PENDING_TEXT);
+    assert.equal(plain.isForecast, false);
+    assert.equal(plain.title, 'Plain mover');
+    assert.equal(plain.summary, 'Plain mover details');
+  });
+
+  it('uses each event citation title and falls back to the URL-shared label', () => {
+    assert.equal(
+      citationSourceLabel('Farside BTC ETF flow', {
+        title: 'Other event label',
+        publisher: 'farside.co.uk',
+        url: 'https://farside.co.uk/btc',
+      }),
+      'Farside BTC ETF flow'
+    );
+    assert.equal(
+      citationSourceLabel('  ', {
+        title: 'Coinbase BTC candles',
+        publisher: 'exchange.coinbase.com',
+        url: 'https://api.exchange.coinbase.com',
+      }),
+      'Coinbase BTC candles'
+    );
+    const dataset = mapV3ToDataset({
+      movers: [
+        {
+          id: 'm-farside',
+          start_at: '2026-12-01T10:00:00Z',
+          short_text: 'ETF outflow',
+          long_text: 'Spot BTC ETFs saw an outflow.',
+          type: 'announcement',
+        },
+        {
+          id: 'm-candles',
+          start_at: '2026-12-02T10:00:00Z',
+          short_text: 'Candle print',
+          long_text: 'Coinbase printed a new hourly candle.',
+          type: 'announcement',
+        },
+        {
+          id: 'm-fallback',
+          start_at: '2026-12-03T10:00:00Z',
+          short_text: 'Fallback citation',
+          long_text: 'This citation has no own title.',
+          type: 'announcement',
+        },
+      ],
+      priceMoves: [],
+      edges: [
+        {
+          id: 'cite-src-213',
+          from_id: 'm-farside',
+          from_type: 'mover',
+          to_id: 'src-213',
+          to_type: 'source',
+          type: 'cites',
+          context_title: 'Farside BTC ETF flow',
+        },
+        {
+          id: 'cite-src-362',
+          from_id: 'm-candles',
+          from_type: 'mover',
+          to_id: 'src-213',
+          to_type: 'source',
+          type: 'cites',
+          context_title: 'Coinbase BTC candles',
+        },
+        {
+          id: 'cite-src-446',
+          from_id: 'm-fallback',
+          from_type: 'mover',
+          to_id: 'src-213',
+          to_type: 'source',
+          type: 'cites',
+          context_title: null,
+        },
+      ],
+      actors: [],
+      sources: [
+        {
+          id: 'src-213',
+          url: 'https://farside.co.uk/btc',
+          title: 'Lowest-id shared label',
+          publisher: 'farside.co.uk',
+        },
+      ],
+      verified: [],
+      eventGroups: [],
+      priceBars: [],
+      nowMs: Date.parse('2026-12-10T00:00:00Z'),
+    });
+    assert.equal(dataset.events.find((event) => event.id === 'm-farside')?.sources[0]?.title, 'Farside BTC ETF flow');
+    assert.equal(dataset.events.find((event) => event.id === 'm-candles')?.sources[0]?.title, 'Coinbase BTC candles');
+    assert.equal(dataset.events.find((event) => event.id === 'm-fallback')?.sources[0]?.title, 'Lowest-id shared label');
+  });
+
+  it('loads shared URLs through the v3 store and keeps each event citation label', async () => {
+    const instance = await DuckDBInstance.create(':memory:');
+    instances.push(instance);
+    const setup = await instance.connect();
+    await applyV3Schema(setup);
+    const loaded = await loadV3Sheet(setup, {
+      tabs: {
+        actors: 'id,name,entity_type,created_by,staging,staging_note\nact-fed,Federal Reserve,regulator,Market Hound,,',
+        movers: [
+          'id,start_at,short_text,long_text,type,is_forecast,created_by,staging,staging_note',
+          'm-farside,2026-12-01T10:00:00Z,ETF outflow,Spot BTC ETFs saw an outflow.,announcement,false,Market Hound,,',
+          'm-candles,2026-12-02T10:00:00Z,Candle print,Coinbase printed a new hourly candle.,announcement,false,Market Hound,,',
+        ].join('\n'),
+        sources: [
+          'id,target_id,target_type,url,source_type,title,published_at,created_by,staging,staging_note',
+          'src-213,m-farside,mover,https://farside.co.uk/btc,data_feed,Farside BTC ETF flow,2026-12-01T10:00:00Z,Market Hound,,',
+          'src-362,m-candles,mover,https://farside.co.uk/btc,data_feed,Coinbase BTC candles,2026-12-02T10:00:00Z,Market Hound,,',
+        ].join('\n'),
+      },
+    });
+    setup.closeSync();
+    assert.equal(loaded.success, true, loaded.errors.map((error) => error.message).join(' | '));
+    const store = new DuckDbStore(memoryConfig, {
+      createInstance: async () => instance as unknown as InstanceLike,
+      warn: () => undefined,
+    });
+    stores.push(store);
+    assert.equal(await store.ready(), true);
+    const dataset = mapV3ToDataset({
+      movers: await store.getAllPublicMovers(),
+      priceMoves: await store.getPublicPriceMoves(),
+      edges: await store.getPublicEdges(),
+      actors: await store.getPublicActors(),
+      sources: await store.getPublicSources(),
+      verified: await store.getPublicVerified(),
+      eventGroups: await store.getPublicEventGroups(),
+      priceBars: [],
+      nowMs: Date.parse('2026-12-10T00:00:00Z'),
+    });
+    assert.equal(dataset.events.find((event) => event.id === 'm-farside')?.sources[0]?.title, 'Farside BTC ETF flow');
+    assert.equal(dataset.events.find((event) => event.id === 'm-candles')?.sources[0]?.title, 'Coinbase BTC candles');
+    const sources = await store.getPublicSources();
+    assert.equal(sources.length, 1);
+    assert.equal(sources[0]?.id, 'src-213');
+    assert.equal(sources[0]?.title, 'Farside BTC ETF flow');
   });
 });

@@ -40,6 +40,7 @@ import {
 import { moverShortText, moverShortTooltip, moverTextCanExpand } from '../lib/mover-text';
 import { readableTextOn } from '../lib/chrome-palette';
 import { CommentaryBadge } from './CommentaryBadge';
+import { ForecastBadge } from './ForecastBadge';
 import { ExpandableMoverText, moverExpandKeyDown } from './ExpandableMoverText';
 import { PriceChart } from './PriceChart';
 
@@ -753,6 +754,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                             {cat.shortLabel}
                           </span>
                           {event.isCommentary && <CommentaryBadge />}
+                          {event.isForecast && <ForecastBadge />}
                           {event.btcPriceAtTime && (
                             <>
                               <span className="text-muted" aria-hidden="true">·</span>
@@ -838,6 +840,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                             {cat.shortLabel}
                           </span>
                           {ev.isCommentary && <CommentaryBadge />}
+                          {ev.isForecast && <ForecastBadge />}
                           <span aria-hidden="true">·</span>
                           <span className="capitalize">{ev.confidence}</span>
                           {ev.status !== 'occurred' && (

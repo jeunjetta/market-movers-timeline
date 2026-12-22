@@ -30,6 +30,7 @@ function serverEnv(): Record<string, string> {
   env.DUCKDB_PATH = duckDbFile;
   env.MARKET_GRAPH_DATA_FILE = path.join(runtimeDir, 'market_graph.json');
   env.BTC_CANDLES_CACHE_FILE = path.join(runtimeDir, 'btc_candles_cache.json');
+  env.MMT_PERSIST_PRICE_BARS = '0';
   return env;
 }
 

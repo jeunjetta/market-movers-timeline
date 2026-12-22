@@ -1152,3 +1152,41 @@ describe('v3 movers who_benefits and is_commentary', () => {
     assert.match(errorText(result.errors), /is_commentary/);
   });
 });
+
+describe('v3 movers is_forecast', () => {
+  it('loads blank is_forecast as false and accepts flags case-insensitively', async () => {
+    const { conn } = await openMemoryDb();
+    const tabs = baseTabs();
+    tabs.movers = [
+      { ...baseTabs().movers![0]! },
+      { ...baseTabs().movers![0]!, id: 'm-blank', short_text: 'Blank forecast', is_forecast: '' },
+      { ...baseTabs().movers![0]!, id: 'm-yes', short_text: 'Yes forecast', is_forecast: 'YES' },
+      { ...baseTabs().movers![0]!, id: 'm-true', short_text: 'True forecast', is_forecast: 'True' },
+      { ...baseTabs().movers![0]!, id: 'm-one', short_text: 'One forecast', is_forecast: '1' },
+      { ...baseTabs().movers![0]!, id: 'm-no', short_text: 'No forecast', is_forecast: 'No' },
+      { ...baseTabs().movers![0]!, id: 'm-false', short_text: 'False forecast', is_forecast: 'FALSE' },
+      { ...baseTabs().movers![0]!, id: 'm-zero', short_text: 'Zero forecast', is_forecast: '0' },
+    ];
+    const result = await loadV3Tabs(conn, tabs, { loadedAt: new Date('2026-12-19T00:00:00Z') });
+    assert.equal(result.success, true, errorText(result.errors));
+    const loaded = await rows(conn, `SELECT id, is_forecast FROM movers ORDER BY id`);
+    const byId = Object.fromEntries(loaded.map((row) => [String(row.id), row]));
+    assert.equal(byId['m1']?.is_forecast, false);
+    assert.equal(byId['m-blank']?.is_forecast, false);
+    assert.equal(byId['m-yes']?.is_forecast, true);
+    assert.equal(byId['m-true']?.is_forecast, true);
+    assert.equal(byId['m-one']?.is_forecast, true);
+    assert.equal(byId['m-no']?.is_forecast, false);
+    assert.equal(byId['m-false']?.is_forecast, false);
+    assert.equal(byId['m-zero']?.is_forecast, false);
+  });
+
+  it('rejects an unknown is_forecast value', async () => {
+    const { conn } = await openMemoryDb();
+    const tabs = baseTabs();
+    tabs.movers![0]!.is_forecast = 'maybe';
+    const result = await loadV3Tabs(conn, tabs);
+    assert.equal(result.success, false);
+    assert.match(errorText(result.errors), /is_forecast/);
+  });
+});

@@ -11,6 +11,7 @@ import { formatBtcPrice, formatEventTime, formatPct, ledgerCsvTimes } from '../l
 import { ledgerZoneLabel } from '../lib/time-format';
 import { moverLongText, moverShortText } from '../lib/mover-text';
 import { CommentaryBadge } from './CommentaryBadge';
+import { ForecastBadge } from './ForecastBadge';
 
 export interface EventsLedgerViewProps {
   events: readonly MarketEventNode[];
@@ -236,6 +237,11 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
                     {ev.isCommentary && (
                       <div className="mt-1">
                         <CommentaryBadge />
+                      </div>
+                    )}
+                    {ev.isForecast && (
+                      <div className="mt-1">
+                        <ForecastBadge />
                       </div>
                     )}
                     {ev.perceivedImpactPathway && (

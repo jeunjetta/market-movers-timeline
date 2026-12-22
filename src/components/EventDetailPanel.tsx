@@ -36,6 +36,7 @@ import { formatSydneyClock } from '../lib/time-format';
 import { moverLongText, moverShortText, moverShortTooltip } from '../lib/mover-text';
 import { EventCommentForm } from './EventCommentForm';
 import { CommentaryBadge } from './CommentaryBadge';
+import { ForecastBadge } from './ForecastBadge';
 
 export interface EventDetailPanelProps {
   selectedEvent: MarketEventNode | null;
@@ -654,6 +655,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
               </>
             )}
             {selectedEvent.isCommentary && <CommentaryBadge />}
+            {selectedEvent.isForecast && <ForecastBadge />}
           </div>
           <button
             type="button"

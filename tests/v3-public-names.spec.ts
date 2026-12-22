@@ -119,6 +119,7 @@ test('v3 UI shows public names and never emails or ids', async ({ page }) => {
       DUCKDB_PATH: dbFile,
       MARKET_GRAPH_DATA_FILE: path.join(runtimeDir, 'market_graph.json'),
       BTC_CANDLES_CACHE_FILE: path.join(runtimeDir, 'btc.json'),
+      MMT_PERSIST_PRICE_BARS: '0',
     },
     stdio: 'ignore',
   });

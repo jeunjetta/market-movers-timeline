@@ -129,6 +129,8 @@ export interface MarketEventNode {
   whoBenefits: string;
   /** Marks opinion or commentary (`movers.is_commentary`). */
   isCommentary?: boolean;
+  /** Marks a scheduled forecast (`movers.is_forecast`). */
+  isForecast?: boolean;
   /** `movers.perceived_impact_pathway`. Empty when the source row has none. */
   perceivedImpactPathway: string;
   /** Skew on live `involves` edges, shown with the pathway. */

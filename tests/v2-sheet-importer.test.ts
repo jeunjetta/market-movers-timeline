@@ -235,7 +235,7 @@ describe('parseMoversTab', () => {
       short_text: 'Test',
       long_text: 'Description',
       type: 'announcement',
-      stop_loss: '50000',
+      'desk@example.com': 'note',
     }];
     const errors: V2ImportError[] = [];
     const movers = parseMoversTab(rows, errors);
@@ -246,11 +246,11 @@ describe('parseMoversTab', () => {
 
   it('rejects content-level privacy violations in text fields', () => {
     const privacyViolatingRows = [
-      { id: 'm1', start_at: '2026-12-01T10:00:00Z', short_text: 'my IBKR stop-loss order triggered', long_text: 'Details', type: 'announcement' },
-      { id: 'm2', start_at: '2026-12-01T10:00:00Z', short_text: 'my portfolio update', long_text: 'Details', type: 'announcement' },
-      { id: 'm3', start_at: '2026-12-01T10:00:00Z', short_text: 'Test', long_text: 'Set my stop at 45000', type: 'announcement' },
-      { id: 'm4', start_at: '2026-12-01T10:00:00Z', short_text: 'Test', long_text: 'I bought 0.5 BTC yesterday', type: 'announcement' },
-      { id: 'm5', start_at: '2026-12-01T10:00:00Z', short_text: 'my broker position closed', long_text: 'Details', type: 'announcement' },
+      { id: 'm1', start_at: '2026-12-01T10:00:00Z', short_text: 'contact desk@example.com', long_text: 'Details', type: 'announcement' },
+      { id: 'm2', start_at: '2026-12-01T10:00:00Z', short_text: 'wallet 0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', long_text: 'Details', type: 'announcement' },
+      { id: 'm3', start_at: '2026-12-01T10:00:00Z', short_text: 'Test', long_text: 'card 4111111111111111', type: 'announcement' },
+      { id: 'm4', start_at: '2026-12-01T10:00:00Z', short_text: 'Test', long_text: 'iban GB82WEST12345698765432', type: 'announcement' },
+      { id: 'm5', start_at: '2026-12-01T10:00:00Z', short_text: 'contact desk＠example.com', long_text: 'Details', type: 'announcement' },
     ];
 
     for (const row of privacyViolatingRows) {
@@ -834,7 +834,7 @@ describe('end-to-end importV2Tabs', () => {
         short_text: 'Test',
         long_text: 'Test',
         type: 'announcement',
-        my_position: '1000',
+        'desk@example.com': 'note',
       }],
     });
 
@@ -1235,31 +1235,12 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
     assert.equal(movers[1]!.perceived_impact_pathway, null);
   });
 
-  it('rejects first-person coins and watchlists and allows third-person wording (#138)', () => {
-    const blocked = [
+  it('allows first-person, third-person, and named holdings wording', () => {
+    const allowed = [
       'Token unlocks for my coins',
       'Token unlocks for our coins',
       'our watchlist',
       'my coins moved overnight',
-      "Token unlocks for Karin's coins",
-    ];
-    for (const note of blocked) {
-      const errors: V2ImportError[] = [];
-      const movers = parseMoversTab(
-        [{
-          id: 'm1',
-          start_at: '2026-12-01T10:00:00Z',
-          short_text: 'Headline',
-          long_text: note,
-          type: 'announcement',
-        }],
-        errors
-      );
-      assert.equal(movers.length, 0, note);
-      assert.match(errors[0]!.message, /personal portfolio\/trading data/);
-    }
-
-    const allowed = [
       "Token unlocks for Alex's coins",
       "Alex's coins moved overnight",
       "Alex's holdings",
@@ -1418,7 +1399,7 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
     assert.equal(movers.length, notes.length);
   });
 
-  it('allows the verified publicly listed companies sale and still blocks a personal trade', () => {
+  it('allows the verified publicly listed companies sale and first-person trade wording', () => {
     const sentence = '14 publicly listed companies have collectively sold 108,247 BTC';
     const errors: V2ImportError[] = [];
     const verified = parseVerifiedTab(
@@ -1438,7 +1419,7 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
     assert.equal(verified[0]!.long_text, sentence);
 
     for (const note of ['I sold 2 BTC', 'my stop at 90k']) {
-      const blocked: V2ImportError[] = [];
+      const allowed: V2ImportError[] = [];
       const rows = parseVerifiedTab(
         [{
           id_mover: 'm1',
@@ -1449,10 +1430,10 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
           short_text: 'Note',
           long_text: note,
         }],
-        blocked
+        allowed
       );
-      assert.equal(rows.length, 0, note);
-      assert.match(blocked[0]!.message, /personal portfolio\/trading data/);
+      assert.equal(allowed.length, 0, note);
+      assert.equal(rows.length, 1, note);
     }
   });
 
@@ -1490,22 +1471,10 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
     }
   });
 
-  it('still blocks first-person text when a source possessive is present (#82, #138)', () => {
-    const blocked = [
+  it('allows first-person text when a source possessive is present', () => {
+    const allowed = [
       "Lookonchain's monitoring shows my portfolio",
       "According to Lookonchain's monitoring, I sold 2 BTC",
-    ];
-    for (const note of blocked) {
-      const errors: V2ImportError[] = [];
-      const movers = parseMoversTab(
-        [{ id: 'm1', start_at: '2026-12-01T10:00:00Z', short_text: 'Headline', long_text: note, type: 'announcement' }],
-        errors
-      );
-      assert.equal(movers.length, 0, note);
-      assert.match(errors[0]!.message, /personal portfolio\/trading data/);
-    }
-
-    const allowed = [
       "Alex's report: Strategy bought 500 BTC",
       "Alex's monitoring shows Alex sold 50 shares",
       "Lookonchain's monitoring: Alex's holdings",
@@ -1522,7 +1491,7 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
     }
   });
 
-  it('rejects first-person and own-quantity trade lines (#138)', () => {
+  it('allows first-person and own-quantity trade lines', () => {
     const notes = [
       'I bought 0.5 BTC',
       'I bought 500 BTC after Strategy 8-K',
@@ -1545,8 +1514,8 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
         }],
         errors
       );
-      assert.equal(movers.length, 0, note);
-      assert.match(errors[0]!.message, /personal portfolio\/trading data/);
+      assert.equal(errors.length, 0, note);
+      assert.equal(movers.length, 1, note);
     }
   });
 
@@ -1605,19 +1574,6 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
       'Staff of listed companies sold 10 BTC',
       'Workers at public companies sold 10 BTC',
     ];
-    const firstPerson = new Set(['I sold 2 BTC', 'we sold 2 BTC']);
-    const institutional = new Set([
-      'an employee at BlackRock sold 2 BTC',
-      'Employees of publicly listed companies sold 10 BTC',
-      'Employees of publicly listed companies have sold 10 BTC',
-      'Employees of publicly listed companies have collectively sold 10 BTC',
-      'Staff of listed companies sold 10 BTC',
-      'Workers at public companies sold 10 BTC',
-      'Tesla (Dave) sold 2 BTC',
-      'my friend at Coinbase bought 1 BTC',
-      'my friend sold 2 BTC',
-      'our desk sold 2 BTC',
-    ]);
     for (const note of notes) {
       const errors: V2ImportError[] = [];
       const movers = parseMoversTab(
@@ -1630,20 +1586,11 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
         }],
         errors
       );
-      if (firstPerson.has(note)) {
-        assert.equal(movers.length, 0, note);
-        assert.match(errors[0]!.message, /personal portfolio\/trading data/);
-      } else {
-        assert.equal(errors.length, 0, note);
-        assert.equal(movers.length, 1, note);
-        const evaluation = evaluatePrivacyContent(note);
-        if (institutional.has(note)) {
-          assert.equal(evaluation.warnings.length, 0, note);
-        } else {
-          assert.equal(evaluation.block, null, note);
-          assert.equal(evaluation.warnings.some((warning) => warning.rule === 'named-person-trade'), true, note);
-        }
-      }
+      assert.equal(errors.length, 0, note);
+      assert.equal(movers.length, 1, note);
+      const evaluation = evaluatePrivacyContent(note);
+      assert.equal(evaluation.block, null, note);
+      assert.equal(evaluation.warnings.length, 0, note);
     }
   });
 
@@ -1698,10 +1645,8 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
     );
     assert.equal(errors.length, 0, namedPerson);
     assert.equal(movers.length, 1, namedPerson);
-    assert.equal(
-      evaluatePrivacyContent(namedPerson).warnings.some((warning) => warning.rule === 'named-person-trade'),
-      true
-    );
+    assert.equal(evaluatePrivacyContent(namedPerson).block, null);
+    assert.equal(evaluatePrivacyContent(namedPerson).warnings.length, 0);
   });
 
   it('strips a parenthetical only when the ticker is on an actors-tab institution (#128)', () => {
@@ -1882,11 +1827,7 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
       );
       assert.equal(errors.length, 0, note);
       assert.equal(movers.length, 1, note);
-      assert.equal(
-        evaluatePrivacyContent(note).warnings.some((warning) => warning.rule === 'named-person-trade'),
-        true,
-        note
-      );
+      assert.equal(evaluatePrivacyContent(note).warnings.length, 0, note);
     }
 
     const sources = 'Sources say Tesla sold 2 BTC';
@@ -1905,7 +1846,7 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
     const started = Date.now();
     const violation = isPrivacyViolatingContent(text);
     const elapsed = Date.now() - started;
-    assert.equal(violation !== null, true);
+    assert.match(violation ?? '', /too long or complex to check/);
     assert.ok(elapsed < 1000, `privacy guard took ${elapsed} ms`);
   });
 
@@ -2019,7 +1960,7 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
     assert.equal(result.errors.length, 0, JSON.stringify(result.errors));
     assert.equal(result.success, true);
     assert.equal(result.counts.movers, 4);
-    assert.equal(evaluatePrivacyContent('Alex sold 50 shares').warnings.some((warning) => warning.rule === 'named-person-trade'), true);
+    assert.equal(evaluatePrivacyContent('Alex sold 50 shares').warnings.length, 0);
     assert.equal(evaluatePrivacyContent(headline).warnings.length, 0);
   });
 });
@@ -2254,7 +2195,7 @@ describe('fetchV2SheetTabs and importV2Sheet dryRun', () => {
     const store = await memoryStore();
     const csv = [
       'id,start_at,short_text,long_text,type',
-      'm1,2026-12-01T10:00:00Z,Headline,my portfolio update,announcement',
+      'm1,2026-12-01T10:00:00Z,Headline,contact desk@example.com,announcement',
     ].join('\n');
     const result = await importV2Sheet(store, { tabs: { movers: csv } });
     assert.equal(result.success, false);

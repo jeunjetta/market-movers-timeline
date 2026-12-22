@@ -3,10 +3,9 @@
  *
  * Serves the built production bundle the way Cloud Run does (`npm run build`,
  * then `tsx server.ts` with `NODE_ENV=production`) — not the Vite dev server.
- * Graph and candle files are pointed at a temp directory via the env vars the
- * server already supports, so a run never writes `data/*.json` and does not
- * need live Coinbase or Gemini responses to pass (a Coinbase miss keeps the
- * seeded spreadsheet quotes).
+ * The public read is v3. A temp DuckDB file is seeded from fixture CSVs before
+ * the server starts, so a run never connects to MotherDuck and does not write
+ * `data/*.json`.
  */
 
 import fs from 'node:fs';
@@ -16,15 +15,19 @@ import { defineConfig, devices } from '@playwright/test';
 
 const port = 3101;
 const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt-pw-'));
+const duckDbFile = path.join(runtimeDir, 'v3.duckdb');
 
 function serverEnv(): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (typeof value === 'string') env[key] = value;
   }
+  delete env.MOTHERDUCK_TOKEN;
+  delete env.MMT_READ_V3;
   env.NODE_ENV = 'production';
   env.HOST = '127.0.0.1';
   env.PORT = String(port);
+  env.DUCKDB_PATH = duckDbFile;
   env.MARKET_GRAPH_DATA_FILE = path.join(runtimeDir, 'market_graph.json');
   env.BTC_CANDLES_CACHE_FILE = path.join(runtimeDir, 'btc_candles_cache.json');
   return env;
@@ -63,7 +66,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'npm run build && npx tsx server.ts',
+    command: 'npx tsx tests/e2e-v3-seed.ts && npm run build && npx tsx server.ts',
     url: `http://127.0.0.1:${port}`,
     reuseExistingServer: !process.env.CI,
     timeout: 180_000,

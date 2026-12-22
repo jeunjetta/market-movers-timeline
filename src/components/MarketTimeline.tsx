@@ -1009,7 +1009,17 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                       key={ed.id}
                       d={`M ${s.x.toFixed(1)} ${s.py.toFixed(1)} Q ${midX.toFixed(1)} ${ctrlY.toFixed(1)} ${t.x.toFixed(1)} ${t.py.toFixed(1)}`}
                       fill="none"
-                      stroke={ed.type === 'mitigated' ? '#0F766E' : '#BE123C'}
+                      stroke={
+                        ed.type === 'mitigated'
+                          ? '#0F766E'
+                          : ed.type === 'in_response_to' ||
+                              ed.type === 'in_anticipation_of' ||
+                              ed.type === 'friend_of' ||
+                              ed.type === 'motivated_by' ||
+                              ed.type === 'other'
+                            ? '#475569'
+                            : '#BE123C'
+                      }
                       strokeWidth={1.45}
                       strokeOpacity={0.85}
                       strokeDasharray={ed.type === 'preceded' ? '3 3' : undefined}
@@ -1249,7 +1259,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                 clamped >= 0
                   ? isSelected || isHovered
                     ? '#0F766E'
-                    : '#14B8A6'
+                    : '#0F766E'
                   : isSelected || isHovered
                     ? '#9F1239'
                     : '#E11D48';

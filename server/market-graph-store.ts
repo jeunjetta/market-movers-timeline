@@ -48,14 +48,31 @@ const VALID_RELATIONS = new Set<RelationType>([
   'acquaintance_of',
   'competes_with',
   'collaborates_with',
+  'in_response_to',
+  'in_anticipation_of',
+  'friend_of',
+  'motivated_by',
+  'other',
+  'cites',
+  'member_of',
+  'triggered_by',
 ]);
 
-const VALID_ENTITY_REL_TYPES = new Set([
+const VALID_ENTITY_REL_TYPES = new Set<EntityRelation['type']>([
   'affiliated_with',
   'acquaintance_of',
   'competes_with',
   'collaborates_with',
-] as const);
+  'in_response_to',
+  'in_anticipation_of',
+  'friend_of',
+  'motivated_by',
+  'other',
+  'cites',
+  'member_of',
+  'triggered_by',
+  'involves',
+]);
 
 function usableTimestamp(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && Number.isFinite(new Date(value).getTime());

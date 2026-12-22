@@ -108,6 +108,15 @@ function edgeStrokeColor(type: RelationType): string {
       return '#94A3B8';
     case 'involves':
       return '#64748B';
+    case 'in_response_to':
+    case 'in_anticipation_of':
+    case 'friend_of':
+    case 'motivated_by':
+    case 'other':
+    case 'cites':
+    case 'member_of':
+    case 'triggered_by':
+      return '#475569';
   }
 }
 

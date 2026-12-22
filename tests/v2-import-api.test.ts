@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { after, describe, it } from 'node:test';
 import { DuckDbStore, type DuckDbStoreConfig } from '../server/duckdb-store.js';
-import { createAskHttpServer, parseMoversLimit, v2ImportAuthorization } from '../server/index.js';
+import {
+  createAskHttpServer,
+  parseMoversLimit,
+  v2ImportAuthorization,
+  type ApiDbStore,
+} from '../server/index.js';
 
 const memoryConfig: DuckDbStoreConfig = {
   backend: 'duckdb-memory',
@@ -83,6 +88,7 @@ describe('movers limit and import authorization helpers', () => {
 
 describe('GET /api/health v2Counts and /api/v2 routes', () => {
   it('omits v2Counts when the count query fails or the store cannot count', async () => {
+    const emptyBars = { t: [] as number[], c: [] as number[] };
     const throwing = createAskHttpServer({
       dbStore: {
         async getHealth() {
@@ -91,7 +97,34 @@ describe('GET /api/health v2Counts and /api/v2 routes', () => {
         async getV2TableCounts() {
           throw new Error('v2 counts unavailable');
         },
-      },
+        async ready() {
+          return true;
+        },
+        async getAllPublicMovers() {
+          return [];
+        },
+        async getPublicPriceMoves() {
+          return [];
+        },
+        async getPublicEdges() {
+          return [];
+        },
+        async getPublicActors() {
+          return [];
+        },
+        async getPublicSources() {
+          return [];
+        },
+        async getPublicVerified() {
+          return [];
+        },
+        async getPublicEventGroups() {
+          return [];
+        },
+        async getBars() {
+          return emptyBars;
+        },
+      } as ApiDbStore,
     });
     const throwingBody = (await (await fetch((await listen(throwing)) + '/api/health')).json()) as {
       ok: boolean;
@@ -188,7 +221,7 @@ describe('GET /api/health v2Counts and /api/v2 routes', () => {
     assert.equal(res.status, 503);
     assert.equal(body.error, 'DuckDB store unavailable');
     const movers = await fetch(base + '/api/v2/movers');
-    assert.equal(movers.status, 503);
+    assert.equal(movers.status, 404);
   });
 
   it('validates the import body, privacy, dry-run, and public mover reads', async () => {
@@ -293,64 +326,25 @@ describe('GET /api/health v2Counts and /api/v2 routes', () => {
     const importedBody = await imported.text();
     assert.equal(importedBody.includes(TOKEN), false);
 
-    const badLimit = await fetch(base + '/api/v2/movers?limit=abc');
-    assert.equal(badLimit.status, 400);
+    const retired = await fetch(base + '/api/v2/movers');
+    assert.equal(retired.status, 404);
+    const retiredBody = await retired.text();
+    assert.equal(retiredBody.includes('m-new'), false);
+    assert.equal(retiredBody.includes('liquidity channel'), false);
 
-    const one = await fetch(base + '/api/v2/movers?limit=1');
-    const oneBody = (await one.json()) as {
-      ok: boolean;
-      count: number;
-      movers: Array<Record<string, unknown>>;
-    };
-    assert.equal(one.status, 200);
-    assert.equal(oneBody.ok, true);
-    assert.equal(oneBody.count, 1);
-    assert.equal(oneBody.movers[0]!.id, 'm-new');
-    assert.equal(oneBody.movers[0]!.perceived_impact_pathway, 'liquidity channel');
-    assert.equal(oneBody.movers[0]!.start_at, '2026-12-05T15:00:00.000Z');
-    assert.deepEqual(Object.keys(oneBody.movers[0]!).sort(), [
-      'content_hash',
-      'created_at',
-      'end_at',
-      'end_variance',
-      'id',
-      'is_commentary',
-      'long_text',
-      'num_views',
-      'perceived_impact_pathway',
-      'potential_impact',
-      'short_text',
-      'start_at',
-      'start_variance',
-      'type',
-      'updated_at',
-      'who_benefits',
-    ]);
+    assert.equal(await store.getTableCount('movers'), 2);
+    assert.equal(await store.getTableCount('price_move'), 1);
 
-    const clamped = await fetch(base + '/api/v2/movers?limit=9999');
-    const clampedBody = (await clamped.json()) as { count: number };
-    assert.equal(clamped.status, 200);
-    assert.equal(clampedBody.count, 2);
-
-    const zero = await fetch(base + '/api/v2/movers?limit=0');
-    const zeroBody = (await zero.json()) as { count: number; movers: Array<{ id: string }> };
-    assert.equal(zeroBody.count, 1);
-    assert.equal(zeroBody.movers[0]!.id, 'm-new');
-
-    const health = (await (await fetch(base + '/api/health')).json()) as {
-      db: { connected: boolean; v2Counts: { movers: number; price_move: number } };
-    };
-    assert.equal(health.db.connected, true);
-    assert.equal(health.db.v2Counts.movers, 2);
-    assert.equal(health.db.v2Counts.price_move, 1);
+    const healthRes = await fetch(base + '/api/health');
+    assert.equal(healthRes.status, 503);
+    const health = (await healthRes.json()) as { ok: boolean; datasetSource: string };
+    assert.equal(health.ok, false);
+    assert.equal(health.datasetSource, 'v3');
   });
 
   it('returns 500 when a connected store fails while reading or writing', async () => {
     process.env.V2_IMPORT_ADMIN_TOKEN = TOKEN;
     class BoomStore extends DuckDbStore {
-      override async getMovers(): Promise<never> {
-        throw new Error('read failed');
-      }
       override async upsertMovers(): Promise<number> {
         throw new Error('write failed');
       }
@@ -359,7 +353,7 @@ describe('GET /api/health v2Counts and /api/v2 routes', () => {
     assert.equal(await store.ready(), true);
     const base = await listen(createAskHttpServer({ dbStore: store }));
     const read = await fetch(base + '/api/v2/movers');
-    assert.equal(read.status, 500);
+    assert.equal(read.status, 404);
     const dry = await fetch(base + '/api/v2/import', {
       method: 'POST',
       headers: { authorization: 'Bearer ' + TOKEN, 'content-type': 'application/json' },

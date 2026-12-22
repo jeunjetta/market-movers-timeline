@@ -1,6 +1,7 @@
 /**
- * T6: MMT_READ_V3 selects the site dataset. Off keeps the JSON path.
- * On reads live v3 rows from in-memory DuckDB fixtures. Invalid values stay off.
+ * The public dataset read is v3 only. Fixture CSVs load through the #96 loader
+ * into in-memory DuckDB. A failed v3 read is 503 and does not fall back to JSON.
+ * GET /api/v2/movers is gone.
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -22,7 +23,15 @@ process.env.BTC_CANDLES_CACHE_FILE = path.join(tempDir, 'btc.json');
 
 const { DuckDbStore } = await import('../server/duckdb-store.js');
 const { marketGraphStore } = await import('../server/market-graph-store.js');
-const { readSiteDataset, readV3SiteDataset, SiteDatasetError } = await import('../server/site-dataset.js');
+const {
+  applyBtcCurve,
+  clearLiveBtcCurveCache,
+  liveBtcCurvePoints,
+  mergeBarsFinestFirst,
+  readSiteDataset,
+  readV3SiteDataset,
+  SiteDatasetError,
+} = await import('../server/site-dataset.js');
 const { applyV3Schema, loadV3Sheet } = await import('../server/v3-sheet-loader.js');
 const { createAskHttpServer } = await import('../server/index.js');
 
@@ -35,11 +44,9 @@ const memoryConfig: DuckDbStoreConfig = {
 const stores: DuckDbStoreHandle[] = [];
 const instances: DuckDBInstance[] = [];
 const servers: http.Server[] = [];
-const previousFlag = process.env.MMT_READ_V3;
 
 afterEach(async () => {
-  if (previousFlag === undefined) delete process.env.MMT_READ_V3;
-  else process.env.MMT_READ_V3 = previousFlag;
+  delete process.env.MMT_READ_V3;
   await Promise.all(servers.splice(0).map((server) => new Promise((resolve) => server.close(resolve))));
   await Promise.all(stores.splice(0).map((store) => store.close()));
   for (const instance of instances.splice(0)) {
@@ -86,7 +93,7 @@ const FIXTURE_TABS = {
   ].join('\n'),
 };
 
-async function loadFixtureStore(): Promise<DuckDbStoreHandle> {
+async function loadFixtureStore(barInterval: '1h' | '1d' = '1h'): Promise<DuckDbStoreHandle> {
   const instance = await DuckDBInstance.create(':memory:');
   instances.push(instance);
   const setup = await instance.connect();
@@ -104,10 +111,14 @@ async function loadFixtureStore(): Promise<DuckDbStoreHandle> {
 
   const moverMs = Date.parse('2026-12-01T10:00:00.000Z');
   const hour = 3_600_000;
+  const daily = barInterval === '1d';
   await store.upsertBars(
     'BTC-USD',
-    '1h',
-    { t: [moverMs, moverMs + hour, moverMs + 24 * hour], c: [100_000, 101_000, 98_000] },
+    barInterval,
+    {
+      t: daily ? [moverMs - 24 * hour, moverMs, moverMs + 24 * hour] : [moverMs, moverMs + hour, moverMs + 24 * hour],
+      c: daily ? [99_000, 100_000, 98_000] : [100_000, 101_000, 98_000],
+    },
     'fixture',
     moverMs
   );
@@ -123,51 +134,79 @@ async function listen(store: DuckDbStoreHandle): Promise<string> {
   return `http://127.0.0.1:${address.port}`;
 }
 
-describe('site dataset read flag', () => {
-  it('keeps the JSON dataset when the flag is off or invalid', async () => {
-    const store = await loadFixtureStore();
-    const json = marketGraphStore.getDataset();
-    assert.ok(json.events.length > 100);
+describe('BTC curve', () => {
+  const candles = Array.from({ length: 21 }, (_, index) => ({
+    date: '2026-12-01',
+    timestampMs: Date.parse('2026-12-01T00:00:00.000Z') + index * 3_600_000,
+    btc: 90_000 + index,
+  }));
 
-    delete process.env.MMT_READ_V3;
-    const off = await readSiteDataset({ store });
-    assert.equal(off.events.length, json.events.length);
-    assert.equal(off.events[0]?.id, json.events[0]?.id);
-
-    process.env.MMT_READ_V3 = 'yes';
-    const invalid = await readSiteDataset({ store });
-    assert.equal(invalid.events.length, json.events.length);
-
-    const base = await listen(store);
-    const graph = (await (await fetch(`${base}/api/market/graph`)).json()) as MarketGraphDataset;
-    assert.equal(graph.events.length, json.events.length);
-    assert.equal(graph.events.some((event) => event.id === 'm-move'), false);
-
-    const healthRes = await fetch(`${base}/api/health`);
-    assert.equal(healthRes.status, 200);
-    const health = (await healthRes.json()) as {
-      ok: boolean;
-      status: string;
-      marketEventsCount: number;
-      datasetSource?: string;
-      datasetError?: string;
-    };
-    assert.equal(health.ok, true);
-    assert.equal(health.status, 'ok');
-    assert.equal(health.marketEventsCount, json.events.length);
-    assert.equal(health.datasetSource, undefined);
-    assert.equal(health.datasetError, undefined);
-
-    const headed = await fetch(`${base}/api/health`, { method: 'HEAD' });
-    assert.equal(headed.status, 200);
-    assert.equal(await headed.text(), '');
+  afterEach(() => {
+    clearLiveBtcCurveCache();
   });
 
-  it('serves live v3 rows when the flag is true or 1', async () => {
+  it('keeps an event quote and fills the curve from Coinbase candles', () => {
+    const dataset = {
+      version: 18,
+      updatedAt: '2026-12-10T00:00:00.000Z',
+      events: [],
+      edges: [],
+      entityProfiles: [],
+      entityRelations: [],
+      prices: [{ date: '2026-12-01', timestampMs: candles[0]!.timestampMs, btc: 100_000, eventId: 'm-move' }],
+      sync: {
+        sourceName: 'v3',
+        feedUrl: null,
+        autoRefreshMinutes: 0,
+        lastSyncedAt: null,
+        lastSyncStatus: 'idle' as const,
+      },
+    };
+    const blended = applyBtcCurve(dataset, candles);
+    assert.equal(blended.prices.length, 21);
+    assert.equal(blended.prices[0]?.btc, 100_000);
+    assert.equal(blended.prices[0]?.eventId, 'm-move');
+    assert.equal(applyBtcCurve(dataset, candles.slice(0, 5)), dataset);
+  });
+
+  it('uses a fresh fetch, then the cache, and remembers the series for 30 minutes', async () => {
+    let fetches = 0;
+    const fetchCandles = async () => {
+      fetches += 1;
+      return candles;
+    };
+    const first = await liveBtcCurvePoints(1_000, fetchCandles, () => []);
+    const second = await liveBtcCurvePoints(1_000 + 60_000, fetchCandles, () => []);
+    assert.equal(fetches, 1);
+    assert.equal(first.length, 21);
+    assert.equal(second.length, 21);
+
+    clearLiveBtcCurveCache();
+    const cached = await liveBtcCurvePoints(
+      2_000,
+      async () => {
+        throw new Error('coinbase down');
+      },
+      () => candles
+    );
+    assert.equal(cached.length, 21);
+
+    clearLiveBtcCurveCache();
+    const none = await liveBtcCurvePoints(
+      3_000,
+      async () => [],
+      () => []
+    );
+    assert.equal(none.length, 0);
+  });
+});
+
+describe('v3 site dataset', () => {
+  it('serves live v3 rows and ignores the retired flag', async () => {
     const store = await loadFixtureStore();
     assert.equal((await store.getAllPublicMovers()).some((mover) => mover.id === 'm-staged'), false);
 
-    process.env.MMT_READ_V3 = 'true';
+    delete process.env.MMT_READ_V3;
     const mapped = await readSiteDataset({ store, nowMs: Date.parse('2026-12-10T00:00:00.000Z') });
     assert.deepEqual(
       mapped.events.map((event) => event.id),
@@ -212,9 +251,17 @@ describe('site dataset read flag', () => {
     assert.equal(headed.status, 200);
     assert.equal(await headed.text(), '');
 
-    process.env.MMT_READ_V3 = '1';
+    process.env.MMT_READ_V3 = 'false';
     const again = (await (await fetch(`${base}/api/market/graph`)).json()) as MarketGraphDataset;
     assert.equal(again.events[0]?.id, 'm-move');
+    assert.equal(again.events.length < marketGraphStore.getDataset().events.length, true);
+
+    const retired = await fetch(`${base}/api/v2/movers`);
+    assert.equal(retired.status, 404);
+    const retiredBody = await retired.text();
+    assert.equal(retiredBody.includes('staging_note'), false);
+    assert.equal(retiredBody.includes('m-staged'), false);
+    assert.equal(retiredBody.includes('Hidden mover'), false);
 
     const stream = await fetch(`${base}/api/market/stream`);
     assert.equal(stream.status, 200);
@@ -227,8 +274,78 @@ describe('site dataset read flag', () => {
     await reader.cancel();
   });
 
-  it('returns 503 when the flag is on and the v3 store cannot be read', async () => {
-    process.env.MMT_READ_V3 = 'true';
+  it('keeps daily bars on days without hourly bars, and drops a future bar', async () => {
+    const store = await loadFixtureStore('1h');
+    const instance = instances[instances.length - 1];
+    assert.ok(instance);
+    const conn = await instance.connect();
+    await conn.run(
+      `INSERT INTO movers (id, start_at, short_text, long_text, type, potential_impact, is_commentary, created_by)
+       VALUES
+         ('m-early', '2026-11-01T10:00:00Z', 'Earlier close', 'Before the hourly bars', 'announcement', 'low', false, 'Market Hound'),
+         ('m-later', '2028-01-01T00:00:00Z', 'Later close', 'After the read clock', 'announcement', 'low', false, 'Market Hound')`
+    );
+    conn.closeSync();
+    const day = 24 * 3_600_000;
+    const nov1 = Date.parse('2026-11-01T00:00:00.000Z');
+    const nov2 = nov1 + day;
+    const dec1 = Date.parse('2026-12-01T00:00:00.000Z');
+    const future = Date.parse('2028-01-01T00:00:00.000Z');
+    await store.upsertBars(
+      'BTC-USD',
+      '1d',
+      { t: [nov1, nov2, dec1, future], c: [80_000, 81_000, 70_000, 99_000] },
+      'fixture',
+      nov1
+    );
+
+    const nowMs = Date.parse('2026-12-10T00:00:00.000Z');
+    const mapped = await readSiteDataset({ store, nowMs });
+    const byId = new Map(mapped.events.map((event) => [event.id, event]));
+    assert.equal(byId.get('m-early')?.btcPriceAtTime, 80_000);
+    assert.equal(byId.get('m-move')?.btcPriceAtTime, 100_000);
+    assert.equal(byId.get('m-move')?.btcMove1hPct, 1);
+    assert.equal(byId.get('m-later')?.btcPriceAtTime, null);
+    assert.equal(mapped.prices.some((point) => point.eventId === 'm-later'), false);
+    assert.equal(mapped.prices.some((point) => point.btc === 99_000), false);
+    assert.equal(mapped.prices.some((point) => point.btc === 70_000), false);
+
+    const hour = 3_600_000;
+    const merged = mergeBarsFinestFirst(
+      [
+        [
+          { tsMs: dec1 + hour, close: 3 },
+          { tsMs: dec1 + 2 * hour, close: 4 },
+        ],
+        [{ tsMs: nov2 + 6 * hour, close: 5 }],
+        [
+          { tsMs: nov1, close: 1 },
+          { tsMs: nov2, close: 2 },
+          { tsMs: dec1, close: 9 },
+          { tsMs: future, close: 8 },
+        ],
+      ],
+      nowMs
+    );
+    assert.deepEqual(
+      merged.map((bar) => bar.close),
+      [1, 5, 3, 4]
+    );
+    assert.equal(merged.length, 4);
+  });
+
+  it('prices events from daily bars when hourly bars are absent', async () => {
+    const store = await loadFixtureStore('1d');
+    const mapped = await readSiteDataset({ store, nowMs: Date.parse('2026-12-10T00:00:00.000Z') });
+    assert.equal(mapped.events[0]?.id, 'm-move');
+    assert.equal(mapped.events[0]?.btcPriceAtTime, 100_000);
+    assert.equal(mapped.events[0]?.btcMove1hPct, null);
+    assert.equal(mapped.events[0]?.btcMove24hPct, -2);
+    assert.equal(mapped.prices.length, 1);
+    assert.equal(mapped.prices[0]?.btc, 100_000);
+  });
+
+  it('returns 503 when the v3 store cannot be read', async () => {
     const store = new DuckDbStore(memoryConfig, { warn: () => undefined });
     stores.push(store);
     await assert.rejects(() => readV3SiteDataset(store), SiteDatasetError);
@@ -271,8 +388,7 @@ describe('site dataset read flag', () => {
     assert.equal(await headed.text(), '');
   });
 
-  it('returns 503 when the flag is on and the injected store cannot read v3', async () => {
-    process.env.MMT_READ_V3 = '1';
+  it('returns 503 when the injected store cannot read v3', async () => {
     const server = createAskHttpServer({
       dbStore: {
         getHealth: async () => ({

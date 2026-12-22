@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import {
   authStubsAllowed,
@@ -15,7 +18,8 @@ import {
 } from '../server/auth.js';
 import { buildVisitorSubmission } from '../server/visitor-submissions.js';
 import { createAskHttpServer } from '../server/index.js';
-import { getDefaultDuckDbStore } from '../server/duckdb-store.js';
+import { closeDefaultDuckDbStore, getDefaultDuckDbStore } from '../server/duckdb-store.js';
+import { seedMinimalV3File } from './v3-memory-store.js';
 
 const SECRET_MARKER = 'clerk-secret-marker';
 
@@ -272,12 +276,17 @@ describe('visitor auth HTTP API', () => {
   let server: http.Server;
   let base = '';
   const originalEnv = { ...process.env };
+  const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt-visitor-v3-'));
 
   before(async () => {
     process.env.NODE_ENV = 'test';
     delete process.env.CLERK_SECRET_KEY;
     delete process.env.VITE_CLERK_PUBLISHABLE_KEY;
     delete process.env.CLERK_PUBLISHABLE_KEY;
+    delete process.env.MOTHERDUCK_TOKEN;
+    const dbFile = path.join(runtimeDir, 'v3.duckdb');
+    await seedMinimalV3File(dbFile);
+    process.env.DUCKDB_PATH = dbFile;
     server = createAskHttpServer({
       config: {
         port: 0,
@@ -296,7 +305,13 @@ describe('visitor auth HTTP API', () => {
 
   after(async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
+    await closeDefaultDuckDbStore();
+    fs.rmSync(runtimeDir, { recursive: true, force: true });
     process.env.NODE_ENV = originalEnv.NODE_ENV;
+    if (originalEnv.DUCKDB_PATH === undefined) delete process.env.DUCKDB_PATH;
+    else process.env.DUCKDB_PATH = originalEnv.DUCKDB_PATH;
+    if (originalEnv.MOTHERDUCK_TOKEN === undefined) delete process.env.MOTHERDUCK_TOKEN;
+    else process.env.MOTHERDUCK_TOKEN = originalEnv.MOTHERDUCK_TOKEN;
     if (originalEnv.CLERK_SECRET_KEY === undefined) delete process.env.CLERK_SECRET_KEY;
     else process.env.CLERK_SECRET_KEY = originalEnv.CLERK_SECRET_KEY;
     if (originalEnv.VITE_CLERK_PUBLISHABLE_KEY === undefined) delete process.env.VITE_CLERK_PUBLISHABLE_KEY;
@@ -340,7 +355,9 @@ describe('visitor auth HTTP API', () => {
       assert.equal(config.authConfigured, true);
 
       assert.equal((await fetch(`${base}/api/market/graph`)).status, 200);
-      assert.equal((await fetch(`${base}/api/v2/movers`)).status, 200);
+      const retired = await fetch(`${base}/api/v2/movers`);
+      assert.equal(retired.status, 404);
+      assert.equal((await retired.text()).includes('submitter_email'), false);
     } finally {
       delete process.env.CLERK_SECRET_KEY;
       delete process.env.VITE_CLERK_PUBLISHABLE_KEY;

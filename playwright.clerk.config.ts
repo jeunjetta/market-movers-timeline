@@ -11,15 +11,19 @@ import { defineConfig, devices } from '@playwright/test';
 
 const port = 3102;
 const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt-clerk-pw-'));
+const duckDbFile = path.join(runtimeDir, 'v3.duckdb');
 
 function serverEnv(): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (typeof value === 'string') env[key] = value;
   }
+  delete env.MOTHERDUCK_TOKEN;
+  delete env.MMT_READ_V3;
   env.NODE_ENV = 'production';
   env.HOST = '127.0.0.1';
   env.PORT = String(port);
+  env.DUCKDB_PATH = duckDbFile;
   env.MARKET_GRAPH_DATA_FILE = path.join(runtimeDir, 'market_graph.json');
   env.BTC_CANDLES_CACHE_FILE = path.join(runtimeDir, 'btc_candles_cache.json');
   return env;
@@ -59,7 +63,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'npm run build && npx tsx server.ts',
+    command: 'npx tsx tests/e2e-v3-seed.ts && npm run build && npx tsx server.ts',
     url: `http://127.0.0.1:${port}`,
     reuseExistingServer: false,
     timeout: 180_000,

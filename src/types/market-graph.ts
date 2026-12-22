@@ -70,7 +70,15 @@ export type RelationType =
   | 'affiliated_with'
   | 'acquaintance_of'
   | 'competes_with'
-  | 'collaborates_with';
+  | 'collaborates_with'
+  | 'in_response_to'
+  | 'in_anticipation_of'
+  | 'friend_of'
+  | 'motivated_by'
+  | 'other'
+  | 'cites'
+  | 'member_of'
+  | 'triggered_by';
 
 export type DisplayTimezone = 'UTC' | 'AEDT' | 'ET';
 
@@ -170,7 +178,7 @@ export interface EntityRelation {
   id: string;
   sourceEntity: string; // Entity display name
   targetEntity: string; // Entity display name
-  type: 'affiliated_with' | 'acquaintance_of' | 'competes_with' | 'collaborates_with';
+  type: RelationType;
   label: string;
 }
 
@@ -274,7 +282,7 @@ export interface CategoryMeta {
   softBg: string;
 }
 
-// Calm, institutional cool-slate / indigo / teal / plum / rose palette (zero orange, zero yellow)
+// Calm institutional cool-slate, deep teal, and steel indigo. No red.
 export const CATEGORY_META: Record<MarketEventCategory, CategoryMeta> = {
   'macro-fed': {
     key: 'macro-fed',
@@ -490,4 +498,12 @@ export const RELATION_LABELS: Record<RelationType, string> = {
   acquaintance_of: 'Connected / Acquaintance',
   competes_with: 'Competes With',
   collaborates_with: 'Partners / Deals With',
+  in_response_to: 'in_response_to',
+  in_anticipation_of: 'in_anticipation_of',
+  friend_of: 'friend_of',
+  motivated_by: 'motivated_by',
+  other: 'other',
+  cites: 'cites',
+  member_of: 'member_of',
+  triggered_by: 'triggered_by',
 };

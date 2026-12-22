@@ -18,6 +18,7 @@
 - [x] Dual synchronized views: **Compare** (split Timeline + Network), **Timeline** (Chart + Vertical Feed), **Network** (Focused / People & Orgs / Causal Chains), and **Ledger** (searchable full table).
 - [x] Signal-over-noise filtering (**Key Movers** default, **Major Shocks**, **All Rows**), **Storyline Lenses** with 4-step **Crux Summaries**, and synonym-expanded semantic search.
 - [x] Tablet/mobile-safe chart layout: zero-overlap numbered catalyst pins (`1`–`6`), full-sentence readout bar, clickable full-sentence legend, and enlarged architectural graph cards with visible dates.
+- [x] **Landing price chart (#150)**: Replace the SVG price chart with vendored TradingView Lightweight Charts 5.4.0. Drag, wheel and pinch zoom, crosshair, ET labels, short-text markers, and range bands. Default window stays today ±7 US Eastern days.
 - [x] Chart zoom & preset fixes: auto-select event on `Zoom (N)`, dedicated scheduled-window canvas with **Back to Live BTC** banner, non-squished presets, 1-tap **Reset** button, unambiguous axis dates, and non-clipping edge ticks.
 - [x] **Landing window follow-up (#149 / #157)**: A `?event=` deep link outside today ±7 ET centres that same span on the linked event. A plain `/` load selects the latest event inside the window, or none when the window is empty.
 - [x] Dynamic `liveCutoffMs` & rolling presets derived from the latest real Coinbase candle timestamp, plus `Esc` key close on the `+ Add Event` modal.

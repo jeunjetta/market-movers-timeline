@@ -23,7 +23,6 @@ import {
 } from '../types/market-graph';
 import {
   STORYLINE_LENSES,
-  formatAxisDate,
   formatBtcPrice,
   formatEventTime,
   formatPct,
@@ -31,7 +30,6 @@ import {
   formatShortDate,
   interpolateBtcPrice,
   parseIsoDateMs,
-  traceCausalChain,
   type SignalFilterMode,
   type StorylineLensId,
 } from '../lib/graph-analytics';
@@ -39,8 +37,9 @@ import { ET_ZONE } from '../lib/et-ticks';
 import { formatEasternClock } from '../lib/time-format';
 import { searchChartWindow, type ChartTimeWindow } from '../lib/chart-search-window';
 import { chartWindowIncludingEvent, defaultChartWindow } from '../lib/chart-default-window';
-import { eventTitleTooltip, fullEventTitle } from '../lib/event-title';
+import { eventTitleTooltip } from '../lib/event-title';
 import { CommentaryBadge } from './CommentaryBadge';
+import { PriceChart } from './PriceChart';
 
 export type TimelineOrientation = 'horizontal' | 'vertical';
 
@@ -320,8 +319,6 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     };
   }, [activePreset, customWindow]);
 
-  const spanDays = Math.max(1, (maxMs - minMs) / (86400 * 1000));
-
   const visiblePrices = useMemo(
     () => prices.filter((p) => p.timestampMs >= minMs && p.timestampMs <= maxMs),
     [prices, minMs, maxMs]
@@ -330,12 +327,6 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   const visibleEvents = useMemo(
     () => events.filter((e) => e.timestampMs >= minMs && e.timestampMs <= maxMs),
     [events, minMs, maxMs]
-  );
-
-  const activeFocusId = hoveredEventId ?? selectedEventId;
-  const activeChain = useMemo(
-    () => (activeFocusId ? traceCausalChain(activeFocusId, edges) : null),
-    [activeFocusId, edges]
   );
 
   const isFutureOnlyWindow = visiblePrices.length === 0;
@@ -370,10 +361,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
 
   // Chart layout geometry
   const pricePanelH = compact ? 240 : 296;
-  const histGap = 18;
-  const histPanelH = 74;
   const margin = { top: 34, right: 20, bottom: 32, left: 62 };
-  const totalH = margin.top + pricePanelH + histGap + histPanelH + margin.bottom;
   const innerW = Math.max(240, width - margin.left - margin.right);
 
   const xScale = (ms: number): number => {
@@ -381,64 +369,16 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     return margin.left + ((ms - minMs) / (maxMs - minMs)) * innerW;
   };
 
-  // Real continuous Coinbase BTC curve path & dollar Y-axis
-  const { btcPath, btcAreaPath, yTicks, yPrice } = useMemo(() => {
+  const yPrice = (val: number) => {
     const vals = visiblePrices.map((p) => p.btc).filter((v) => v > 0);
     const rawMin = vals.length > 0 ? Math.min(...vals) : 40000;
     const rawMax = vals.length > 0 ? Math.max(...vals) : 90000;
     const ticks = nicePriceTicks(rawMin - 1500, rawMax + 2000);
     const yMin = ticks[0] ?? 40000;
     const yMax = ticks[ticks.length - 1] ?? 90000;
-
-    const mapY = (val: number) => {
-      const t = (val - yMin) / Math.max(1, yMax - yMin);
-      return margin.top + pricePanelH - t * pricePanelH;
-    };
-
-    const coords = visiblePrices.map((p) => ({
-      x: xScale(p.timestampMs),
-      y: mapY(p.btc),
-    }));
-
-    const line = coords
-      .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`)
-      .join(' ');
-
-    const area =
-      coords.length > 1
-        ? `${line} L ${coords[coords.length - 1]!.x.toFixed(1)} ${(margin.top + pricePanelH).toFixed(1)} L ${coords[0]!.x.toFixed(1)} ${(margin.top + pricePanelH).toFixed(1)} Z`
-        : '';
-
-    return {
-      btcPath: line,
-      btcAreaPath: area,
-      yTicks: ticks.map((val) => ({
-        val,
-        y: mapY(val),
-        label: `$${(val / 1000).toFixed(val % 1000 === 0 ? 0 : 1)}k`,
-      })),
-      yPrice: mapY,
-    };
-  }, [visiblePrices, pricePanelH, innerW, minMs, maxMs]);
-
-  const histTop = margin.top + pricePanelH + histGap;
-  const histZeroY = histTop + histPanelH / 2;
-  const maxAbsMove = useMemo(() => {
-    const moves = visibleEvents
-      .map((e) => Math.abs((moveHorizon === '24h' ? e.btcMove24hPct : e.btcMove1hPct) ?? 0))
-      .filter((v) => v > 0);
-    return Math.max(5, Math.min(25, moves.length > 0 ? Math.max(...moves) : 12));
-  }, [visibleEvents, moveHorizon]);
-
-  const xTicks = useMemo(() => {
-    const count = Math.max(4, Math.min(8, Math.floor(innerW / 110)));
-    const list: { x: number; ms: number; label: string }[] = [];
-    for (let i = 0; i <= count; i++) {
-      const ms = minMs + (i / count) * (maxMs - minMs);
-      list.push({ x: xScale(ms), ms, label: formatAxisDate(ms, spanDays) });
-    }
-    return list;
-  }, [minMs, maxMs, innerW, spanDays]);
+    const t = (val - yMin) / Math.max(1, yMax - yMin);
+    return margin.top + pricePanelH - t * pricePanelH;
+  };
 
   const plottedEvents = useMemo(() => {
     return visibleEvents.map((ev) => {
@@ -452,11 +392,6 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
       return { event: ev, x, py, priceVal, movePct };
     });
   }, [visibleEvents, prices, yPrice, pricePanelH, moveHorizon, isFutureOnlyWindow]);
-
-  const plottedById = useMemo(
-    () => new Map(plottedEvents.map((p) => [p.event.id, p])),
-    [plottedEvents]
-  );
 
   // Strict collision-free numbered key catalyst pins (1..6, guaranteed >= 38px apart so zero overlap on phones/tablets)
   const cleanCallouts = useMemo(() => {
@@ -539,9 +474,6 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   }, [visibleEvents]);
 
   const eventMap = useMemo(() => new Map(events.map((e) => [e.id, e])), [events]);
-
-  const nowX =
-    liveCutoffMs >= minMs && liveCutoffMs <= maxMs ? xScale(liveCutoffMs) : null;
 
   return (
     <section className="flex flex-col bg-white border border-[#DDE4EC] rounded-xl overflow-hidden">
@@ -881,484 +813,16 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
 
       {orientation === 'horizontal' ? (
         <div ref={containerRef} className="relative w-full select-none bg-white">
-          <svg
-            width={width}
-            height={totalH}
-            className="block w-full"
-            data-span-days={spanDays}
-            data-min-ms={minMs}
-            data-max-ms={maxMs}
-            onMouseMove={(e) => {
-              const rect = e.currentTarget.getBoundingClientRect();
-              const mx = e.clientX - rect.left;
-              setScrubX(mx);
-            }}
-            onMouseLeave={() => {
-              setScrubX(null);
-              onHoverEvent(null);
-            }}
-            onClick={() => {
-              if (scrubInfo?.nearest) {
-                onSelectEvent(scrubInfo.nearest.event.id);
-              }
-            }}
-          >
-            <defs>
-              <linearGradient id="btcInstitutionalWash" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#2546A6" stopOpacity="0.14" />
-                <stop offset="100%" stopColor="#2546A6" stopOpacity="0.01" />
-              </linearGradient>
-              <pattern id="futureHatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-                <line x1="0" y1="0" x2="0" y2="8" stroke="#E2E8F0" strokeWidth="1" />
-              </pattern>
-            </defs>
+          <PriceChart
+            events={events}
+            fallbackPrices={prices}
+            selectedEventId={selectedEventId}
+            onSelectEvent={onSelectEvent}
+            windowMinMs={minMs}
+            windowMaxMs={maxMs}
+            focusTimestampMs={focusTimestampMs}
+          />
 
-            {/* Future / Scheduled Region Shading */}
-            {nowX !== null && nowX < margin.left + innerW && (
-              <g pointerEvents="none">
-                <rect
-                  x={nowX}
-                  y={margin.top}
-                  width={Math.max(0, margin.left + innerW - nowX)}
-                  height={pricePanelH + histGap + histPanelH}
-                  fill="url(#futureHatch)"
-                  opacity={0.45}
-                />
-                <line
-                  x1={nowX}
-                  x2={nowX}
-                  y1={margin.top}
-                  y2={histTop + histPanelH}
-                  stroke="#64748B"
-                  strokeWidth={1}
-                  strokeDasharray="3 3"
-                />
-                {margin.left + innerW - nowX > 66 && (
-                  <text
-                    x={nowX + 6}
-                    y={margin.top + 14}
-                    className="fill-[#475569] font-mono text-[9.5px] font-semibold"
-                  >
-                    UPCOMING →
-                  </text>
-                )}
-              </g>
-            )}
-
-            {/* Future-Only Scheduled Window Canvas (No misleading empty $20k–$100k grid!) */}
-            {isFutureOnlyWindow ? (
-              <g pointerEvents="none">
-                <rect
-                  x={margin.left}
-                  y={margin.top}
-                  width={innerW}
-                  height={pricePanelH}
-                  fill="url(#futureHatch)"
-                  opacity={0.42}
-                />
-                <line
-                  x1={margin.left}
-                  x2={margin.left + innerW}
-                  y1={margin.top + pricePanelH * 0.56}
-                  y2={margin.top + pricePanelH * 0.56}
-                  stroke="#94A3B8"
-                  strokeWidth={1.25}
-                  strokeDasharray="4 4"
-                />
-                <text
-                  x={margin.left - 10}
-                  y={margin.top + pricePanelH * 0.56 + 3.5}
-                  textAnchor="end"
-                  className="fill-[#64748B] font-mono text-[9.5px] font-medium"
-                >
-                  SCHED
-                </text>
-              </g>
-            ) : (
-              /* Price Panel Gridlines & Clean Dollar Y-Axis */
-              yTicks.map((t, idx) => (
-                <g key={idx}>
-                  <line
-                    x1={margin.left}
-                    x2={margin.left + innerW}
-                    y1={t.y}
-                    y2={t.y}
-                    stroke="#EEF2F6"
-                    strokeWidth={1}
-                  />
-                  <text
-                    x={margin.left - 10}
-                    y={t.y + 3.5}
-                    textAnchor="end"
-                    className="fill-[#64748B] font-mono text-[10.5px] tabular-nums"
-                  >
-                    {t.label}
-                  </text>
-                </g>
-              ))
-            )}
-
-            {/* Continuous Real Coinbase BTC Curve */}
-            {btcAreaPath && <path d={btcAreaPath} fill="url(#btcInstitutionalWash)" />}
-            {btcPath && (
-              <path
-                d={btcPath}
-                fill="none"
-                stroke="#2546A6"
-                strokeWidth={1.9}
-                strokeLinejoin="round"
-                strokeLinecap="round"
-              />
-            )}
-
-            {/* Active Causal Sequence Arcs (only for selected/hovered chain) */}
-            {activeChain &&
-              edges
-                .filter((ed) => activeChain.chainEdgeIds.has(ed.id))
-                .map((ed) => {
-                  const s = plottedById.get(ed.source);
-                  const t = plottedById.get(ed.target);
-                  if (!s || !t) return null;
-                  const midX = (s.x + t.x) / 2;
-                  const ctrlY = Math.max(margin.top + 8, Math.min(s.py, t.py) - 32);
-                  return (
-                    <path
-                      key={ed.id}
-                      d={`M ${s.x.toFixed(1)} ${s.py.toFixed(1)} Q ${midX.toFixed(1)} ${ctrlY.toFixed(1)} ${t.x.toFixed(1)} ${t.py.toFixed(1)}`}
-                      fill="none"
-                      stroke={
-                        ed.type === 'mitigated'
-                          ? '#0F766E'
-                          : ed.type === 'in_response_to' ||
-                              ed.type === 'in_anticipation_of' ||
-                              ed.type === 'friend_of' ||
-                              ed.type === 'motivated_by' ||
-                              ed.type === 'other'
-                            ? '#475569'
-                            : '#BE123C'
-                      }
-                      strokeWidth={1.45}
-                      strokeOpacity={0.85}
-                      strokeDasharray={ed.type === 'preceded' ? '3 3' : undefined}
-                      pointerEvents="none"
-                    />
-                  );
-                })}
-
-            {/* Clean Architectural Tick Pins (Zero Noisy Circle Clutter!) */}
-            {plottedEvents.map(({ event, x, py }) => {
-              const isSelected = selectedEventId === event.id;
-              const isHovered = hoveredEventId === event.id || scrubInfo?.nearest?.event.id === event.id;
-              const isCompared = compareEventIds.includes(event.id);
-              const inChain = activeChain ? activeChain.chainNodeIds.has(event.id) : false;
-              const cat = categoryMeta(event.category);
-              const highlight = isSelected || isHovered || isCompared || inChain;
-
-              if (!showCurveMarkers && !highlight) return null;
-
-              if (event.status !== 'occurred') {
-                const diamondY = isFutureOnlyWindow
-                  ? margin.top + pricePanelH * 0.56
-                  : margin.top + pricePanelH - 9;
-                const dSize = isFutureOnlyWindow ? 8 : 6;
-                return (
-                  <g
-                    key={event.id}
-                    className="cursor-pointer"
-                    onMouseEnter={() => onHoverEvent(event.id)}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onSelectEvent(event.id);
-                    }}
-                  >
-                    <line
-                      x1={x}
-                      x2={x}
-                      y1={margin.top + 8}
-                      y2={margin.top + pricePanelH}
-                      stroke={highlight ? cat.color : '#94A3B8'}
-                      strokeWidth={highlight ? 1.6 : 0.9}
-                      strokeDasharray="2 3"
-                    />
-                    <rect
-                      x={x - dSize / 2}
-                      y={diamondY - dSize / 2}
-                      width={dSize}
-                      height={dSize}
-                      transform={`rotate(45 ${x} ${diamondY})`}
-                      fill={highlight ? cat.color : '#FFFFFF'}
-                      stroke={cat.color}
-                      strokeWidth={1.6}
-                    />
-                  </g>
-                );
-              }
-
-              // Render sleek subtle vertical tick on the BTC curve instead of a noisy dot swarm
-              return (
-                <g
-                  key={event.id}
-                  className="cursor-pointer"
-                  onMouseEnter={() => onHoverEvent(event.id)}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (e.shiftKey) onToggleCompare(event.id);
-                    else onSelectEvent(event.id);
-                  }}
-                >
-                  {/* Subtle hairline drop to histogram for focused or high-severity catalysts */}
-                  {(highlight || severityRank(event.severity) >= 5) && (
-                    <line
-                      x1={x}
-                      x2={x}
-                      y1={py}
-                      y2={margin.top + pricePanelH}
-                      stroke={highlight ? cat.color : '#CBD5E1'}
-                      strokeWidth={highlight ? 1.2 : 0.7}
-                      strokeOpacity={highlight ? 0.75 : 0.55}
-                      strokeDasharray={highlight ? undefined : '2 2'}
-                    />
-                  )}
-                  {highlight ? (
-                    <>
-                      <circle
-                        cx={x}
-                        cy={py}
-                        r={6.5}
-                        fill="none"
-                        stroke={isCompared ? '#0F766E' : cat.color}
-                        strokeWidth={1.6}
-                      />
-                      <circle
-                        cx={x}
-                        cy={py}
-                        r={3.5}
-                        fill={cat.color}
-                        stroke="#FFFFFF"
-                        strokeWidth={1.3}
-                      />
-                    </>
-                  ) : (
-                    <rect
-                      x={x - 1.5}
-                      y={py - 4}
-                      width={3}
-                      height={8}
-                      rx={1}
-                      fill={cat.color}
-                      opacity={0.78}
-                    />
-                  )}
-                </g>
-              );
-            })}
-
-            {/* Zero-Overlap Numbered Key Catalyst Pins (1..6, mapped to full sentences below chart!) */}
-            {cleanCallouts.map(({ event, x, py }, idx) => {
-              const isSelected = event.id === selectedEventId;
-              const cat = categoryMeta(event.category);
-              const badgeY = margin.top - 15;
-              return (
-                <g
-                  key={`pin-${event.id}`}
-                  className="cursor-pointer"
-                  onMouseEnter={() => onHoverEvent(event.id)}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onSelectEvent(event.id);
-                  }}
-                >
-                  <title>{fullEventTitle(event)}</title>
-                  <line
-                    x1={x}
-                    x2={x}
-                    y1={badgeY + 9}
-                    y2={py - 6}
-                    stroke={isSelected ? cat.color : '#CBD5E1'}
-                    strokeWidth={isSelected ? 1.25 : 0.9}
-                    strokeDasharray="2 2"
-                  />
-                  <circle
-                    cx={x}
-                    cy={badgeY}
-                    r={9}
-                    fill={isSelected ? cat.color : '#FFFFFF'}
-                    stroke={cat.color}
-                    strokeWidth={1.5}
-                  />
-                  <text
-                    x={x}
-                    y={badgeY + 3.5}
-                    textAnchor="middle"
-                    className={`font-mono text-[10px] font-bold ${
-                      isSelected ? 'fill-white' : 'fill-[#142130]'
-                    }`}
-                  >
-                    {idx + 1}
-                  </text>
-                </g>
-              );
-            })}
-
-            {/* Lower Synchronized 1h / 24h Impact Magnitude Histogram */}
-            <line
-              x1={margin.left}
-              x2={margin.left + innerW}
-              y1={margin.top + pricePanelH}
-              y2={margin.top + pricePanelH}
-              stroke="#CBD5E1"
-              strokeWidth={1}
-            />
-            <text
-              x={margin.left - 10}
-              y={histTop + 10}
-              textAnchor="end"
-              className="fill-[#0F766E] font-mono text-[9.5px] tabular-nums"
-            >
-              +{Math.round(maxAbsMove)}%
-            </text>
-            <text
-              x={margin.left - 10}
-              y={histZeroY + 3}
-              textAnchor="end"
-              className="fill-[#64748B] font-mono text-[9.5px] tabular-nums"
-            >
-              {moveHorizon} 0%
-            </text>
-            <text
-              x={margin.left - 10}
-              y={histTop + histPanelH - 2}
-              textAnchor="end"
-              className="fill-[#BE123C] font-mono text-[9.5px] tabular-nums"
-            >
-              -{Math.round(maxAbsMove)}%
-            </text>
-            <line
-              x1={margin.left}
-              x2={margin.left + innerW}
-              y1={histZeroY}
-              y2={histZeroY}
-              stroke="#E2E8F0"
-              strokeWidth={1}
-            />
-
-            {/* Impact Bars per Filtered Event */}
-            {plottedEvents.map(({ event, x, movePct }) => {
-              const isSelected = selectedEventId === event.id;
-              const isHovered = hoveredEventId === event.id || scrubInfo?.nearest?.event.id === event.id;
-              const barW = Math.max(3, Math.min(8, innerW / Math.max(24, plottedEvents.length * 1.5)));
-
-              if (movePct === null) {
-                return (
-                  <rect
-                    key={`bar-${event.id}`}
-                    x={x - barW / 2}
-                    y={histZeroY - 3}
-                    width={barW}
-                    height={6}
-                    rx={1}
-                    fill={isSelected || isHovered ? '#142130' : '#94A3B8'}
-                    opacity={0.7}
-                    className="cursor-pointer"
-                    onMouseEnter={() => onHoverEvent(event.id)}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onSelectEvent(event.id);
-                    }}
-                  />
-                );
-              }
-
-              const clamped = Math.max(-maxAbsMove, Math.min(maxAbsMove, movePct));
-              const h = Math.max(2, (Math.abs(clamped) / maxAbsMove) * (histPanelH / 2 - 4));
-              const y = clamped >= 0 ? histZeroY - h : histZeroY;
-              const fill =
-                clamped >= 0
-                  ? isSelected || isHovered
-                    ? '#0F766E'
-                    : '#0F766E'
-                  : isSelected || isHovered
-                    ? '#9F1239'
-                    : '#E11D48';
-
-              return (
-                <rect
-                  key={`bar-${event.id}`}
-                  x={x - barW / 2}
-                  y={y}
-                  width={barW}
-                  height={h}
-                  rx={1}
-                  fill={fill}
-                  opacity={isSelected || isHovered ? 1 : 0.78}
-                  className="cursor-pointer"
-                  onMouseEnter={() => onHoverEvent(event.id)}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onSelectEvent(event.id);
-                  }}
-                />
-              );
-            })}
-
-            {/* Bottom Date Axis */}
-            <line
-              x1={margin.left}
-              x2={margin.left + innerW}
-              y1={histTop + histPanelH}
-              y2={histTop + histPanelH}
-              stroke="#CBD5E1"
-              strokeWidth={1}
-            />
-            {xTicks.map((t, idx) => (
-              <g key={idx}>
-                <line
-                  x1={t.x}
-                  x2={t.x}
-                  y1={histTop + histPanelH}
-                  y2={histTop + histPanelH + 5}
-                  stroke="#CBD5E1"
-                />
-                <text
-                  x={t.x}
-                  y={histTop + histPanelH + 19}
-                  textAnchor={
-                    idx === 0 ? 'start' : idx === xTicks.length - 1 ? 'end' : 'middle'
-                  }
-                  className="fill-[#64748B] font-mono text-[10.5px] tabular-nums"
-                  data-testid="chart-axis-tick"
-                  data-ms={t.ms}
-                >
-                  {t.label}
-                </text>
-              </g>
-            ))}
-
-            {/* Precision Vertical Crosshair */}
-            {scrubInfo && (
-              <g pointerEvents="none">
-                <line
-                  x1={scrubInfo.x}
-                  x2={scrubInfo.x}
-                  y1={margin.top}
-                  y2={histTop + histPanelH}
-                  stroke="#64748B"
-                  strokeWidth={1}
-                  strokeDasharray="2 2"
-                />
-                {scrubInfo.btc !== null && (
-                  <circle
-                    cx={scrubInfo.x}
-                    cy={yPrice(scrubInfo.btc)}
-                    r={3.5}
-                    fill="#142130"
-                    stroke="#FFFFFF"
-                    strokeWidth={1.5}
-                  />
-                )}
-              </g>
-            )}
-          </svg>
 
           {/* Contextual Notice Banner when viewing a Future/Scheduled Window beyond live BTC data */}
           {isFutureOnlyWindow && (

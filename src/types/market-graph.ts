@@ -108,6 +108,8 @@ export interface MarketEventNode {
   shortLabel: string;
   date: string; // YYYY-MM-DD (UTC)
   timestampMs: number; // Exact UTC epoch ms for precise intraday ordering
+  /** Optional range end (`movers.end_at`). Null or absent means a point event. */
+  endTimestampMs?: number | null;
   displayTimeUtc: string;
   displayTimeAedt: string;
   displayTimeEt: string;

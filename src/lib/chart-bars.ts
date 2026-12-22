@@ -1,0 +1,114 @@
+/**
+ * Choose stored price bars for the visible chart window.
+ * Hourly bars win on any UTC day that has them; remaining days use daily bars.
+ */
+
+export type ChartBarInterval = '1h' | '1d';
+
+export interface ChartBar {
+  tsMs: number;
+  close: number;
+}
+
+export interface SelectedChartBars {
+  interval: ChartBarInterval;
+  bars: ChartBar[];
+}
+
+const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
+
+/**
+ * One close per UTC hour. When the store has both an hour-aligned candle and a
+ * later off-hour print, keep the print nearest the hour so the line does not
+ * jump between two series.
+ */
+export function oneBarPerUtcHour(bars: readonly ChartBar[]): ChartBar[] {
+  const best = new Map<number, ChartBar>();
+  for (const bar of finiteBars(bars)) {
+    const hour = Math.floor(bar.tsMs / HOUR_MS) * HOUR_MS;
+    const previous = best.get(hour);
+    if (!previous) {
+      best.set(hour, bar);
+      continue;
+    }
+    const previousGap = Math.abs(previous.tsMs - hour);
+    const gap = Math.abs(bar.tsMs - hour);
+    if (gap < previousGap || (gap === previousGap && bar.tsMs >= previous.tsMs)) {
+      best.set(hour, bar);
+    }
+  }
+  return [...best.values()].sort((a, b) => a.tsMs - b.tsMs || a.close - b.close);
+}
+
+function finiteBars(bars: readonly ChartBar[]): ChartBar[] {
+  const out: ChartBar[] = [];
+  for (const bar of bars) {
+    if (!Number.isFinite(bar.tsMs) || !Number.isFinite(bar.close) || bar.close <= 0) continue;
+    out.push({ tsMs: bar.tsMs, close: bar.close });
+  }
+  out.sort((a, b) => a.tsMs - b.tsMs || a.close - b.close);
+  const unique: ChartBar[] = [];
+  for (const bar of out) {
+    const previous = unique[unique.length - 1];
+    if (previous && previous.tsMs === bar.tsMs) continue;
+    unique.push(bar);
+  }
+  return unique;
+}
+
+function inWindow(bar: ChartBar, minMs: number, maxMs: number): boolean {
+  return bar.tsMs >= minMs && bar.tsMs <= maxMs;
+}
+
+function utcDay(tsMs: number): number {
+  return Math.floor(tsMs / DAY_MS);
+}
+
+/**
+ * Use 1h bars wherever they exist in `[minMs, maxMs]`. Days in that window with
+ * no hourly bar keep the daily bar. If the window has no hourly bars at all,
+ * the series is daily.
+ */
+export function selectChartBars(
+  hourly: readonly ChartBar[],
+  daily: readonly ChartBar[],
+  minMs: number,
+  maxMs: number
+): SelectedChartBars {
+  if (!Number.isFinite(minMs) || !Number.isFinite(maxMs) || maxMs < minMs) {
+    return { interval: '1d', bars: [] };
+  }
+
+  const hourBars = oneBarPerUtcHour(hourly).filter((bar) => inWindow(bar, minMs, maxMs));
+  const dayBars = finiteBars(daily).filter((bar) => inWindow(bar, minMs, maxMs));
+
+  if (hourBars.length === 0) {
+    return { interval: '1d', bars: dayBars };
+  }
+
+  const hourlyDays = new Set(hourBars.map((bar) => utcDay(bar.tsMs)));
+  const filled = [...hourBars];
+  for (const bar of dayBars) {
+    if (!hourlyDays.has(utcDay(bar.tsMs))) filled.push(bar);
+  }
+  filled.sort((a, b) => a.tsMs - b.tsMs || a.close - b.close);
+  return { interval: '1h', bars: filled };
+}
+
+/** Columnar `/api/market/prices` series to chart bars. */
+export function barsFromColumnar(t: readonly number[], c: readonly number[]): ChartBar[] {
+  const n = Math.min(t.length, c.length);
+  const bars: ChartBar[] = [];
+  for (let i = 0; i < n; i++) {
+    bars.push({ tsMs: t[i]!, close: c[i]! });
+  }
+  return finiteBars(bars);
+}
+
+/** Dataset `prices` points (`timestampMs` / `btc`) as chart bars. */
+export function barsFromPricePoints(
+  points: readonly { timestampMs: number; btc: number }[]
+): ChartBar[] {
+  return finiteBars(points.map((point) => ({ tsMs: point.timestampMs, close: point.btc })));
+}

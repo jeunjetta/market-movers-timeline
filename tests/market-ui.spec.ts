@@ -149,21 +149,20 @@ async function pinAndLegendOverlaps(page: Page): Promise<string[]> {
     };
 
     const pinBoxes: Box[] = [];
-    for (const node of root.querySelectorAll('svg.w-full text')) {
-      const name = (node.textContent ?? '').trim();
-      if (!/^[1-6]$/.test(name)) continue;
+    for (const node of root.querySelectorAll('[data-testid="price-chart-marker"]')) {
+      const name = (node.getAttribute('aria-label') ?? '').trim() || 'marker';
       const rect = node.getBoundingClientRect();
       if (rect.width < 1 || rect.height < 1) continue;
       pinBoxes.push({
-        name: `pin ${name}`,
+        name: `marker ${name.slice(0, 24)}`,
         left: rect.left,
         top: rect.top,
         right: rect.right,
         bottom: rect.bottom,
       });
     }
-    if (pinBoxes.length === 0) hits.push('no visible key-catalyst pin labels');
-    collide(pinBoxes, 'pin');
+    if (pinBoxes.length === 0) hits.push('no visible chart markers');
+    collide(pinBoxes, 'marker');
 
     const marker = [...root.querySelectorAll('span')].find((span) =>
       (span.textContent ?? '').includes('Key Catalysts Marked on Chart')
@@ -211,7 +210,7 @@ test('lands on the causal network above the chart with a now-relative window', a
   expect(chartBox).not.toBeNull();
   expect(graphBox!.y).toBeLessThan(chartBox!.y);
 
-  const chart = timeline.locator('svg.w-full');
+  const chart = timeline.getByTestId('price-chart-canvas');
   await expect(chart).toBeVisible();
   const minMs = Number(await chart.getAttribute('data-min-ms'));
   const maxMs = Number(await chart.getAttribute('data-max-ms'));
@@ -232,7 +231,7 @@ test('plain / selects the latest event inside the default window', async ({ page
   await expect(page).toHaveURL(/[?&]event=m-now-next(?:&|$)/);
   await expect(page.getByRole('heading', { level: 2, name: /NSA\/CISA\/ONCD/ })).toHaveCount(0);
 
-  const chart = timelineSection(page).locator('svg.w-full');
+  const chart = timelineSection(page).getByTestId('price-chart-canvas');
   await expect(chart).toBeVisible();
   const minMs = Number(await chart.getAttribute('data-min-ms'));
   const maxMs = Number(await chart.getAttribute('data-max-ms'));
@@ -254,7 +253,7 @@ test('plain / selects nothing when the default window is empty', async ({ page }
   await expect(page).not.toHaveURL(/[?&]event=/);
   await expect(page.getByRole('heading', { level: 2, name: /NSA\/CISA\/ONCD/ })).toHaveCount(0);
 
-  const chart = timelineSection(page).locator('svg.w-full');
+  const chart = timelineSection(page).getByTestId('price-chart-canvas');
   await expect(chart).toBeVisible();
   const minMs = Number(await chart.getAttribute('data-min-ms'));
   const maxMs = Number(await chart.getAttribute('data-max-ms'));
@@ -272,17 +271,23 @@ test('?event= still opens that event and centres the default window on it', asyn
   await expect(page.getByRole('heading', { level: 2, name: /US September CPI print/ })).toBeVisible();
   await expect(page).toHaveURL(/[?&]event=mov-20261014-us-sept-cpi-0(?:&|$)/);
 
-  const chart = timelineSection(page).locator('svg.w-full');
+  const chart = timelineSection(page).getByTestId('price-chart-canvas');
   await expect(chart).toBeVisible();
-  const minMs = Number(await chart.getAttribute('data-min-ms'));
-  const maxMs = Number(await chart.getAttribute('data-max-ms'));
   const cpiMs = Date.parse('2026-10-14T12:30:00Z');
   const dayMs = 86_400_000;
-  expect(minMs).toBeLessThanOrEqual(cpiMs);
-  expect(maxMs).toBeGreaterThanOrEqual(cpiMs);
-  expect(maxMs - minMs).toBeGreaterThan(14 * dayMs);
-  expect(maxMs - minMs).toBeLessThan(16 * dayMs);
-  expect(Math.abs(cpiMs - (minMs + maxMs) / 2)).toBeLessThan(2 * dayMs);
+  await expect
+    .poll(async () => {
+      const minMs = Number(await chart.getAttribute('data-min-ms'));
+      const maxMs = Number(await chart.getAttribute('data-max-ms'));
+      return (
+        minMs <= cpiMs &&
+        maxMs >= cpiMs &&
+        maxMs - minMs > 14 * dayMs &&
+        maxMs - minMs < 16 * dayMs &&
+        Math.abs(cpiMs - (minMs + maxMs) / 2) < 2 * dayMs
+      );
+    })
+    .toBe(true);
 });
 
 test('boots with a readable Last updated header and collision-free catalyst pins', async ({
@@ -300,9 +305,10 @@ test('boots with a readable Last updated header and collision-free catalyst pins
   await assertNoPageOverflow(page);
   expect(await visibleHeaderOverlaps(page)).toEqual([]);
 
-  const chart = timelineSection(page).locator('svg.w-full');
+  const chart = timelineSection(page).getByTestId('price-chart');
   await expect(chart).toBeVisible();
-  await expect(chart.locator('path').first()).toBeVisible();
+  await expect(timelineSection(page).locator('canvas').first()).toBeVisible();
+  await expect(timelineSection(page).getByTestId('price-chart-marker').first()).toBeVisible();
   expect(await pinAndLegendOverlaps(page)).toEqual([]);
 });
 
@@ -312,21 +318,28 @@ test('search, Zoom, and Reset restore the live chart', async ({ page }) => {
   await expect(timeline.getByText('Scheduled future window')).toHaveCount(0);
 
   await chartSearch.fill('Cloudflare');
-  await expect(timeline.getByText('Scheduled future window')).toBeVisible();
+  const chart = timeline.getByTestId('price-chart-canvas');
+  await expect(chart).toBeVisible();
+  const cloudflareMs = Date.parse('2026-08-15T15:00:00Z');
+  await expect
+    .poll(async () => {
+      const minMs = Number(await chart.getAttribute('data-min-ms'));
+      const maxMs = Number(await chart.getAttribute('data-max-ms'));
+      return minMs <= cloudflareMs && maxMs >= cloudflareMs;
+    })
+    .toBe(true);
   const zoom = timeline.getByRole('button', { name: 'Zoom (1)', exact: true });
   await expect(zoom).toBeVisible();
   await zoom.click();
 
-  await expect(timeline.getByText('Scheduled future window')).toBeVisible();
   await expect(timeline.getByText(/Cloudflare/i).first()).toBeVisible();
   await assertNoPageOverflow(page);
 
   await timeline.getByRole('button', { name: 'Reset', exact: true }).click();
   await expect(chartSearch).toHaveValue('');
   await expect(timeline.getByRole('button', { name: 'Zoom (1)', exact: true })).toHaveCount(0);
-  await expect(timeline.getByText('Scheduled future window')).toHaveCount(0);
-  await expect(timeline.getByRole('button', { name: /Live BTC/ })).toBeVisible();
-  await expect(timeline.locator('svg.w-full path').first()).toBeVisible();
+  await expect(timeline.getByRole('button', { name: /Dec 15 – Dec 29/ })).toBeVisible();
+  await expect(timeline.locator('canvas').first()).toBeVisible();
 });
 
 test('workspace search reframes the chart before a pin is clicked', async ({ page }) => {
@@ -351,7 +364,15 @@ test('clearing a search after Reset restores the live chart', async ({ page }) =
   const live = await candleCount();
   expect(live).toBeGreaterThan(24);
   await chartSearch.fill('Cloudflare');
-  await expect(timeline.getByText('Scheduled future window')).toBeVisible();
+  const chart = timeline.getByTestId('price-chart-canvas');
+  const cloudflareMs = Date.parse('2026-08-15T15:00:00Z');
+  await expect
+    .poll(async () => {
+      const minMs = Number(await chart.getAttribute('data-min-ms'));
+      const maxMs = Number(await chart.getAttribute('data-max-ms'));
+      return minMs <= cloudflareMs && maxMs >= cloudflareMs;
+    })
+    .toBe(true);
   await timeline.getByRole('button', { name: 'Reset', exact: true }).click();
   await expect(chartSearch).toHaveValue('');
   await expect.poll(candleCount).toBeGreaterThan(24);
@@ -373,10 +394,10 @@ test('switches Timeline, Feed, graph modes, and Ledger without overflow', async 
     timeline.getByRole('heading', { name: 'Coinbase BTC/USD Trend & Market Movers' })
   ).toBeVisible();
   await timeline.getByRole('button', { name: 'Feed', exact: true }).click();
-  await expect(timeline.locator('svg.w-full')).toHaveCount(0);
+  await expect(timeline.getByTestId('price-chart')).toHaveCount(0);
   await expect(timeline.getByRole('heading', { level: 3 }).first()).toBeVisible();
   await timeline.getByRole('button', { name: 'Chart', exact: true }).click();
-  await expect(timeline.locator('svg.w-full')).toBeVisible();
+  await expect(timeline.getByTestId('price-chart')).toBeVisible();
   expect(await pinAndLegendOverlaps(page)).toEqual([]);
 
   await nav.getByRole('button', { name: 'Network', exact: true }).click();
@@ -426,8 +447,11 @@ test('shows the full event title on hover and when the event is open', async ({ 
   expect(tip.length).toBeGreaterThan(shown.length);
   expect(tip.endsWith('…')).toBe(false);
 
-  const pinTips = await page.locator('svg title').allTextContents();
-  expect(pinTips.some((text) => text.trim().length > 80 && !text.trim().endsWith('…'))).toBe(true);
+  const markerLabels = await page.getByTestId('price-chart-marker').evaluateAll((nodes) =>
+    nodes.map((node) => (node.getAttribute('aria-label') ?? '').trim())
+  );
+  expect(markerLabels.length).toBeGreaterThan(0);
+  expect(markerLabels.every((text) => text.length > 0 && !text.endsWith('…'))).toBe(true);
 
   await page.getByRole('button', { name: 'Ledger', exact: true }).click();
   const ledgerLabels = page.locator('table tbody tr div.font-semibold[title]');
@@ -595,46 +619,16 @@ test('serves the sitemap, robots file, and canonical home page', async ({ page }
   expect(image.headers()['content-type']).toContain('image/png');
 });
 
-function expectedEtAxisLabel(ms: number, spanDays: number): string {
-  const raw: Record<string, string> = {};
-  for (const part of new Intl.DateTimeFormat('en-US', {
-    timeZone: 'America/New_York',
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    hourCycle: 'h23',
-  }).formatToParts(new Date(ms))) {
-    raw[part.type] = part.value;
-  }
-  const monthDay = `${raw.month} ${raw.day}`;
-  const year = Number(raw.year);
-  if (spanDays <= 4) return `${monthDay} ${String(Number(raw.hour) % 24).padStart(2, '0')}:00`;
-  if (spanDays <= 180) return year !== 2026 ? `${monthDay} '${String(year).slice(-2)}` : monthDay;
-  return `${raw.month} '${String(year).slice(-2)}`;
-}
-
 test('chart axes and date nodes use US Eastern by default', async ({ page }) => {
   const timezone = page.getByLabel('Display timezone');
   await expect(timezone.getByRole('button', { name: 'ET', exact: true })).toHaveClass(/bg-white/);
   await expect(timezone.getByRole('button', { name: 'UTC', exact: true })).toBeVisible();
   await expect(timezone.getByRole('button', { name: 'Sydney', exact: true })).toBeVisible();
 
-  const chart = timelineSection(page).locator('svg.w-full');
+  const chart = timelineSection(page).getByTestId('price-chart');
   await expect(chart).toBeVisible();
-  const spanDays = Number(await chart.getAttribute('data-span-days'));
-  expect(spanDays).toBeGreaterThan(0);
-  const ticks = chart.locator('[data-testid="chart-axis-tick"]');
-  await expect(ticks.first()).toBeVisible();
-  const tickCount = await ticks.count();
-  expect(tickCount).toBeGreaterThan(2);
-  for (let i = 0; i < tickCount; i += 1) {
-    const tick = ticks.nth(i);
-    const ms = Number(await tick.getAttribute('data-ms'));
-    const label = ((await tick.textContent()) ?? '').trim();
-    expect(label).toBe(expectedEtAxisLabel(ms, spanDays));
-    expect(label).not.toMatch(/UTC/);
-  }
+  await expect(chart.getByTestId('price-chart-range')).toContainText(/(EST|EDT)/);
+  await expect(chart.getByTestId('price-chart-range')).not.toContainText(/UTC/);
 
   const dateNode = page.locator('[data-testid="date-node"]').first();
   await expect(dateNode).toBeVisible();

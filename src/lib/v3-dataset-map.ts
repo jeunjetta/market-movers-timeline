@@ -30,6 +30,7 @@ const CONCLUSIONS = new Set<EventStatus>(['confirmed', 'refuted', 'inconclusive'
 export interface V3MapMover {
   id: string;
   start_at: Date | string | number;
+  end_at?: Date | string | number | null;
   short_text: string;
   long_text: string;
   type: string;
@@ -332,6 +333,10 @@ export function mapV3ToDataset(input: V3DatasetInput): MarketGraphDataset {
       shortLabel: title.slice(0, 42),
       date,
       timestampMs,
+      endTimestampMs: (() => {
+        const endMs = toMs(mover.end_at);
+        return endMs !== null && endMs > timestampMs ? endMs : null;
+      })(),
       displayTimeUtc: new Date(timestampMs).toISOString().replace('.000Z', 'Z'),
       displayTimeAedt: formatSydneyClock(timestampMs),
       displayTimeEt: formatEasternClock(timestampMs),

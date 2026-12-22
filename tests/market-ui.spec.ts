@@ -428,6 +428,54 @@ test('?event= centres the network window on the same span as the chart', async (
   await expect(graph.locator('[data-event-id="m-now-quiet"]')).toHaveCount(0);
 });
 
+test('Ledger click on an out-of-window event re-centres the chart and network without reload', async ({
+  page,
+}) => {
+  const chart = timelineSection(page).getByTestId('price-chart-canvas');
+  const network = page.getByTestId('causal-network');
+  await expect(chart).toBeVisible();
+  await expect(network).toBeVisible();
+
+  const landing = defaultChartWindow(E2E_CLOCK_MS);
+  const landingChart = await readWindowMs(chart);
+  expect(Math.abs(landingChart.minMs - landing.minMs)).toBeLessThan(1000);
+  expect(Math.abs(landingChart.maxMs - landing.maxMs)).toBeLessThan(1000);
+
+  const nav = page.getByRole('navigation', { name: 'Primary views' });
+  await nav.getByRole('button', { name: 'Ledger', exact: true }).click();
+  await expect(page.getByRole('heading', { name: /Complete Market Events Ledger \(\d+\)/ })).toBeVisible();
+  await page.getByRole('row', { name: /US September CPI print/ }).click();
+  await expect(page).toHaveURL(/[?&]event=mov-20261014-us-sept-cpi-0(?:&|$)/);
+
+  await nav.getByRole('button', { name: 'Compare', exact: true }).click();
+  await expect(chart).toBeVisible();
+  await expect(network).toBeVisible();
+
+  const cpiMs = Date.parse('2026-10-14T12:30:00Z');
+  const centred = defaultChartWindow(cpiMs);
+  await expect
+    .poll(async () => {
+      const chartWin = await readWindowMs(chart);
+      const networkWin = await readWindowMs(network);
+      return (
+        Math.abs(networkWin.minMs - chartWin.minMs) < 1000 &&
+        Math.abs(networkWin.maxMs - chartWin.maxMs) < 1000 &&
+        Math.abs(chartWin.minMs - centred.minMs) < 1000 &&
+        Math.abs(chartWin.maxMs - centred.maxMs) < 1000 &&
+        chartWin.minMs <= cpiMs &&
+        chartWin.maxMs >= cpiMs
+      );
+    })
+    .toBe(true);
+
+  await expect(network).toHaveAttribute('data-focus-event-id', 'mov-20261014-us-sept-cpi-0');
+  await expect(page.getByTestId('network-focus-event')).toContainText('US September CPI print');
+  await expect(page.getByTestId('landing-window')).toContainText(formatChartWindowEtLabel(centred));
+  await expect(page.getByTestId('landing-window')).not.toContainText(
+    formatChartWindowEtLabel(landing)
+  );
+});
+
 test('?event= still opens that event and centres the default window on it', async ({ page }) => {
   // Leave the auto-selected `/?event=` URL from beforeEach so this is a real deep-link load.
   await page.goto('about:blank');

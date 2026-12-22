@@ -37,8 +37,9 @@ import { ET_ZONE } from '../lib/et-ticks';
 import { formatEasternClock } from '../lib/time-format';
 import { searchChartWindow, type ChartTimeWindow } from '../lib/chart-search-window';
 import { chartWindowIncludingEvent, defaultChartWindow } from '../lib/chart-default-window';
-import { eventTitleTooltip } from '../lib/event-title';
+import { moverShortText, moverShortTooltip, moverTextCanExpand } from '../lib/mover-text';
 import { CommentaryBadge } from './CommentaryBadge';
+import { ExpandableMoverText, moverExpandKeyDown } from './ExpandableMoverText';
 import { PriceChart } from './PriceChart';
 
 export type TimelineOrientation = 'horizontal' | 'vertical';
@@ -135,6 +136,16 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   focusTimestampMs = null,
 }) => {
   const [clockMs] = useState(() => Date.now());
+  const [expandedEventIds, setExpandedEventIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [readoutExpanded, setReadoutExpanded] = useState(false);
+  const toggleExpanded = (id: string) => {
+    setExpandedEventIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
   const landingWindow = useMemo(() => {
     const base = defaultChartWindow(clockMs);
     return focusTimestampMs == null ? base : chartWindowIncludingEvent(base, focusTimestampMs);
@@ -460,6 +471,10 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     const id = hoveredEventId ?? scrubInfo?.nearest?.event.id ?? selectedEventId;
     return id ? (events.find((e) => e.id === id) ?? null) : null;
   }, [hoveredEventId, scrubInfo, selectedEventId, events]);
+
+  useEffect(() => {
+    setReadoutExpanded(false);
+  }, [focusedEvent?.id]);
 
   const eventsByDay = useMemo(() => {
     const map = new Map<string, MarketEventNode[]>();
@@ -800,9 +815,23 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                 </span>
               </div>
             </div>
-            <p className="text-xs font-medium text-[#142130] leading-relaxed">
-              {focusedEvent.summary}
-            </p>
+            {moverTextCanExpand(focusedEvent) ? (
+              <div
+                role="button"
+                tabIndex={0}
+                aria-expanded={readoutExpanded}
+                data-testid="chart-readout-short"
+                onClick={() => setReadoutExpanded((open) => !open)}
+                onKeyDown={(e) => moverExpandKeyDown(e, () => setReadoutExpanded((open) => !open))}
+                className="cursor-pointer rounded-md -mx-1 px-1 py-0.5 hover:bg-white"
+              >
+                <ExpandableMoverText event={focusedEvent} expanded={readoutExpanded} />
+              </div>
+            ) : (
+              <p className="text-xs font-medium text-[#142130] leading-relaxed" data-testid="chart-readout-short">
+                {moverShortText(focusedEvent)}
+              </p>
+            )}
           </>
         ) : (
           <span className="text-[#64748B]">
@@ -846,18 +875,24 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
           {cleanCallouts.length > 0 && (
             <div className="border-t border-[#EDF1F5] bg-[#FAFBFD] px-4 py-3 space-y-1.5">
               <div className="flex items-center justify-between text-[11px] font-mono uppercase tracking-wider text-[#64748B]">
-                <span>Key Catalysts Marked on Chart (Full Sentences)</span>
-                <span>Tap any row to highlight</span>
+                <span>Key Catalysts Marked on Chart</span>
+                <span>Tap any row to expand</span>
               </div>
               <div className="divide-y divide-[#EDF1F5]">
                 {cleanCallouts.map(({ event }, idx) => {
                   const isSelected = event.id === selectedEventId;
                   const cat = categoryMeta(event.category);
+                  const canExpand = moverTextCanExpand(event);
+                  const expanded = expandedEventIds.has(event.id);
                   return (
                     <button
                       key={`legend-${event.id}`}
                       type="button"
-                      onClick={() => onSelectEvent(event.id)}
+                      aria-expanded={canExpand ? expanded : undefined}
+                      onClick={() => {
+                        onSelectEvent(event.id);
+                        if (canExpand) toggleExpanded(event.id);
+                      }}
                       onMouseEnter={() => onHoverEvent(event.id)}
                       onMouseLeave={() => onHoverEvent(null)}
                       className={`w-full text-left py-2 px-2 -mx-2 rounded-md flex items-start gap-2.5 transition-colors ${
@@ -905,9 +940,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                             </>
                           )}
                         </div>
-                        <p className="text-xs text-[#142130] leading-relaxed">
-                          {event.summary}
-                        </p>
+                        <ExpandableMoverText event={event} expanded={expanded} />
                       </div>
                     </button>
                   );
@@ -936,10 +969,23 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                   const isCompared = compareEventIds.includes(ev.id);
                   const incoming = edges.filter((e) => e.target === ev.id);
                   const outgoing = edges.filter((e) => e.source === ev.id);
+                  const canExpand = moverTextCanExpand(ev);
+                  const expanded = expandedEventIds.has(ev.id);
+                  const activate = () => {
+                    onSelectEvent(ev.id);
+                    if (canExpand) toggleExpanded(ev.id);
+                  };
                   return (
                     <div
                       key={ev.id}
-                      onClick={() => onSelectEvent(ev.id)}
+                      role="button"
+                      tabIndex={0}
+                      aria-expanded={canExpand ? expanded : undefined}
+                      onClick={activate}
+                      onKeyDown={(e) => {
+                        if (e.target !== e.currentTarget) return;
+                        moverExpandKeyDown(e, activate);
+                      }}
                       onMouseEnter={() => onHoverEvent(ev.id)}
                       onMouseLeave={() => onHoverEvent(null)}
                       className={`p-3 rounded-lg border transition-colors cursor-pointer ${
@@ -1003,9 +1049,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                           </button>
                         </div>
                       </div>
-                      <p className="text-xs font-medium text-[#142130] leading-relaxed">
-                        {ev.summary}
-                      </p>
+                      <ExpandableMoverText event={ev} expanded={expanded} />
                       {(incoming.length > 0 || outgoing.length > 0) && (
                         <div className="flex flex-wrap gap-x-3 gap-y-1 mt-2 pt-1.5 border-t border-[#F1F5F9] text-[11px] text-[#526478]">
                           {incoming.map((ed) => {
@@ -1020,9 +1064,9 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                                   onSelectEvent(src.id);
                                 }}
                                 className="hover:text-[#0F766E] underline decoration-[#CBD5E1] underline-offset-2"
-                                title={eventTitleTooltip(src.shortLabel, src)}
+                                title={moverShortTooltip(src)}
                               >
-                                ← {RELATION_LABELS[ed.type]} by {src.shortLabel}
+                                ← {RELATION_LABELS[ed.type]} by {moverShortText(src)}
                               </button>
                             );
                           })}
@@ -1038,9 +1082,9 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                                   onSelectEvent(tgt.id);
                                 }}
                                 className="hover:text-[#BE123C] underline decoration-[#CBD5E1] underline-offset-2"
-                                title={eventTitleTooltip(tgt.shortLabel, tgt)}
+                                title={moverShortTooltip(tgt)}
                               >
-                                {RELATION_LABELS[ed.type]} {tgt.shortLabel} →
+                                {RELATION_LABELS[ed.type]} {moverShortText(tgt)} →
                               </button>
                             );
                           })}

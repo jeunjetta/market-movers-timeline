@@ -10,13 +10,20 @@ import { DuckDBInstance } from '@duckdb/node-api';
 import { PRICE_BARS_DDL } from '../server/duckdb-store.js';
 import { applyV3Schema, loadV3Sheet } from '../server/v3-sheet-loader.js';
 
-const NSA_TITLE =
+const NSA_TITLE = 'NSA/CISA/ONCD joint statement';
+
+const NSA_LONG =
   'NSA/CISA/ONCD joint statement on post-quantum cryptography and the path to superintelligence safeguards for public markets';
 
 const UPSTREAM_TITLE = 'December open after the prior week desk notes and the funding print';
 
-const NOW_WINDOW_TITLE =
+const NOW_WINDOW_TITLE = 'Desk note inside the default chart window';
+
+const NOW_WINDOW_LONG =
   'Desk note inside the default chart window covering the latest Coinbase session and the next scheduled catalyst';
+
+/** Unique sentence that must stay off cards and charts until a row expands. */
+export const E2E_EXPAND_PHRASE = 'Expanded fixture body for this mover';
 
 function hoursFromNowIso(hours: number): string {
   return new Date(Date.now() + hours * 3_600_000).toISOString().replace(/\.\d{3}Z$/, '.000Z');
@@ -26,6 +33,7 @@ interface FixtureMover {
   id: string;
   start: string;
   title: string;
+  long?: string;
   impact: 'high' | 'medium' | 'low';
   /** When false, the row has no BTC bar, so it does not extend the price series. */
   bar: boolean;
@@ -36,7 +44,7 @@ function moverLine(row: FixtureMover): string {
     row.id,
     row.start,
     row.title,
-    row.title,
+    row.long ?? row.title,
     'announcement',
     row.impact,
     '',
@@ -94,6 +102,7 @@ function fixtureMovers(): FixtureMover[] {
       id: 'm-nsa',
       start: '2026-12-03T16:00:00Z',
       title: NSA_TITLE,
+      long: `${NSA_LONG} ${E2E_EXPAND_PHRASE}`,
       impact: 'high',
       bar: true,
     },
@@ -115,6 +124,7 @@ function fixtureMovers(): FixtureMover[] {
       id: 'm-now-past',
       start: hoursFromNowIso(-48),
       title: NOW_WINDOW_TITLE,
+      long: `${NOW_WINDOW_LONG} ${E2E_EXPAND_PHRASE}`,
       impact: 'high',
       bar: true,
     },
@@ -129,6 +139,7 @@ function fixtureMovers(): FixtureMover[] {
       id: 'm-now-next',
       start: hoursFromNowIso(48),
       title: 'Scheduled catalyst in the coming week',
+      long: `Scheduled catalyst in the coming week ${E2E_EXPAND_PHRASE}`,
       impact: 'high',
       bar: false,
     }

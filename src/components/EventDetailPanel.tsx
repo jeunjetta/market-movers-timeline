@@ -33,7 +33,7 @@ import {
   getEventPriceWindow,
 } from '../lib/graph-analytics';
 import { formatSydneyClock } from '../lib/time-format';
-import { eventTitleTooltip, fullEventTitle } from '../lib/event-title';
+import { moverLongText, moverShortText, moverShortTooltip } from '../lib/mover-text';
 import { EventCommentForm } from './EventCommentForm';
 import { CommentaryBadge } from './CommentaryBadge';
 
@@ -252,11 +252,11 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
                     type="button"
                     onClick={() => onSelectEvent(ev.id)}
                     className="text-left text-sm font-semibold text-[#142130] hover:text-[#0F766E] leading-snug"
-                    title={eventTitleTooltip(ev.shortLabel, ev)}
+                    title={moverShortTooltip(ev)}
                   >
-                    {ev.shortLabel}
+                    {moverShortText(ev)}
                   </button>
-                  <p className="text-xs text-[#526478] mt-1 leading-relaxed">{ev.summary}</p>
+                  <p className="text-xs text-[#526478] mt-1 leading-relaxed">{moverLongText(ev)}</p>
                 </div>
 
                 <div className="space-y-2.5 pt-2.5 border-t border-[#EDF1F5]">
@@ -514,9 +514,9 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
                   </div>
                   <span
                     className="block text-xs font-semibold text-[#142130] leading-snug"
-                    title={eventTitleTooltip(ev.shortLabel, ev)}
+                    title={moverShortTooltip(ev)}
                   >
-                    {ev.shortLabel}
+                    {moverShortText(ev)}
                   </span>
                 </button>
               ))}
@@ -572,12 +572,12 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
               </div>
               <p
                 className="text-xs font-semibold text-[#142130] leading-snug"
-                title={eventTitleTooltip(ev.shortLabel, ev)}
+                title={moverShortTooltip(ev)}
               >
-                {ev.shortLabel}
+                {moverShortText(ev)}
               </p>
-              <p className="text-[11px] text-[#526478] mt-1 line-clamp-2" title={ev.summary || undefined}>
-                {ev.summary}
+              <p className="text-[11px] text-[#526478] mt-1" title={moverLongText(ev) || undefined}>
+                {moverLongText(ev)}
               </p>
             </button>
           ))}
@@ -600,7 +600,8 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
     (check) => check.id !== selectedEvent.latestVerification?.id
   );
   const cat = categoryMeta(selectedEvent.category);
-  const openedTitle = fullEventTitle(selectedEvent);
+  const openedTitle = moverShortText(selectedEvent);
+  const openedLong = moverLongText(selectedEvent);
   const isCompared = compareEventIds.includes(selectedEvent.id);
   const incoming = edges.filter((e) => e.target === selectedEvent.id && eventMap.has(e.source));
   const outgoing = edges.filter((e) => e.source === selectedEvent.id && eventMap.has(e.target));
@@ -750,13 +751,13 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
         </div>
 
         {/* Full Spreadsheet Description */}
-        {(selectedEvent.summary.trim() !== openedTitle || selectedEvent.confidenceNote) && (
+        {(openedLong !== openedTitle || selectedEvent.confidenceNote) && (
         <div>
           <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#526478] mb-1">
             Event Details
           </h3>
-          {selectedEvent.summary.trim() !== openedTitle && (
-            <p className="text-xs text-[#1E293B] leading-relaxed">{selectedEvent.summary}</p>
+          {openedLong !== openedTitle && (
+            <p className="text-xs text-[#1E293B] leading-relaxed">{openedLong}</p>
           )}
           {selectedEvent.confidenceNote && (
             <p className="text-[11px] text-[#64748B] mt-1.5 italic">
@@ -920,9 +921,9 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
                       </span>
                       <span
                         className="block text-xs font-semibold text-[#142130] hover:text-[#0F766E] truncate"
-                        title={eventTitleTooltip(src.shortLabel, src)}
+                        title={moverShortTooltip(src)}
                       >
-                        {src.shortLabel}
+                        {moverShortText(src)}
                       </span>
                     </button>
                     {canMutate && (
@@ -964,9 +965,9 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
                       </span>
                       <span
                         className="block text-xs font-semibold text-[#142130] hover:text-[#0F766E] truncate"
-                        title={eventTitleTooltip(tgt.shortLabel, tgt)}
+                        title={moverShortTooltip(tgt)}
                       >
-                        {tgt.shortLabel}
+                        {moverShortText(tgt)}
                       </span>
                     </button>
                     {canMutate && (
@@ -1005,9 +1006,9 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
                     <div className="min-w-0 flex-1">
                       <span
                         className="block text-xs font-medium text-[#142130] truncate"
-                        title={eventTitleTooltip(other.shortLabel, other)}
+                        title={moverShortTooltip(other)}
                       >
-                        {other.shortLabel}
+                        {moverShortText(other)}
                       </span>
                       <span className="block text-[10.5px] text-[#64748B]">{d.reason}</span>
                     </div>
@@ -1073,8 +1074,8 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
               {allEvents
                 .filter((e) => e.id !== selectedEvent.id)
                 .map((e) => (
-                  <option key={e.id} value={e.id} title={eventTitleTooltip(e.shortLabel, e)}>
-                    {eventEasternDate(e)} — {e.shortLabel}
+                  <option key={e.id} value={e.id} title={moverShortTooltip(e)}>
+                    {eventEasternDate(e)} — {moverShortText(e)}
                   </option>
                 ))}
             </select>

@@ -9,7 +9,7 @@ import {
 } from '../types/market-graph';
 import { formatBtcPrice, formatEventTime, formatPct, ledgerCsvTimes } from '../lib/graph-analytics';
 import { ledgerZoneLabel } from '../lib/time-format';
-import { eventTitleTooltip } from '../lib/event-title';
+import { moverLongText, moverShortText } from '../lib/mover-text';
 import { CommentaryBadge } from './CommentaryBadge';
 
 export interface EventsLedgerViewProps {
@@ -222,14 +222,11 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
                   </td>
 
                   <td className="py-2.5 px-3 align-top">
-                    <div
-                      className="font-semibold text-[#142130] leading-snug"
-                      title={eventTitleTooltip(ev.shortLabel, ev)}
-                    >
-                      {ev.shortLabel}
+                    <div className="font-semibold text-[#142130] leading-snug">
+                      {moverShortText(ev)}
                     </div>
-                    <div className="text-[11px] text-[#526478] mt-0.5 line-clamp-2" title={ev.summary || undefined}>
-                      {ev.summary}
+                    <div className="text-[11px] text-[#526478] mt-0.5" title={moverLongText(ev) || undefined}>
+                      {moverLongText(ev)}
                     </div>
                     {ev.isCommentary && (
                       <div className="mt-1">

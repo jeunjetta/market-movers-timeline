@@ -224,6 +224,21 @@ test('tapping a marker docks the detail card in view and the chevron expands it'
   await expect(expand).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByTestId('chart-v2-detail-full')).toBeVisible();
   await expect(page.getByTestId('chart-v2-detail-full')).toContainText('BTC at time');
+  await expect(page.getByTestId('chart-v2-detail-title')).not.toContainText('Expanded fixture body for this mover');
+});
+
+test('expanded v2 details show the verbatim long text', async ({ page }) => {
+  await openSpike(page, '?chart=v2&event=m-now-past');
+  const marker = page.locator('[data-testid="chart-v2-marker"][data-event-id="m-now-past"]');
+  await expect(marker).toHaveAttribute('data-event-id', 'm-now-past');
+  await marker.focus();
+  await page.keyboard.press('Enter');
+  const card = page.getByTestId('chart-v2-detail-card');
+  await expect(card).toBeVisible();
+  await expect(page.getByTestId('chart-v2-detail-title')).toHaveText('Desk note inside the default chart window');
+  await expect(card).not.toContainText('Expanded fixture body for this mover');
+  await page.getByTestId('chart-v2-expand').click();
+  await expect(page.getByTestId('chart-v2-detail-long')).toContainText('Expanded fixture body for this mover');
 });
 
 test('the marker mirror is keyboard-operable and the SVG renderer benchmark mode loads', async ({

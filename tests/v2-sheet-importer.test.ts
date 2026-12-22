@@ -1240,6 +1240,7 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
       'Token unlocks for our coins',
       'our watchlist',
       'my coins moved overnight',
+      "Token unlocks for Karin's coins",
     ];
     for (const note of blocked) {
       const errors: V2ImportError[] = [];
@@ -1272,7 +1273,6 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
       'bot estimate of the gap',
       'internal estimate only',
       'Token unlocks for her coins',
-      "Token unlocks for Karin's coins",
     ];
     const errors: V2ImportError[] = [];
     const movers = parseMoversTab(

@@ -51,11 +51,39 @@ function baseTabs(): V3TabData {
 
 describe('privacy guard block rules (#138)', () => {
   it('blocks own holdings and position sizes', () => {
-    for (const text of ['I hold 2 BTC', 'I bought 0.5 BTC', 'we sold 2 BTC', 'own 10 BTC', 'I have a position in BTC']) {
+    for (const text of [
+      'I hold 2 BTC',
+      'I bought 0.5 BTC',
+      'we sold 2 BTC',
+      'own 10 BTC',
+      'I have a position in BTC',
+      "I'm holding 2 BTC",
+      'I am holding 2 BTC',
+      "I've bought 0.5 BTC",
+      'I have sold 100 shares',
+    ]) {
       const evaluation = evaluatePrivacyContent(text);
       assert.equal(evaluation.block?.rule, 'own-holdings', text);
       assert.match(isPrivacyViolatingContent(text) ?? '', /personal portfolio\/trading data/);
     }
+  });
+
+  it('blocks owner-named holdings, stops, trades, and balances', () => {
+    const options = { ownerNames: new Set(['riley']) };
+    for (const text of [
+      "Token unlocks for Riley's coins",
+      "Riley's holdings",
+      'Riley sold 50 shares after the earnings print',
+      'Riley bought 0.5 BTC',
+      "Riley's stop at 90k",
+      "Riley's cash balance",
+      "the owner's portfolio",
+    ]) {
+      const evaluation = evaluatePrivacyContent(text, options);
+      assert.equal(evaluation.block?.rule, 'owner-named-money', text);
+    }
+    assert.equal(evaluatePrivacyContent("Alex's holdings", options).block, null);
+    assert.equal(evaluatePrivacyContent('Riley reviewed the filing', options).block, null);
   });
 
   it('blocks stop levels', () => {
@@ -64,6 +92,7 @@ describe('privacy guard block rules (#138)', () => {
       assert.equal(evaluation.block?.rule, 'stop-levels', text);
     }
     assert.equal(evaluatePrivacyFieldName('stop_loss').block?.rule, 'owner-field');
+    assert.equal(evaluatePrivacyFieldName('my_stop_loss').block?.rule, 'owner-field');
   });
 
   it('blocks brokerage account references', () => {
@@ -85,6 +114,15 @@ describe('privacy guard block rules (#138)', () => {
       assert.equal(evaluation.block?.rule, 'balances', text);
     }
     assert.equal(evaluatePrivacyFieldName('balance').block?.rule, 'owner-field');
+    assert.equal(evaluatePrivacyFieldName('coinbase_balance').block?.rule, 'owner-field');
+    assert.equal(evaluatePrivacyFieldName('ibkr_account_id').block?.rule, 'owner-field');
+    assert.equal(evaluatePrivacyFieldName('owner_holdings').block?.rule, 'owner-field');
+    assert.equal(
+      evaluatePrivacyFieldName('riley_holdings', { ownerNames: new Set(['riley']) }).block?.rule,
+      'owner-field'
+    );
+    assert.equal(evaluatePrivacyFieldName('balance_sheet').block, null);
+    assert.equal(evaluatePrivacyFieldName('holders').block, null);
   });
 
   it('blocks first-person money phrases', () => {
@@ -127,6 +165,7 @@ describe('privacy guard warn path (#138)', () => {
     const cases: Array<{ text: string; rule: string }> = [
       { text: 'bought 500 BTC', rule: 'bare-trade-quantity' },
       { text: 'stop-loss at 45000', rule: 'generic-stop-loss' },
+      { text: 'stop at 90k', rule: 'generic-stop-loss' },
       { text: 'cash balance rose overnight', rule: 'generic-balance' },
       { text: 'wallet 0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', rule: 'wallet-address' },
     ];

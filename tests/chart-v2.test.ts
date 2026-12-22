@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { MarketEventNode } from '../src/types/market-graph.js';
+import { isOrangeOrYellow } from '../src/lib/chrome-palette.js';
 import {
   CHART_V2_LANES,
   CHART_V2_PALETTE,
@@ -44,9 +45,10 @@ const ev = (
 });
 
 describe('palette and lanes', () => {
-  it('keeps spike series colours readable on the dark chart chrome', () => {
+  it('keeps spike series colours readable on the dark chart chrome and free of orange or yellow', () => {
     for (const hex of [...CHART_V2_PALETTE, ...CHART_V2_LANES.map((l) => l.color)]) {
       assert.match(hex, /^#[0-9A-Fa-f]{6}$/);
+      assert.equal(isOrangeOrYellow(hex), false, hex + ' reads as orange or yellow');
     }
   });
 

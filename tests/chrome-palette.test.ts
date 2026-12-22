@@ -10,6 +10,7 @@ import {
   chromeTokenEntries,
   contrastRatio,
   isGreenOrTeal,
+  isOrangeOrYellow,
 } from '../src/lib/chrome-palette.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -36,6 +37,18 @@ describe('chrome palette', () => {
       assert.equal(isGreenOrTeal(hex), false, `chrome css ${hex} reads as green or teal`);
     }
     assert.equal(/\b(?:bg|text|border|ring|from|to|via)-(?:green|teal|emerald|lime|cyan)-/.test(css), false);
+  });
+
+  it('keeps chrome tokens free of orange and yellow', () => {
+    for (const [name, hex] of chromeTokenEntries()) {
+      assert.equal(isOrangeOrYellow(hex), false, `${name} ${hex} reads as orange or yellow`);
+    }
+    const css = fs.readFileSync(path.join(root, 'src', 'index.css'), 'utf8');
+    const hexes = css.match(/#[0-9A-Fa-f]{3,8}/g) ?? [];
+    for (const hex of hexes) {
+      assert.equal(isOrangeOrYellow(hex), false, `chrome css ${hex} reads as orange or yellow`);
+    }
+    assert.equal(/\b(?:bg|text|border|ring|from|to|via)-(?:orange|yellow|amber)-/.test(css), false);
   });
 
   it('meets WCAG AA contrast for chrome text and UI tokens', () => {
@@ -68,5 +81,17 @@ describe('chrome palette', () => {
     assert.equal(isGreenOrTeal('#0f7'), true);
     assert.ok(contrastRatio('#fff', '#000') > 20);
     assert.ok(contrastRatio('#fff', '#0f7') > 1);
+  });
+
+  it('flags known orange and yellow samples and ignores chrome and crimson', () => {
+    assert.equal(isOrangeOrYellow('#F59E0B'), true);
+    assert.equal(isOrangeOrYellow('#EAB308'), true);
+    assert.equal(isOrangeOrYellow('#F97316'), true);
+    assert.equal(isOrangeOrYellow('#fc0'), true);
+    assert.equal(isOrangeOrYellow('#1E242C'), false);
+    assert.equal(isOrangeOrYellow('#2546A6'), false);
+    assert.equal(isOrangeOrYellow('#BE123C'), false);
+    assert.equal(isOrangeOrYellow('#0F766E'), false);
+    assert.equal(isOrangeOrYellow('nope'), false);
   });
 });

@@ -28,7 +28,7 @@ Node Full-Stack Server (server.ts → server/index.ts)
 
 ### ADR-001: Dark Gunmetal Chrome Palette
 - **Context**: The finance timeline template used loud orange/yellow styling; later Karin asked for darker, richer chrome with no green or teal in page chrome.
-- **Decision**: Page chrome sits on one blue-grey scale: canvas `#1E242C`, surfaces `#252C36` / `#2A313B`, light text, steel indigo primary buttons (`#2546A6`) with lighter and darker tints, and crimson `#BE123C` kept as-is. Chrome tokens live in `src/lib/chrome-palette.ts` and `src/index.css`. Charts and data series (price lines, up/down moves, markers, edge types) may use any colours that read on the dark background, including green. `tabular-nums` stays on prices, percentages, and dates.
+- **Decision**: Page chrome sits on one blue-grey scale: canvas `#1E242C`, surfaces `#252C36` / `#2A313B`, light text, steel indigo primary buttons (`#2546A6`) with lighter and darker tints, and crimson `#BE123C` kept as-is. Chrome tokens live in `src/lib/chrome-palette.ts` and `src/index.css`. No orange or yellow anywhere. Charts and data series (price lines, up/down moves, markers, edge types) may use any colours that read on the dark background, including green. `tabular-nums` stays on prices, percentages, and dates.
 - **Consequences**: Chrome stays free of green and teal. Data palettes stay independent and are contrast-checked against the dark surfaces.
 
 ### ADR-002: Real Continuous Coinbase Exchange BTC-USD Candles

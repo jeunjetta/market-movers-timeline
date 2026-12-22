@@ -58,8 +58,7 @@ export function contrastRatio(foreground: string, background: string): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
-/** True when a colour reads as green, teal, cyan, lime, or emerald. */
-export function isGreenOrTeal(hex: string): boolean {
+function parseHex(hex: string): [number, number, number] | null {
   const normalized = hex.trim().replace('#', '');
   const full =
     normalized.length === 3
@@ -68,15 +67,45 @@ export function isGreenOrTeal(hex: string): boolean {
           .map((ch) => ch + ch)
           .join('')
       : normalized.slice(0, 6);
-  if (!/^[0-9A-Fa-f]{6}$/.test(full)) return false;
-  const r = channel(full, 0);
-  const g = channel(full, 2);
-  const b = channel(full, 4);
+  if (!/^[0-9A-Fa-f]{6}$/.test(full)) return null;
+  return [channel(full, 0), channel(full, 2), channel(full, 4)];
+}
+
+function hueDegrees(r: number, g: number, b: number): number {
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const delta = max - min;
+  if (delta === 0) return 0;
+  let hue = 0;
+  if (max === r) hue = ((g - b) / delta) % 6;
+  else if (max === g) hue = (b - r) / delta + 2;
+  else hue = (r - g) / delta + 4;
+  hue *= 60;
+  return hue < 0 ? hue + 360 : hue;
+}
+
+/** True when a colour reads as green, teal, cyan, lime, or emerald. */
+export function isGreenOrTeal(hex: string): boolean {
+  const rgb = parseHex(hex);
+  if (!rgb) return false;
+  const [r, g, b] = rgb;
   const max = Math.max(r, g, b);
   const min = Math.min(r, g, b);
   if (max - min < 18) return false;
   // Green channel dominates, including teal/cyan where blue is also high.
   return g > r + 12 && g >= b - 8;
+}
+
+/** True when a colour reads as orange or yellow. */
+export function isOrangeOrYellow(hex: string): boolean {
+  const rgb = parseHex(hex);
+  if (!rgb) return false;
+  const [r, g, b] = rgb;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  if (max - min < 18) return false;
+  const hue = hueDegrees(r, g, b);
+  return hue >= 20 && hue <= 70;
 }
 
 export function chromeTokenEntries(): Array<[ChromeToken, string]> {

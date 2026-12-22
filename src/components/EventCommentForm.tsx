@@ -16,9 +16,9 @@ import {
 } from '../lib/comment-draft';
 
 const fieldClass =
-  'w-full px-2 py-1.5 text-xs bg-white border border-[#DDE4EC] rounded text-[#142130] placeholder:text-[#64748B] focus:outline-none focus:border-[#0F766E]';
+  'w-full px-2 py-1.5 text-xs bg-surface border border-line rounded text-ink placeholder:text-muted focus:outline-none focus:border-brand-border';
 const primaryButtonClass =
-  'shrink-0 inline-flex items-center px-2.5 py-1 text-xs font-semibold bg-[#2546A6] text-white rounded-lg hover:bg-[#1E3A8A] disabled:opacity-50';
+  'shrink-0 inline-flex items-center px-2.5 py-1 text-xs font-semibold bg-brand text-white border border-brand-border rounded-lg hover:bg-brand-hover disabled:bg-raised disabled:text-muted disabled:border-line';
 
 export function EventCommentForm({
   eventId,
@@ -114,7 +114,7 @@ function CommentComposer({
   return (
     <form
       aria-labelledby="visitor-comment-label"
-      className="pt-2 border-t border-[#EDF1F5] space-y-1.5"
+      className="pt-2 border-t border-line space-y-1.5"
       onSubmit={(event) => {
         event.preventDefault();
         if (action === 'sign-in') {
@@ -141,7 +141,7 @@ function CommentComposer({
       <label
         id="visitor-comment-label"
         htmlFor="visitor-comment"
-        className="text-[11px] font-semibold uppercase tracking-wider text-[#526478]"
+        className="text-[11px] font-semibold uppercase tracking-wider text-muted"
       >
         Comment
       </label>
@@ -161,7 +161,7 @@ function CommentComposer({
             id="visitor-comment-status"
             type="button"
             onClick={startSignIn}
-            className="text-[11px] font-semibold text-[#2546A6] hover:underline text-left"
+            className="text-[11px] font-semibold text-link hover:underline text-left"
           >
             {SIGN_IN_TO_CONTINUE_LABEL}
           </button>
@@ -169,7 +169,7 @@ function CommentComposer({
           <p
             id="visitor-comment-status"
             role="status"
-            className="text-[11px] text-[#526478] min-w-0"
+            className="text-[11px] text-muted min-w-0"
           >
             {commentNotice}
           </p>
@@ -187,7 +187,7 @@ function CommentComposer({
             Submit
           </button>
         ) : (
-          <span className="shrink-0 text-[11px] text-[#526478]">Checking sign-in</span>
+          <span className="shrink-0 text-[11px] text-muted">Checking sign-in</span>
         )}
       </div>
     </form>

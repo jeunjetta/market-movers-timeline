@@ -38,6 +38,7 @@ import { formatEasternClock } from '../lib/time-format';
 import { searchChartWindow, type ChartTimeWindow } from '../lib/chart-search-window';
 import { chartWindowIncludingEvent, defaultChartWindow } from '../lib/chart-default-window';
 import { moverShortText, moverShortTooltip, moverTextCanExpand } from '../lib/mover-text';
+import { readableTextOn } from '../lib/chrome-palette';
 import { CommentaryBadge } from './CommentaryBadge';
 import { ExpandableMoverText, moverExpandKeyDown } from './ExpandableMoverText';
 import { PriceChart } from './PriceChart';
@@ -491,14 +492,14 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   const eventMap = useMemo(() => new Map(events.map((e) => [e.id, e])), [events]);
 
   return (
-    <section className="flex flex-col bg-white border border-[#DDE4EC] rounded-xl overflow-hidden">
+    <section className="flex flex-col bg-surface border border-line rounded-xl overflow-hidden">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 border-b border-[#E5ECF2] bg-[#FAFBFD]">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 border-b border-line bg-inset">
         <div className="min-w-0">
-          <h2 className="text-sm font-semibold text-[#142130] tracking-tight">
+          <h2 className="text-sm font-semibold text-ink tracking-tight">
             Coinbase BTC/USD Trend & Market Movers
           </h2>
-          <p className="text-xs text-[#5A6D82] tabular-nums">
+          <p className="text-xs text-muted tabular-nums">
             Real Coinbase candles ({visiblePrices.length} pts) · showing {visibleEvents.length} of{' '}
             {totalUnfilteredCount} rows ({signalMode === 'all' ? 'unfiltered' : 'quiet rows hidden'})
           </p>
@@ -506,7 +507,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
 
         <div className="flex flex-wrap items-center gap-2">
           {/* Signal / Noise Filter directly on chart */}
-          <div className="inline-flex items-center p-0.5 bg-[#EDF2F7] rounded-lg text-[11px]">
+          <div className="inline-flex items-center p-0.5 bg-raised rounded-lg text-[11px]">
             {(
               [
                 { key: 'movers', label: 'Key Movers' },
@@ -520,8 +521,8 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                 onClick={() => onChangeSignalMode(opt.key)}
                 className={`px-2 py-1 font-medium rounded-md transition-colors whitespace-nowrap ${
                   signalMode === opt.key
-                    ? 'bg-white text-[#142130] shadow-xs'
-                    : 'text-[#526478] hover:text-[#142130]'
+                    ? 'bg-surface text-ink shadow-xs'
+                    : 'text-muted hover:text-ink'
                 }`}
               >
                 {opt.label}
@@ -530,14 +531,14 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
           </div>
 
           {/* Chart / Feed switcher */}
-          <div className="inline-flex items-center p-0.5 bg-[#EDF2F7] rounded-lg">
+          <div className="inline-flex items-center p-0.5 bg-raised rounded-lg">
             <button
               type="button"
               onClick={() => onChangeOrientation('horizontal')}
               className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                 orientation === 'horizontal'
-                  ? 'bg-white text-[#142130] shadow-xs'
-                  : 'text-[#526478] hover:text-[#142130]'
+                  ? 'bg-surface text-ink shadow-xs'
+                  : 'text-muted hover:text-ink'
               }`}
             >
               <GitCommitHorizontal className="w-3.5 h-3.5" />
@@ -548,8 +549,8 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
               onClick={() => onChangeOrientation('vertical')}
               className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                 orientation === 'vertical'
-                  ? 'bg-white text-[#142130] shadow-xs'
-                  : 'text-[#526478] hover:text-[#142130]'
+                  ? 'bg-surface text-ink shadow-xs'
+                  : 'text-muted hover:text-ink'
               }`}
             >
               <GitCommitVertical className="w-3.5 h-3.5" />
@@ -560,7 +561,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
       </div>
 
       {/* In-Chart Search & Storyline Crux Lenses (Directly accessible inside Chart View!) */}
-      <div className="px-4 py-2.5 border-b border-[#EDF1F5] bg-white space-y-2">
+      <div className="px-4 py-2.5 border-b border-line bg-surface space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           {/* Storyline Lenses */}
           <div className="flex flex-wrap items-center gap-1">
@@ -571,8 +572,8 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                 onClick={() => onChangeStorylineLens(lens.id)}
                 className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                   storylineLens === lens.id
-                    ? 'bg-[#0F766E] text-white'
-                    : 'bg-[#F1F5F9] text-[#334155] hover:bg-[#E2E8F0]'
+                    ? 'bg-brand text-white border border-brand-border'
+                    : 'bg-raised text-ink hover:bg-raised'
                 }`}
               >
                 {lens.shortLabel}
@@ -583,20 +584,20 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
           {/* Direct Chart Search Box (understands cryptography, RSA, RSI, encryption, quantum, AI, Fed, etc.) */}
           <div className="flex items-center gap-1.5 flex-1 min-w-[210px] max-w-xs">
             <div className="relative flex-1">
-              <Search className="w-3.5 h-3.5 text-[#64748B] absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <Search className="w-3.5 h-3.5 text-muted absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => onChangeSearchQuery(e.target.value)}
                 placeholder="Filter chart: cryptography, RSA, AI, Fed..."
-                className="w-full pl-8 pr-7 py-1 text-xs bg-[#F8FAFC] border border-[#CBD5E1] rounded-md text-[#142130] placeholder:text-[#64748B] focus:outline-none focus:bg-white focus:border-[#0F766E]"
+                className="w-full pl-8 pr-7 py-1 text-xs bg-inset border border-line rounded-md text-ink placeholder:text-muted focus:outline-none focus:bg-surface focus:border-brand-border"
               />
               {searchQuery && (
                 <button
                   type="button"
                   aria-label="Clear chart search"
                   onClick={() => onChangeSearchQuery('')}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-[#94A3B8] hover:text-[#142130]"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted hover:text-ink"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -606,7 +607,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
               <button
                 type="button"
                 onClick={fitToFilteredEvents}
-                className="px-2 py-1 text-[11px] font-medium rounded-md bg-[#142130] text-white hover:bg-[#1E293B] whitespace-nowrap"
+                className="px-2 py-1 text-[11px] font-medium rounded-md bg-brand text-white border border-brand-border hover:bg-brand-hover whitespace-nowrap"
               >
                 Zoom ({events.length})
               </button>
@@ -616,23 +617,23 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
 
         {/* Crux Summary Strip when a specific Storyline Lens is active */}
         {storylineLens !== 'all' && (
-          <div className="p-3 rounded-lg bg-[#F4F8FB] border border-[#D7E3EE] space-y-1.5">
+          <div className="p-3 rounded-lg bg-inset border border-line space-y-1.5">
             <div className="flex items-start justify-between gap-2">
-              <p className="text-xs font-semibold text-[#142130] leading-snug">
+              <p className="text-xs font-semibold text-ink leading-snug">
                 {activeLens.cruxHeadline}
               </p>
               <button
                 type="button"
                 onClick={() => onChangeStorylineLens('all')}
-                className="text-[11px] font-medium text-[#526478] hover:text-[#142130] whitespace-nowrap"
+                className="text-[11px] font-medium text-muted hover:text-ink whitespace-nowrap"
               >
                 Reset
               </button>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-1">
               {activeLens.cruxSteps.map((step, i) => (
-                <p key={i} className="text-[11.5px] text-[#334155] leading-snug">
-                  <span className="font-mono font-semibold text-[#0F766E] mr-1.5">{i + 1}.</span>
+                <p key={i} className="text-[11.5px] text-ink leading-snug">
+                  <span className="font-mono font-semibold text-link mr-1.5">{i + 1}.</span>
                   {step}
                 </p>
               ))}
@@ -641,7 +642,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
         )}
 
         {/* Range Presets + Chart Micro-Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#F1F5F9]">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-line">
           <div className="flex flex-wrap items-center gap-1">
             {timePresets.map((preset) => (
               <button
@@ -653,8 +654,8 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                 }}
                 className={`px-2 py-1 text-[11.5px] font-medium rounded-md transition-colors whitespace-nowrap ${
                   activePresetId === preset.id && !customWindow
-                    ? 'bg-[#142130] text-white'
-                    : 'text-[#526478] hover:bg-[#EDF2F7] hover:text-[#142130]'
+                    ? 'bg-brand text-white border border-brand-border'
+                    : 'text-muted hover:bg-raised hover:text-ink'
                 }`}
               >
                 {preset.label}
@@ -664,12 +665,12 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
 
           {orientation === 'horizontal' && (
             <div className="flex flex-wrap items-center gap-1.5">
-              <div className="inline-flex items-center p-0.5 bg-[#EDF2F7] rounded-md text-[11px]">
+              <div className="inline-flex items-center p-0.5 bg-raised rounded-md text-[11px]">
                 <button
                   type="button"
                   onClick={() => setMoveHorizon('24h')}
                   className={`px-1.5 py-0.5 font-mono font-medium rounded ${
-                    moveHorizon === '24h' ? 'bg-white text-[#142130] shadow-xs' : 'text-[#526478]'
+                    moveHorizon === '24h' ? 'bg-surface text-ink shadow-xs' : 'text-muted'
                   }`}
                 >
                   24h Δ
@@ -678,7 +679,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                   type="button"
                   onClick={() => setMoveHorizon('1h')}
                   className={`px-1.5 py-0.5 font-mono font-medium rounded ${
-                    moveHorizon === '1h' ? 'bg-white text-[#142130] shadow-xs' : 'text-[#526478]'
+                    moveHorizon === '1h' ? 'bg-surface text-ink shadow-xs' : 'text-muted'
                   }`}
                 >
                   1h Δ
@@ -690,8 +691,8 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                 onClick={() => setShowCurveMarkers((v) => !v)}
                 className={`px-2 py-1 text-[11px] font-medium rounded-md border transition-colors ${
                   showCurveMarkers
-                    ? 'bg-[#F1F5F9] text-[#142130] border-[#CBD5E1]'
-                    : 'bg-white text-[#64748B] border-[#DDE4EC]'
+                    ? 'bg-raised text-ink border-line'
+                    : 'bg-surface text-muted border-line'
                 }`}
               >
                 Pins
@@ -702,19 +703,19 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                 onClick={() => setShowKeyCallouts((v) => !v)}
                 className={`px-2 py-1 text-[11px] font-medium rounded-md border transition-colors ${
                   showKeyCallouts
-                    ? 'bg-[#F1F5F9] text-[#142130] border-[#CBD5E1]'
-                    : 'bg-white text-[#64748B] border-[#DDE4EC]'
+                    ? 'bg-raised text-ink border-line'
+                    : 'bg-surface text-muted border-line'
                 }`}
               >
                 Labels
               </button>
 
-              <div className="inline-flex items-center border border-[#DDE4EC] rounded-md bg-white overflow-hidden">
+              <div className="inline-flex items-center border border-line rounded-md bg-surface overflow-hidden">
                 <button
                   type="button"
                   aria-label="Pan earlier"
                   onClick={() => panBy(-0.25)}
-                  className="p-1 text-[#526478] hover:bg-[#F1F5F9] hover:text-[#142130]"
+                  className="p-1 text-muted hover:bg-raised hover:text-ink"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" />
                 </button>
@@ -722,7 +723,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                   type="button"
                   aria-label="Zoom in"
                   onClick={() => zoomBy(0.6)}
-                  className="p-1 text-[#526478] hover:bg-[#F1F5F9] hover:text-[#142130] border-l border-[#EDF1F5]"
+                  className="p-1 text-muted hover:bg-raised hover:text-ink border-l border-line"
                 >
                   <ZoomIn className="w-3.5 h-3.5" />
                 </button>
@@ -730,7 +731,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                   type="button"
                   aria-label="Zoom out"
                   onClick={() => zoomBy(1.6)}
-                  className="p-1 text-[#526478] hover:bg-[#F1F5F9] hover:text-[#142130] border-l border-[#EDF1F5]"
+                  className="p-1 text-muted hover:bg-raised hover:text-ink border-l border-line"
                 >
                   <ZoomOut className="w-3.5 h-3.5" />
                 </button>
@@ -738,7 +739,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                   type="button"
                   aria-label="Pan later"
                   onClick={() => panBy(0.25)}
-                  className="p-1 text-[#526478] hover:bg-[#F1F5F9] hover:text-[#142130] border-l border-[#EDF1F5]"
+                  className="p-1 text-muted hover:bg-raised hover:text-ink border-l border-line"
                 >
                   <ChevronRight className="w-3.5 h-3.5" />
                 </button>
@@ -748,7 +749,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                 <button
                   type="button"
                   onClick={resetChartView}
-                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md border border-[#CBD5E1] bg-white text-[#142130] hover:bg-[#F1F5F9] whitespace-nowrap"
+                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md border border-line bg-surface text-ink hover:bg-raised whitespace-nowrap"
                 >
                   <RotateCcw className="w-3 h-3" />
                   Reset
@@ -760,11 +761,11 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
       </div>
 
       {/* Full-Sentence Live Readout Card (zero 3-word truncation on tablet/mobile!) */}
-      <div className="px-4 py-2.5 bg-[#F8FAFC] border-b border-[#EDF1F5] text-xs space-y-1">
+      <div className="px-4 py-2.5 bg-inset border-b border-line text-xs space-y-1">
         {scrubInfo && !scrubInfo.nearest && scrubInfo.btc !== null ? (
           <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] tabular-nums">
-            <span className="text-[#526478]">{formatEasternClock(scrubInfo.ms)}</span>
-            <span className="font-semibold text-[#2546A6]">
+            <span className="text-muted">{formatEasternClock(scrubInfo.ms)}</span>
+            <span className="font-semibold text-link">
               Coinbase BTC/USD: {formatBtcPrice(scrubInfo.btc)}
             </span>
           </div>
@@ -776,28 +777,25 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                   className="w-2 h-2 rounded-full shrink-0"
                   style={{ backgroundColor: categoryMeta(focusedEvent.category).color }}
                 />
-                <span className="font-mono text-[#334155] font-medium tabular-nums">
+                <span className="font-mono text-ink font-medium tabular-nums">
                   {formatEventTime(focusedEvent, timezone)}
                 </span>
-                <span className="text-[#CBD5E1]" aria-hidden="true">·</span>
-                <span
-                  className="font-semibold"
-                  style={{ color: categoryMeta(focusedEvent.category).color }}
-                >
+                <span className="text-muted" aria-hidden="true">·</span>
+                <span className="font-semibold text-ink">
                   {categoryMeta(focusedEvent.category).shortLabel}
                 </span>
               </div>
               <div className="flex items-center gap-3 font-mono text-[11px] tabular-nums">
-                <span className="text-[#334155]">
+                <span className="text-ink">
                   BTC {formatBtcPrice(focusedEvent.btcPriceAtTime)}
                 </span>
                 <span
                   className={
                     (focusedEvent.btcMove1hPct ?? 0) < 0
-                      ? 'text-[#BE123C]'
+                      ? 'move-loss'
                       : (focusedEvent.btcMove1hPct ?? 0) > 0
-                        ? 'text-[#0F766E]'
-                        : 'text-[#64748B]'
+                        ? 'text-link'
+                        : 'text-muted'
                   }
                 >
                   {focusedEvent.btcMove1hPct === null ? '' : `1h ${formatPct(focusedEvent.btcMove1hPct)}`}
@@ -805,10 +803,10 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                 <span
                   className={`font-semibold ${
                     (focusedEvent.btcMove24hPct ?? 0) < 0
-                      ? 'text-[#BE123C]'
+                      ? 'move-loss'
                       : (focusedEvent.btcMove24hPct ?? 0) > 0
-                        ? 'text-[#0F766E]'
-                        : 'text-[#64748B]'
+                        ? 'text-link'
+                        : 'text-muted'
                   }`}
                 >
                   {focusedEvent.btcMove24hPct === null ? '' : `24h ${formatPct(focusedEvent.btcMove24hPct)}`}
@@ -823,25 +821,25 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                 data-testid="chart-readout-short"
                 onClick={() => setReadoutExpanded((open) => !open)}
                 onKeyDown={(e) => moverExpandKeyDown(e, () => setReadoutExpanded((open) => !open))}
-                className="cursor-pointer rounded-md -mx-1 px-1 py-0.5 hover:bg-white"
+                className="cursor-pointer rounded-md -mx-1 px-1 py-0.5 hover:bg-raised"
               >
                 <ExpandableMoverText event={focusedEvent} expanded={readoutExpanded} />
               </div>
             ) : (
-              <p className="text-xs font-medium text-[#142130] leading-relaxed" data-testid="chart-readout-short">
+              <p className="text-xs font-medium text-ink leading-relaxed" data-testid="chart-readout-short">
                 {moverShortText(focusedEvent)}
               </p>
             )}
           </>
         ) : (
-          <span className="text-[#64748B]">
+          <span className="text-muted">
             Hover or tap along the Coinbase BTC curve or any numbered pin below to read the full event details.
           </span>
         )}
       </div>
 
       {orientation === 'horizontal' ? (
-        <div ref={containerRef} className="relative w-full select-none bg-white">
+        <div ref={containerRef} className="relative w-full select-none bg-surface">
           <PriceChart
             events={events}
             fallbackPrices={prices}
@@ -855,15 +853,15 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
 
           {/* Contextual Notice Banner when viewing a Future/Scheduled Window beyond live BTC data */}
           {isFutureOnlyWindow && (
-            <div className="px-4 py-2 bg-[#F4F8FB] border-t border-[#D7E3EE] flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="text-[#334155]">
+            <div className="px-4 py-2 bg-inset border-t border-line flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-ink">
                 Scheduled future window — live Coinbase BTC history runs through{' '}
-                <span className="font-mono font-medium text-[#142130]">{liveFullLabel}</span>.
+                <span className="font-mono font-medium text-ink">{liveFullLabel}</span>.
               </span>
               <button
                 type="button"
                 onClick={resetChartView}
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md bg-[#142130] text-white hover:bg-[#1E293B] whitespace-nowrap"
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md bg-brand text-white border border-brand-border hover:bg-brand-hover whitespace-nowrap"
               >
                 <RotateCcw className="w-3 h-3" />
                 Back to Live BTC (Sep–{liveShortLabel})
@@ -873,12 +871,12 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
 
           {/* Numbered Full-Sentence Key Catalysts Legend (Readable in full on tablet, phone & desktop!) */}
           {cleanCallouts.length > 0 && (
-            <div className="border-t border-[#EDF1F5] bg-[#FAFBFD] px-4 py-3 space-y-1.5">
-              <div className="flex items-center justify-between text-[11px] font-mono uppercase tracking-wider text-[#64748B]">
+            <div className="border-t border-line bg-inset px-4 py-3 space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] font-mono uppercase tracking-wider text-muted">
                 <span>Key Catalysts Marked on Chart</span>
                 <span>Tap any row to expand</span>
               </div>
-              <div className="divide-y divide-[#EDF1F5]">
+              <div className="divide-y divide-line">
                 {cleanCallouts.map(({ event }, idx) => {
                   const isSelected = event.id === selectedEventId;
                   const cat = categoryMeta(event.category);
@@ -896,43 +894,43 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                       onMouseEnter={() => onHoverEvent(event.id)}
                       onMouseLeave={() => onHoverEvent(null)}
                       className={`w-full text-left py-2 px-2 -mx-2 rounded-md flex items-start gap-2.5 transition-colors ${
-                        isSelected ? 'bg-[#EDF7F6]' : 'hover:bg-white'
+                        isSelected ? 'bg-raised' : 'hover:bg-raised'
                       }`}
                     >
                       <span
                         className="mt-0.5 w-5 h-5 rounded-full shrink-0 inline-flex items-center justify-center font-mono text-[10px] font-bold border"
                         style={{
-                          backgroundColor: isSelected ? cat.color : '#FFFFFF',
+                          backgroundColor: isSelected ? cat.color : 'var(--chrome-surface)',
                           borderColor: cat.color,
-                          color: isSelected ? '#FFFFFF' : '#142130',
+                          color: isSelected ? readableTextOn(cat.color) : 'var(--chrome-ink)',
                         }}
                       >
                         {idx + 1}
                       </span>
                       <div className="min-w-0 flex-1 space-y-0.5">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono tabular-nums">
-                          <span className="font-semibold text-[#334155]">
+                          <span className="font-semibold text-ink">
                             {formatShortDate(eventEasternDate(event))}
                           </span>
-                          <span className="text-[#CBD5E1]" aria-hidden="true">·</span>
-                          <span style={{ color: cat.color }} className="font-sans font-medium">
+                          <span className="text-muted" aria-hidden="true">·</span>
+                          <span className="font-sans font-medium text-ink">
                             {cat.shortLabel}
                           </span>
                           {event.isCommentary && <CommentaryBadge />}
                           {event.btcPriceAtTime && (
                             <>
-                              <span className="text-[#CBD5E1]" aria-hidden="true">·</span>
-                              <span className="text-[#475569]">
+                              <span className="text-muted" aria-hidden="true">·</span>
+                              <span className="text-muted">
                                 {formatBtcPrice(event.btcPriceAtTime)}
                               </span>
                             </>
                           )}
                           {event.btcMove24hPct !== null && (
                             <>
-                              <span className="text-[#CBD5E1]" aria-hidden="true">·</span>
+                              <span className="text-muted" aria-hidden="true">·</span>
                               <span
                                 className={`font-semibold ${
-                                  event.btcMove24hPct < 0 ? 'text-[#BE123C]' : 'text-[#0F766E]'
+                                  event.btcMove24hPct < 0 ? 'move-loss' : 'text-link'
                                 }`}
                               >
                                 {formatPct(event.btcMove24hPct)} (24h)
@@ -951,14 +949,14 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
         </div>
       ) : (
         /* Vertical Chronological Event Feed grouped by Date Node */
-        <div className="max-h-[520px] overflow-y-auto divide-y divide-[#EDF1F5]">
+        <div className="max-h-[520px] overflow-y-auto divide-y divide-line">
           {eventsByDay.map(([day, dayEvents]) => (
             <div key={day} className="px-4 py-3">
               <div className="flex items-center justify-between mb-2">
-                <h3 className="font-mono text-xs font-semibold text-[#142130] tabular-nums">
+                <h3 className="font-mono text-xs font-semibold text-ink tabular-nums">
                   {formatShortDate(day)}
                 </h3>
-                <span className="font-mono text-[11px] text-[#64748B] tabular-nums">
+                <span className="font-mono text-[11px] text-muted tabular-nums">
                   {dayEvents.length} {dayEvents.length === 1 ? 'event' : 'events'}
                 </span>
               </div>
@@ -990,17 +988,17 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                       onMouseLeave={() => onHoverEvent(null)}
                       className={`p-3 rounded-lg border transition-colors cursor-pointer ${
                         isSelected
-                          ? 'bg-[#F0FDFA]/60 border-[#0F766E]'
-                          : 'bg-white border-[#E5ECF2] hover:border-[#B8C7D9]'
+                          ? 'bg-raised border-brand-border'
+                          : 'bg-surface border-line hover:border-brand-border'
                       }`}
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#526478] mb-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted mb-1">
                         <div className="flex items-center gap-2">
-                          <span className="font-mono tabular-nums text-[#334155]">
+                          <span className="font-mono tabular-nums text-ink">
                             {formatEventTime(ev, timezone)}
                           </span>
                           <span aria-hidden="true">·</span>
-                          <span className="font-medium" style={{ color: cat.color }}>
+                          <span className="font-medium text-ink">
                             {cat.shortLabel}
                           </span>
                           {ev.isCommentary && <CommentaryBadge />}
@@ -1009,7 +1007,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                           {ev.status !== 'occurred' && (
                             <>
                               <span aria-hidden="true">·</span>
-                              <span className="font-medium text-[#3B5BDB] uppercase text-[10px]">
+                              <span className="font-medium text-link uppercase text-[10px]">
                                 {ev.status}
                               </span>
                             </>
@@ -1017,12 +1015,12 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                         </div>
                         <div className="flex items-center gap-2 font-mono tabular-nums">
                           {ev.btcPriceAtTime && (
-                            <span className="text-[#334155]">{formatBtcPrice(ev.btcPriceAtTime)}</span>
+                            <span className="text-ink">{formatBtcPrice(ev.btcPriceAtTime)}</span>
                           )}
                           {ev.btcMove24hPct !== null && (
                             <span
                               className={`inline-flex items-center gap-0.5 font-medium ${
-                                ev.btcMove24hPct < 0 ? 'text-[#BE123C]' : 'text-[#0F766E]'
+                                ev.btcMove24hPct < 0 ? 'move-loss' : 'text-link'
                               }`}
                             >
                               {ev.btcMove24hPct < 0 ? (
@@ -1041,8 +1039,8 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                             }}
                             className={`px-2 py-0.5 font-sans text-[10.5px] font-medium rounded border ${
                               isCompared
-                                ? 'bg-[#0F766E] text-white border-[#0F766E]'
-                                : 'text-[#526478] border-[#CFD9E4]'
+                                ? 'bg-brand text-white border-brand-border'
+                                : 'text-muted border-line'
                             }`}
                           >
                             {isCompared ? 'Pinned' : 'Compare'}
@@ -1051,7 +1049,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                       </div>
                       <ExpandableMoverText event={ev} expanded={expanded} />
                       {(incoming.length > 0 || outgoing.length > 0) && (
-                        <div className="flex flex-wrap gap-x-3 gap-y-1 mt-2 pt-1.5 border-t border-[#F1F5F9] text-[11px] text-[#526478]">
+                        <div className="flex flex-wrap gap-x-3 gap-y-1 mt-2 pt-1.5 border-t border-line text-[11px] text-muted">
                           {incoming.map((ed) => {
                             const src = eventMap.get(ed.source);
                             if (!src) return null;
@@ -1063,7 +1061,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                                   e.stopPropagation();
                                   onSelectEvent(src.id);
                                 }}
-                                className="hover:text-[#0F766E] underline decoration-[#CBD5E1] underline-offset-2"
+                                className="hover:text-link underline decoration-line underline-offset-2"
                                 title={moverShortTooltip(src)}
                               >
                                 ← {RELATION_LABELS[ed.type]} by {moverShortText(src)}
@@ -1081,7 +1079,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                                   e.stopPropagation();
                                   onSelectEvent(tgt.id);
                                 }}
-                                className="hover:text-[#BE123C] underline decoration-[#CBD5E1] underline-offset-2"
+                                className="hover:text-link underline decoration-line underline-offset-2"
                                 title={moverShortTooltip(tgt)}
                               >
                                 {RELATION_LABELS[ed.type]} {moverShortText(tgt)} →

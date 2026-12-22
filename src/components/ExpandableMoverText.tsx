@@ -30,7 +30,7 @@ export const ExpandableMoverText: React.FC<ExpandableMoverTextProps> = ({
       data-testid="mover-copy"
     >
       <p
-        className="text-xs font-medium text-[#142130] leading-relaxed"
+        className="text-xs font-medium text-ink leading-relaxed"
         data-testid={showLong ? 'mover-long-text' : 'mover-short-text'}
       >
         {showLong ? long : short}

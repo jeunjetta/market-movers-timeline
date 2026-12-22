@@ -7,14 +7,50 @@
   --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-chrome: #1e242c;
+  --color-surface: #252c36;
+  --color-raised: #2a313b;
+  --color-inset: #1a2028;
+  --color-line: #8b9aab;
+  --color-ink: #f3f6fa;
+  --color-muted: #c5d0dc;
+  --color-brand: #2546a6;
+  --color-brand-hover: #1b347c;
+  --color-brand-soft: #3d5fbf;
+  --color-brand-border: #9bb4f0;
+  --color-link: #b9cbf8;
+  --color-focus: #c5d4fa;
+  --color-gain: #b9cbf8;
+  --color-loss: #be123c;
+  --color-on-brand: #ffffff;
+}
+
+:root {
+  --chrome-bg: #1e242c;
+  --chrome-surface: #252c36;
+  --chrome-raised: #2a313b;
+  --chrome-inset: #1a2028;
+  --chrome-line: #8b9aab;
+  --chrome-ink: #f3f6fa;
+  --chrome-muted: #c5d0dc;
+  --chrome-brand: #2546a6;
+  --chrome-brand-hover: #1b347c;
+  --chrome-brand-soft: #3d5fbf;
+  --chrome-brand-border: #9bb4f0;
+  --chrome-link: #b9cbf8;
+  --chrome-focus: #c5d4fa;
+  --chrome-gain: #b9cbf8;
+  --chrome-loss: #be123c;
+  --chrome-on-brand: #ffffff;
 }
 
 @layer base {
   html,
   body {
     font-family: var(--font-sans);
-    background-color: #f6f8fa;
-    color: #142130;
+    background-color: var(--chrome-bg);
+    color: var(--chrome-ink);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -24,6 +60,11 @@
   h3,
   .font-display {
     font-family: var(--font-display);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--chrome-focus);
+    outline-offset: 2px;
   }
 }
 
@@ -45,6 +86,17 @@
   opacity: 1;
 }
 
+.move-gain {
+  color: var(--chrome-gain);
+}
+
+.move-loss {
+  color: var(--chrome-on-brand);
+  background-color: var(--chrome-loss);
+  border-radius: 0.25rem;
+  padding: 0 0.25rem;
+}
+
 /* Subtle custom scrollbars for analytical panels */
 ::-webkit-scrollbar {
   width: 7px;
@@ -56,12 +108,12 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: var(--chrome-line);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: var(--chrome-muted);
 }
 
 @media (prefers-reduced-motion: reduce) {

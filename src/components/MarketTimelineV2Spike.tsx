@@ -85,9 +85,9 @@ function ensureSvgRenderer(): Promise<void> {
   return svgReady;
 }
 
-const SLATE_TEXT = '#526478';
-const SLATE_LINE = '#DDE4EC';
-const INK = '#142130';
+const SLATE_TEXT = '#C5D0DC';
+const SLATE_LINE = '#8B9AAB';
+const INK = '#F3F6FA';
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 
@@ -233,7 +233,7 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
           symbol: markerSymbol(ev.impactDirection),
           symbolSize: markerSize(severityRank(ev.severity)) + (isSelected ? 6 : 0),
           itemStyle: {
-            color: upcoming ? '#FFFFFF' : lane.color,
+            color: upcoming ? '#1A2028' : lane.color,
             borderColor: isSelected ? INK : lane.color,
             borderWidth: isSelected ? 2.5 : upcoming ? 2 : 1,
             borderType: upcoming ? ('dashed' as const) : ('solid' as const),
@@ -257,7 +257,7 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
             silent: true,
             itemStyle: {
               color: 'rgba(37, 70, 166, 0.08)',
-              borderColor: '#2546A6',
+              borderColor: '#60A5FA',
               borderType: 'dashed' as const,
               borderWidth: 1,
             },
@@ -278,7 +278,7 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
             label: {
               show: true,
               position: 'insideTop' as const,
-              color: '#2546A6',
+              color: '#60A5FA',
               fontSize: 10,
               formatter: highlight.label,
             },
@@ -311,7 +311,7 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
         max: bounds.endMs,
         axisLine: { lineStyle: { color: SLATE_LINE } },
         axisTick: { show: gridIndex === 1 },
-        splitLine: { show: true, lineStyle: { color: '#EEF2F6' } },
+        splitLine: { show: true, lineStyle: { color: '#8B9AAB' } },
         splitNumber: narrow ? 4 : 7,
         axisLabel: {
           show: gridIndex === 1,
@@ -325,7 +325,7 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
         nameGap: 4,
         nameTextStyle: {
           fontSize: 9,
-          color: '#94A3B8',
+          color: '#C5D0DC',
           align: 'right',
           verticalAlign: 'top',
           padding: [22, 0, 0, 0],
@@ -342,7 +342,7 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
             fontSize: 10,
             formatter: (v: number) => '$' + Math.round(v / 1000) + 'k',
           },
-          splitLine: { lineStyle: { color: '#EEF2F6' } },
+          splitLine: { lineStyle: { color: '#8B9AAB' } },
         },
         {
           type: 'category',
@@ -352,7 +352,7 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
           axisTick: { show: false },
           axisLine: { lineStyle: { color: SLATE_LINE } },
           axisLabel: { color: SLATE_TEXT, fontSize: 10, width: left - 8, overflow: 'truncate' },
-          splitLine: { show: true, lineStyle: { color: '#F1F5F9', type: 'dashed' } },
+          splitLine: { show: true, lineStyle: { color: '#8B9AAB', type: 'dashed' } },
         },
       ],
       dataZoom: [
@@ -381,23 +381,23 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
           left,
           right: 14,
           borderColor: SLATE_LINE,
-          backgroundColor: '#F8FAFC',
-          fillerColor: 'rgba(15, 118, 110, 0.12)',
-          handleStyle: { color: '#0F766E', borderColor: '#0F766E' },
-          moveHandleStyle: { color: '#94A3B8' },
+          backgroundColor: '#1A2028',
+          fillerColor: 'rgba(45, 212, 191, 0.16)',
+          handleStyle: { color: '#2DD4BF', borderColor: '#2DD4BF' },
+          moveHandleStyle: { color: '#C5D0DC' },
           textStyle: { color: SLATE_TEXT, fontSize: 9 },
           labelFormatter: (value: number) => formatEtWallDate(value),
-          dataBackground: { lineStyle: { color: '#94A3B8' }, areaStyle: { color: '#E2E8F0' } },
+          dataBackground: { lineStyle: { color: '#C5D0DC' }, areaStyle: { color: '#2A313B' } },
           selectedDataBackground: {
-            lineStyle: { color: '#0F766E' },
-            areaStyle: { color: 'rgba(15, 118, 110, 0.18)' },
+            lineStyle: { color: '#2DD4BF' },
+            areaStyle: { color: 'rgba(45, 212, 191, 0.18)' },
           },
         },
       ],
       tooltip: {
         trigger: 'item',
         confine: true,
-        backgroundColor: '#FFFFFF',
+        backgroundColor: '#252C36',
         borderColor: SLATE_LINE,
         textStyle: { color: INK, fontSize: 12 },
         formatter: (params: unknown) => {
@@ -434,14 +434,14 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
           data: priceSeries,
           showSymbol: false,
           sampling: 'lttb',
-          lineStyle: { color: '#0F766E', width: 1.6 },
-          areaStyle: { color: 'rgba(15, 118, 110, 0.08)' },
+          lineStyle: { color: '#60A5FA', width: 1.6 },
+          areaStyle: { color: 'rgba(96, 165, 250, 0.12)' },
           markArea: priceMarkArea,
           markLine: {
             silent: true,
             symbol: 'none',
-            lineStyle: { color: '#475569', type: [4, 4], width: 1 },
-            label: { formatter: 'Today', color: '#475569', fontSize: 10, position: 'insideEndTop' },
+            lineStyle: { color: '#C5D0DC', type: [4, 4], width: 1 },
+            label: { formatter: 'Today', color: '#C5D0DC', fontSize: 10, position: 'insideEndTop' },
             data: [{ xAxis: todayWall }],
           },
         },
@@ -673,18 +673,18 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
 
   return (
     <section
-      className="bg-white border border-[#DDE4EC] rounded-xl p-3 sm:p-4"
+      className="bg-surface border border-line rounded-xl p-3 sm:p-4"
       data-testid="chart-v2"
       data-renderer={renderer}
       aria-labelledby="chart-v2-heading"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
         <div className="min-w-0">
-          <h2 id="chart-v2-heading" className="text-sm font-semibold text-[#142130]">
+          <h2 id="chart-v2-heading" className="text-sm font-semibold text-ink">
             BTC/USD Timeline · ECharts 6 preview
           </h2>
           <p
-            className="text-xs text-[#64748B] tabular-nums"
+            className="text-xs text-muted tabular-nums"
             data-testid="chart-v2-window"
             data-start={activeWin.startMs}
             data-end={activeWin.endMs}
@@ -698,7 +698,7 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
             type="button"
             data-testid="chart-v2-zoom-in"
             onClick={() => applyWindow(zoomWindow(activeWin, 0.5, bounds))}
-            className="inline-flex items-center justify-center w-9 h-9 rounded-md border border-[#DDE4EC] text-[#334155] hover:bg-[#F1F5F9]"
+            className="inline-flex items-center justify-center w-9 h-9 rounded-md border border-line text-ink hover:bg-raised"
             aria-label="Zoom in"
           >
             <ZoomIn className="w-4 h-4" aria-hidden="true" />
@@ -707,7 +707,7 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
             type="button"
             data-testid="chart-v2-zoom-out"
             onClick={() => applyWindow(zoomWindow(activeWin, 2, bounds))}
-            className="inline-flex items-center justify-center w-9 h-9 rounded-md border border-[#DDE4EC] text-[#334155] hover:bg-[#F1F5F9]"
+            className="inline-flex items-center justify-center w-9 h-9 rounded-md border border-line text-ink hover:bg-raised"
             aria-label="Zoom out"
           >
             <ZoomOut className="w-4 h-4" aria-hidden="true" />
@@ -718,7 +718,7 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
             onClick={() =>
               applyWindow(defaultWindow(bounds, Math.max(lastPriceWall, todayWall), 30))
             }
-            className="inline-flex items-center justify-center w-9 h-9 rounded-md border border-[#DDE4EC] text-[#334155] hover:bg-[#F1F5F9]"
+            className="inline-flex items-center justify-center w-9 h-9 rounded-md border border-line text-ink hover:bg-raised"
             aria-label="Reset zoom to the last 30 days"
           >
             <RotateCcw className="w-4 h-4" aria-hidden="true" />
@@ -773,20 +773,20 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
           ref={cardRef}
           data-testid="chart-v2-detail-card"
           data-event-id={cardEvent.id}
-          className="mt-2 rounded-lg border border-[#DDE4EC] bg-[#F8FAFC] p-3"
+          className="mt-2 rounded-lg border border-line bg-inset p-3"
           role="region"
           aria-label="Selected event"
         >
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <p className="text-[11px] text-[#64748B] tabular-nums">
+              <p className="text-[11px] text-muted tabular-nums">
                 {formatEtWallFull(toEtWallMs(cardEvent.timestampMs))} · {laneOf(cardEvent).label}
                 {cardEvent.btcMove24hPct !== null
                   ? ' · BTC 24h ' + formatPct(cardEvent.btcMove24hPct)
                   : ''}
               </p>
               <h3
-                className="text-sm font-semibold text-[#142130] leading-snug"
+                className="text-sm font-semibold text-ink leading-snug"
                 data-testid="chart-v2-detail-title"
               >
                 {moverShortText(cardEvent)}
@@ -800,7 +800,7 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
             <button
               type="button"
               onClick={() => setCardEventId(null)}
-              className="shrink-0 inline-flex items-center justify-center w-8 h-8 rounded-md text-[#64748B] hover:bg-[#EDF2F7]"
+              className="shrink-0 inline-flex items-center justify-center w-8 h-8 rounded-md text-muted hover:bg-raised"
               aria-label="Close event details"
             >
               <X className="w-4 h-4" aria-hidden="true" />
@@ -809,11 +809,11 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
           <div id={cardBodyId} data-testid="chart-v2-detail-body">
             {expanded ? (
               <div
-                className="mt-2 space-y-1 text-xs text-[#334155]"
+                className="mt-2 space-y-1 text-xs text-ink"
                 data-testid="chart-v2-detail-full"
               >
                 {moverTextCanExpand(cardEvent) ? (
-                  <p className="text-[#142130] leading-relaxed" data-testid="chart-v2-detail-long">
+                  <p className="text-ink leading-relaxed" data-testid="chart-v2-detail-long">
                     {moverLongText(cardEvent)}
                   </p>
                 ) : null}
@@ -836,7 +836,7 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
                   {cardEvent.btcMove24hPct === null ? '' : ` · 24h ${formatPct(cardEvent.btcMove24hPct)}`}
                 </p>
                 {cardEvent.severity !== 'unknown' ? (
-                  <p className="text-[#2546A6]">Impact {cardEvent.severity}</p>
+                  <p className="text-link">Impact {cardEvent.severity}</p>
                 ) : null}
                 {cardEvent.sources.length ? (
                   <ul className="list-disc pl-4">
@@ -849,7 +849,7 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
                               href={href}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="text-[#2546A6] underline"
+                              className="text-link underline"
                             >
                               {s.title || href}
                             </a>
@@ -870,7 +870,7 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
             aria-expanded={expanded}
             aria-controls={cardBodyId}
             onClick={() => setExpanded((v) => !v)}
-            className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-[#0F766E] hover:underline min-h-8"
+            className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-link hover:underline min-h-8"
           >
             {expanded ? 'Show less' : 'Show full details'}
             {expanded ? (
@@ -881,7 +881,7 @@ const MarketTimelineV2Spike: React.FC<MarketTimelineV2SpikeProps> = ({
           </button>
         </div>
       ) : (
-        <p className="mt-2 text-xs text-[#64748B]">
+        <p className="mt-2 text-xs text-muted">
           Tap a marker to see the event here. Pinch or drag the chart to zoom.
         </p>
       )}

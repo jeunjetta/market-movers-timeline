@@ -603,7 +603,7 @@ test('serves the sitemap, robots file, and canonical home page', async ({ page }
 
 test('chart axes and date nodes use US Eastern by default', async ({ page }) => {
   const timezone = page.getByLabel('Display timezone');
-  await expect(timezone.getByRole('button', { name: 'ET', exact: true })).toHaveClass(/bg-white/);
+  await expect(timezone.getByRole('button', { name: 'ET', exact: true })).toHaveClass(/bg-surface/);
   await expect(timezone.getByRole('button', { name: 'UTC', exact: true })).toBeVisible();
   await expect(timezone.getByRole('button', { name: 'Sydney', exact: true })).toBeVisible();
 
@@ -622,8 +622,8 @@ test('chart axes and date nodes use US Eastern by default', async ({ page }) => 
   await expect(page.getByText(/UTC date/)).toHaveCount(0);
 
   await timezone.getByRole('button', { name: 'UTC', exact: true }).click();
-  await expect(timezone.getByRole('button', { name: 'UTC', exact: true })).toHaveClass(/bg-white/);
+  await expect(timezone.getByRole('button', { name: 'UTC', exact: true })).toHaveClass(/bg-surface/);
   await timezone.getByRole('button', { name: 'ET', exact: true }).click();
-  await expect(timezone.getByRole('button', { name: 'ET', exact: true })).toHaveClass(/bg-white/);
+  await expect(timezone.getByRole('button', { name: 'ET', exact: true })).toHaveClass(/bg-surface/);
   await assertNoPageOverflow(page);
 });

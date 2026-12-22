@@ -284,31 +284,31 @@ export interface CategoryMeta {
   softBg: string;
 }
 
-// Calm institutional cool-slate, deep teal, and steel indigo. No red.
+// Category colours stay on the data palette and are lightened for the dark chrome.
 export const CATEGORY_META: Record<MarketEventCategory, CategoryMeta> = {
   'macro-fed': {
     key: 'macro-fed',
     label: 'Macro & Fed',
     shortLabel: 'Macro Fed',
     group: 'macro',
-    color: '#3B5BDB',
-    softBg: '#EEF2FF',
+    color: '#93C5FD',
+    softBg: '#252C36',
   },
   'macro-europe': {
     key: 'macro-europe',
     label: 'Macro Europe / ECB',
     shortLabel: 'Macro EU',
     group: 'macro',
-    color: '#2563EB',
-    softBg: '#EFF6FF',
+    color: '#60A5FA',
+    softBg: '#252C36',
   },
   'macro-geopolitics': {
     key: 'macro-geopolitics',
     label: 'Geopolitics',
     shortLabel: 'Geopolitics',
     group: 'macro',
-    color: '#1D4ED8',
-    softBg: '#EFF6FF',
+    color: '#93C5FD',
+    softBg: '#252C36',
   },
   'market-liquidation': {
     key: 'market-liquidation',
@@ -316,55 +316,55 @@ export const CATEGORY_META: Record<MarketEventCategory, CategoryMeta> = {
     shortLabel: 'Liquidations',
     group: 'markets',
     color: '#BE123C',
-    softBg: '#FFF1F2',
+    softBg: '#252C36',
   },
   'etf-flows': {
     key: 'etf-flows',
     label: 'ETF Flows',
     shortLabel: 'ETF Flows',
     group: 'markets',
-    color: '#0E7490',
-    softBg: '#ECFEFF',
+    color: '#67E8F9',
+    softBg: '#252C36',
   },
   'on-chain-whale': {
     key: 'on-chain-whale',
     label: 'On-Chain & Whales',
     shortLabel: 'On-Chain',
     group: 'markets',
-    color: '#0F766E',
-    softBg: '#F0FDFA',
+    color: '#2DD4BF',
+    softBg: '#252C36',
   },
   derivatives: {
     key: 'derivatives',
     label: 'Derivatives & Options',
     shortLabel: 'Derivatives',
     group: 'markets',
-    color: '#4338CA',
-    softBg: '#EEF2FF',
+    color: '#A5B4FC',
+    softBg: '#252C36',
   },
   'payments-rails': {
     key: 'payments-rails',
     label: 'Payments & Stablecoins',
     shortLabel: 'Payments',
     group: 'rails',
-    color: '#15803D',
-    softBg: '#F0FDF4',
+    color: '#4ADE80',
+    softBg: '#252C36',
   },
   'policy-regulation': {
     key: 'policy-regulation',
     label: 'Policy & Regulation',
     shortLabel: 'Regulation',
     group: 'rails',
-    color: '#6D28D9',
-    softBg: '#F5F3FF',
+    color: '#C4B5FD',
+    softBg: '#252C36',
   },
   'exchange-rules': {
     key: 'exchange-rules',
     label: 'Exchange Rules',
     shortLabel: 'Exchanges',
     group: 'rails',
-    color: '#475569',
-    softBg: '#F1F5F9',
+    color: '#C5D0DC',
+    softBg: '#252C36',
   },
   'security-regulation': {
     key: 'security-regulation',
@@ -372,7 +372,7 @@ export const CATEGORY_META: Record<MarketEventCategory, CategoryMeta> = {
     shortLabel: 'Security/PQC',
     group: 'risk',
     color: '#9F1239',
-    softBg: '#FFF1F2',
+    softBg: '#252C36',
   },
   hack: {
     key: 'hack',
@@ -380,7 +380,7 @@ export const CATEGORY_META: Record<MarketEventCategory, CategoryMeta> = {
     shortLabel: 'Hack',
     group: 'risk',
     color: '#881337',
-    softBg: '#FFE4E6',
+    softBg: '#252C36',
   },
   banking: {
     key: 'banking',
@@ -388,47 +388,47 @@ export const CATEGORY_META: Record<MarketEventCategory, CategoryMeta> = {
     shortLabel: 'Banking',
     group: 'risk',
     color: '#9D174D',
-    softBg: '#FDF2F8',
+    softBg: '#252C36',
   },
   stocks: {
     key: 'stocks',
     label: 'Equities & Semis',
     shortLabel: 'Stocks',
     group: 'tech',
-    color: '#334155',
-    softBg: '#F8FAFC',
+    color: '#C5D0DC',
+    softBg: '#252C36',
   },
   ipo: {
     key: 'ipo',
     label: 'IPOs & Lockups',
     shortLabel: 'IPO',
     group: 'tech',
-    color: '#7E22CE',
-    softBg: '#FAF5FF',
+    color: '#D8B4FE',
+    softBg: '#252C36',
   },
   corporate: {
     key: 'corporate',
     label: 'Corporate & Treasury',
     shortLabel: 'Corporate',
     group: 'tech',
-    color: '#1E40AF',
-    softBg: '#EFF6FF',
+    color: '#93C5FD',
+    softBg: '#252C36',
   },
   politics: {
     key: 'politics',
     label: 'Politics',
     shortLabel: 'Politics',
     group: 'macro',
-    color: '#5B21B6',
-    softBg: '#F5F3FF',
+    color: '#C4B5FD',
+    softBg: '#252C36',
   },
   'token-unlocks': {
     key: 'token-unlocks',
     label: 'Token Unlocks',
     shortLabel: 'Unlocks',
     group: 'markets',
-    color: '#047857',
-    softBg: '#ECFDF5',
+    color: '#6EE7B7',
+    softBg: '#252C36',
   },
 };
 
@@ -437,12 +437,12 @@ export const CATEGORY_GROUPS: Array<{
   label: string;
   color: string;
 }> = [
-  { key: 'all', label: 'All Events', color: '#142130' },
-  { key: 'macro', label: 'Macro & Policy', color: '#3B5BDB' },
-  { key: 'markets', label: 'Liquidations & Flows', color: '#0E7490' },
+  { key: 'all', label: 'All Events', color: '#F3F6FA' },
+  { key: 'macro', label: 'Macro & Policy', color: '#93C5FD' },
+  { key: 'markets', label: 'Liquidations & Flows', color: '#67E8F9' },
   { key: 'risk', label: 'Hacks & Quantum', color: '#9F1239' },
-  { key: 'tech', label: 'Equities & IPOs', color: '#7E22CE' },
-  { key: 'rails', label: 'Rails & Regulation', color: '#15803D' },
+  { key: 'tech', label: 'Equities & IPOs', color: '#D8B4FE' },
+  { key: 'rails', label: 'Rails & Regulation', color: '#4ADE80' },
 ];
 
 const UNKNOWN_CATEGORY: CategoryMeta = {
@@ -450,8 +450,8 @@ const UNKNOWN_CATEGORY: CategoryMeta = {
   label: '',
   shortLabel: '',
   group: 'markets',
-  color: '#2546A6',
-  softBg: '#F1F5F9',
+  color: '#B9CBF8',
+  softBg: '#252C36',
 };
 
 /** Spreadsheet category styling, or a slate/indigo fallback for a v3 `movers.type`. */

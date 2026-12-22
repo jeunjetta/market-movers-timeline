@@ -63,7 +63,7 @@ describe('public SEO documents', () => {
     const hexes = svg.match(/#[0-9A-Fa-f]{6}/g) ?? [];
     assert.deepEqual(
       [...new Set(hexes)],
-      ['#F8FAFC', '#0F766E', '#142130', '#2546A6', '#526478']
+      ['#1E242C', '#2546A6', '#F3F6FA', '#B9CBF8', '#C5D0DC']
     );
   });
 });

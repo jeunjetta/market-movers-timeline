@@ -15,7 +15,7 @@ Without the flag the page renders the existing hand-rolled SVG `MarketTimeline` 
 | Time-span highlight + Today | `markArea` over the selected event's New York day (or the busiest Group span) and a dashed `Today` `markLine` |
 | Inline detail | tapping a marker docks a card directly under the chart axis, scrolled into view, with an expand chevron (`aria-expanded`) for the full summary, who benefits, BTC moves and up to 4 sources |
 | Accessibility | a visually-hidden `<ol>` mirrors the visible markers as buttons (time in ET, title, lane, upcoming flag); each carries its pixel position (`data-x`/`data-y`) for deterministic Playwright taps |
-| Palette | `['#0F766E', '#2546A6', '#475569', '#0D9488', '#3B82F6', '#64748B']`; shape (diamond / triangle / circle) encodes impact direction and dash patterns mark lanes and upcoming events, so nothing relies on red/green |
+| Palette | Data series on the dark chrome; shape (diamond / triangle / circle) encodes impact direction and dash patterns mark lanes and upcoming events |
 
 ## Bundle (`vite build`)
 

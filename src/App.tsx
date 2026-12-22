@@ -88,6 +88,10 @@ export default function App() {
   const [selectedEventId, setSelectedEventId] = useState<string | null>(() =>
     typeof window === 'undefined' ? null : readSelectedEventId(window.location.search)
   );
+  // Capture the landing query before the selection effect writes ?event= for the auto-picked row.
+  const [deepLinkEventId] = useState<string | null>(() =>
+    typeof window === 'undefined' ? null : readSelectedEventId(window.location.search)
+  );
   const [selectedEntityName, setSelectedEntityName] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [hoveredEventId, setHoveredEventId] = useState<string | null>(null);
@@ -254,6 +258,11 @@ export default function App() {
     if (!dataset || !selectedEventId) return null;
     return dataset.events.find((e) => e.id === selectedEventId) ?? null;
   }, [dataset, selectedEventId]);
+
+  const deepLinkTimestampMs = useMemo(() => {
+    if (!dataset || !deepLinkEventId) return null;
+    return dataset.events.find((e) => e.id === deepLinkEventId)?.timestampMs ?? null;
+  }, [dataset, deepLinkEventId]);
 
   const discoveredLinks = useMemo(() => {
     if (!dataset) return [];
@@ -749,6 +758,22 @@ export default function App() {
             {view === 'split' && (
               <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
                 <div className="xl:col-span-8 min-w-0 space-y-4">
+                  <CausalGraphView
+                    events={filteredEvents}
+                    edges={filteredEdges}
+                    entityProfiles={dataset.entityProfiles}
+                    entityRelations={dataset.entityRelations}
+                    selectedEventId={selectedEventId}
+                    selectedEntityName={selectedEntityName}
+                    selectedDate={selectedDate}
+                    hoveredEventId={hoveredEventId}
+                    onSelectEvent={handleSelectEvent}
+                    onSelectEntity={handleSelectEntity}
+                    onSelectDate={handleSelectDate}
+                    onHoverEvent={setHoveredEventId}
+                    compact
+                  />
+
                   {chartV2 ? (
                     <Suspense fallback={<ChartV2Fallback />}>
                       <MarketTimelineV2Spike
@@ -781,24 +806,9 @@ export default function App() {
                       orientation={timelineOrientation}
                       onChangeOrientation={setTimelineOrientation}
                       compact
+                      focusTimestampMs={deepLinkTimestampMs}
                     />
                   )}
-
-                  <CausalGraphView
-                    events={filteredEvents}
-                    edges={filteredEdges}
-                    entityProfiles={dataset.entityProfiles}
-                    entityRelations={dataset.entityRelations}
-                    selectedEventId={selectedEventId}
-                    selectedEntityName={selectedEntityName}
-                    selectedDate={selectedDate}
-                    hoveredEventId={hoveredEventId}
-                    onSelectEvent={handleSelectEvent}
-                    onSelectEntity={handleSelectEntity}
-                    onSelectDate={handleSelectDate}
-                    onHoverEvent={setHoveredEventId}
-                    compact
-                  />
                 </div>
 
                 <div className="xl:col-span-4 min-w-0 xl:sticky xl:top-18">
@@ -865,6 +875,7 @@ export default function App() {
                       onToggleCompare={handleToggleCompare}
                       orientation={timelineOrientation}
                       onChangeOrientation={setTimelineOrientation}
+                      focusTimestampMs={deepLinkTimestampMs}
                     />
                   )}
                 </div>

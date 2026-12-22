@@ -195,6 +195,57 @@ test.beforeEach(async ({ page }) => {
   ).toBeVisible();
 });
 
+test('lands on the causal network above the chart with a now-relative window', async ({
+  page,
+}) => {
+  const graph = graphSection(page);
+  const timeline = timelineSection(page);
+  await expect(graph.getByRole('heading', { name: 'Knowledge & Causal Network' })).toBeVisible();
+  await expect(
+    timeline.getByRole('heading', { name: 'Coinbase BTC/USD Trend & Market Movers' })
+  ).toBeVisible();
+
+  const graphBox = await graph.boundingBox();
+  const chartBox = await timeline.boundingBox();
+  expect(graphBox).not.toBeNull();
+  expect(chartBox).not.toBeNull();
+  expect(graphBox!.y).toBeLessThan(chartBox!.y);
+
+  const chart = timeline.locator('svg.w-full');
+  await expect(chart).toBeVisible();
+  const minMs = Number(await chart.getAttribute('data-min-ms'));
+  const maxMs = Number(await chart.getAttribute('data-max-ms'));
+  const nowMs = Date.now();
+  const dayMs = 86_400_000;
+  expect(minMs).toBeLessThan(nowMs);
+  expect(maxMs).toBeGreaterThan(nowMs);
+  expect(nowMs - minMs).toBeGreaterThan(6 * dayMs);
+  expect(nowMs - minMs).toBeLessThan(8.5 * dayMs);
+  expect(maxMs - nowMs).toBeGreaterThan(6 * dayMs);
+  expect(maxMs - nowMs).toBeLessThan(8.5 * dayMs);
+  expect(minMs).not.toBe(Date.UTC(2026, 8, 1));
+  await assertNoPageOverflow(page);
+});
+
+test('?event= still opens that event and can widen the default window', async ({ page }) => {
+  // Leave the auto-selected `/?event=` URL from beforeEach so this is a real deep-link load.
+  await page.goto('about:blank');
+  await page.goto('/?event=m-nsa');
+  await expect(
+    page.getByRole('heading', { name: 'Coinbase BTC/USD Trend & Market Movers' })
+  ).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: /NSA\/CISA\/ONCD/ })).toBeVisible();
+  await expect(page).toHaveURL(/[?&]event=m-nsa(?:&|$)/);
+
+  const chart = timelineSection(page).locator('svg.w-full');
+  await expect(chart).toBeVisible();
+  const minMs = Number(await chart.getAttribute('data-min-ms'));
+  const maxMs = Number(await chart.getAttribute('data-max-ms'));
+  const nsaMs = Date.parse('2026-12-03T16:00:00Z');
+  expect(minMs).toBeLessThanOrEqual(nsaMs);
+  expect(maxMs).toBeGreaterThanOrEqual(nsaMs);
+});
+
 test('boots with a readable Last updated header and collision-free catalyst pins', async ({
   page,
 }) => {

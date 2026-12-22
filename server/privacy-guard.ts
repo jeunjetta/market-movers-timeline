@@ -1,10 +1,11 @@
 /**
  * P0 privacy guard (#1, #163).
  *
- * Hard-block only email addresses, crypto wallet addresses, private keys,
- * BIP39 seed phrases, Luhn-valid card numbers, and IBAN-like account strings.
+ * Hard-block email addresses, crypto wallet addresses, private keys, BIP39
+ * seed phrases, Luhn-valid card numbers, IBAN-like account strings, and
+ * first-person money or holdings wording. Name-based rules stay removed, so a
+ * bare owner name and a third-person possessive such as "Karin's coins" pass.
  * Text is NFKC-normalised and invisible characters are stripped before matching.
- * Everything else passes.
  */
 
 import { BIP39_ENGLISH } from './bip39-english.js';
@@ -58,6 +59,35 @@ const CARD_CANDIDATE = /(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)/g;
 const IBAN_CANDIDATE = /\b[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]){11,30}\b/gi;
 const SEED_PHRASE_LENGTHS = new Set([12, 15, 18, 21, 24]);
 
+const BROKERAGE_FILLER = String.raw`(?:(?:ibkr|broker|brokerage|coinbase|interactive\s+brokers?)\s+)?`;
+const TRADE_VERBS = String.raw`(?:hold|holds|held|holding|bought|sold|own|owns|owned|buying|selling)`;
+const FIRST_PERSON_SUBJECT = String.raw`(?:i|we)(?:['’](?:m|ve|d|ll))?`;
+const FIRST_PERSON_AUX =
+  String.raw`(?:\s+(?:am|are|was|were|have|has|had|been|just|also|already|recently))*`;
+
+const FIRST_PERSON_MONEY = new RegExp(
+  String.raw`\b(?:my|our)\s+${BROKERAGE_FILLER}(?:own\s+)?(?:stop[- ]?loss|stops?|positions?(?:\s+sizes?)?|trades?(?!\s+analys[ie]s)|holdings?|portfolio|orders?|entry|exit|coins?|watchlists?|wallets?|accounts?)\b`,
+  'i'
+);
+const FIRST_PERSON_BROKERAGE =
+  /\b(?:my|our)\s+(?:ibkr|interactive\s+brokers?|coinbase|brokerage|broker)\b/i;
+const FIRST_PERSON_HOLD = new RegExp(
+  String.raw`\b${FIRST_PERSON_SUBJECT}${FIRST_PERSON_AUX}\s+${TRADE_VERBS}\b`,
+  'i'
+);
+const FIRST_PERSON_HAVE = new RegExp(
+  String.raw`\b${FIRST_PERSON_SUBJECT}\s+(?:have|had)\s+(?:a\s+|an\s+)?(?:stop|position|holding|holdings|portfolio|balance|account)\b`,
+  'i'
+);
+const OWN_QUANTITY = /\bown\s+\d+(?:,\d{3})*(?:\.\d+)?\s*(?:btc|eth|shares?|coins?|units?)\b/i;
+const STOP_LEVEL_FIRST_PERSON = new RegExp(
+  String.raw`\b(?:(?:set|placed?|moved?)\s+)?(?:my|our)\s+${BROKERAGE_FILLER}stops?(?:[- ]?loss)?\b`,
+  'i'
+);
+const STOP_LEVEL_FIELDISH = /\b(?:my|our)\s+stop[- ]?levels?\b/i;
+const BALANCE_FIRST_PERSON =
+  /\b(?:my|our)\s+(?:cash\s+|account\s+|usd\s+|btc\s+|coinbase\s+|ibkr\s+)?balances?\b/i;
+
 const INVISIBLE_CHARS = /[\u200B-\u200D\u2060\uFEFF\u00AD]/g;
 
 function fieldBlockMessage(key: string): string {
@@ -84,9 +114,14 @@ function privacyInputExceedsBounds(text: string): boolean {
   return text.length > MAX_PRIVACY_CONTENT_LENGTH || maxBracketDepth(text) > MAX_BRACKET_DEPTH;
 }
 
-/** NFKC, then drop zero-width characters and soft hyphens. */
+/** NFKC, then fold lookalike apostrophes and drop zero-width characters. */
 function normalizePrivacyText(text: string): string {
-  return text.normalize('NFKC').replace(INVISIBLE_CHARS, '');
+  return foldPrivacyMarks(text).replace(INVISIBLE_CHARS, '');
+}
+
+/** NFKC, then fold lookalike apostrophes. Invisible characters are removed separately. */
+function foldPrivacyMarks(text: string): string {
+  return text.normalize('NFKC').replace(/[\u02BC\u00B4]/g, "'");
 }
 
 /**
@@ -94,7 +129,7 @@ function normalizePrivacyText(text: string): string {
  * A zero-width space may sit inside a token or stand in for a separator.
  */
 function privacyTextVariants(text: string): string[] {
-  const folded = text.normalize('NFKC');
+  const folded = foldPrivacyMarks(text);
   const stripped = folded.replace(INVISIBLE_CHARS, '');
   const spaced = folded.replace(INVISIBLE_CHARS, ' ');
   return stripped === spaced ? [stripped] : [stripped, spaced];
@@ -166,6 +201,19 @@ function hasSeedPhrase(text: string): boolean {
   return false;
 }
 
+function firstPersonHit(text: string): PrivacyRuleHit | null {
+  if (FIRST_PERSON_HOLD.test(text) || FIRST_PERSON_HAVE.test(text) || OWN_QUANTITY.test(text)) {
+    return { rule: 'own-holdings', message: BLOCK_MESSAGE };
+  }
+  if (STOP_LEVEL_FIRST_PERSON.test(text) || STOP_LEVEL_FIELDISH.test(text)) {
+    return { rule: 'stop-levels', message: BLOCK_MESSAGE };
+  }
+  if (FIRST_PERSON_BROKERAGE.test(text)) return { rule: 'brokerage-account', message: BLOCK_MESSAGE };
+  if (BALANCE_FIRST_PERSON.test(text)) return { rule: 'balances', message: BLOCK_MESSAGE };
+  if (FIRST_PERSON_MONEY.test(text)) return { rule: 'first-person-money', message: BLOCK_MESSAGE };
+  return null;
+}
+
 function firstContentHit(text: string): PrivacyRuleHit | null {
   if (BLOCK_EMAIL.test(text)) return { rule: 'email', message: BLOCK_MESSAGE };
   if (
@@ -185,7 +233,7 @@ function firstContentHit(text: string): PrivacyRuleHit | null {
   if (hasSeedPhrase(text)) return { rule: 'seed-phrase', message: BLOCK_MESSAGE };
   if (hasCardNumber(text)) return { rule: 'card-number', message: BLOCK_MESSAGE };
   if (hasIban(text)) return { rule: 'iban', message: BLOCK_MESSAGE };
-  return null;
+  return firstPersonHit(text);
 }
 
 export function evaluatePrivacyFieldName(

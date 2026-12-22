@@ -598,8 +598,8 @@ describe('v3 privacy guard', () => {
       'Tesla sold 2 BTC',
       'Strategy (MSTR) bought 500 BTC',
       "Token unlocks for Alex's coins",
-      'I bought 2 BTC',
-      'my portfolio',
+      "Karin's coins",
+      'Karin',
     ];
     for (const note of notes) {
       const { conn } = await openMemoryDb();

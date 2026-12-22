@@ -1235,12 +1235,8 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
     assert.equal(movers[1]!.perceived_impact_pathway, null);
   });
 
-  it('allows first-person, third-person, and named holdings wording', () => {
+  it('allows third-person and named holdings wording', () => {
     const allowed = [
-      'Token unlocks for my coins',
-      'Token unlocks for our coins',
-      'our watchlist',
-      'my coins moved overnight',
       "Token unlocks for Alex's coins",
       "Alex's coins moved overnight",
       "Alex's holdings",
@@ -1399,7 +1395,7 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
     assert.equal(movers.length, notes.length);
   });
 
-  it('allows the verified publicly listed companies sale and first-person trade wording', () => {
+  it('allows the verified publicly listed companies sale and blocks first-person trade wording', () => {
     const sentence = '14 publicly listed companies have collectively sold 108,247 BTC';
     const errors: V2ImportError[] = [];
     const verified = parseVerifiedTab(
@@ -1419,7 +1415,7 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
     assert.equal(verified[0]!.long_text, sentence);
 
     for (const note of ['I sold 2 BTC', 'my stop at 90k']) {
-      const allowed: V2ImportError[] = [];
+      const blocked: V2ImportError[] = [];
       const rows = parseVerifiedTab(
         [{
           id_mover: 'm1',
@@ -1430,10 +1426,10 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
           short_text: 'Note',
           long_text: note,
         }],
-        allowed
+        blocked
       );
-      assert.equal(allowed.length, 0, note);
-      assert.equal(rows.length, 1, note);
+      assert.equal(rows.length, 0, note);
+      assert.match(blocked.map((error) => error.message).join('; '), /personal portfolio\/trading data/, note);
     }
   });
 
@@ -1471,10 +1467,21 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
     }
   });
 
-  it('allows first-person text when a source possessive is present', () => {
-    const allowed = [
+  it('allows named-source text and blocks first-person money beside a source possessive', () => {
+    const blocked = [
       "Lookonchain's monitoring shows my portfolio",
       "According to Lookonchain's monitoring, I sold 2 BTC",
+    ];
+    for (const note of blocked) {
+      const errors: V2ImportError[] = [];
+      const movers = parseMoversTab(
+        [{ id: 'm1', start_at: '2026-12-01T10:00:00Z', short_text: 'Headline', long_text: note, type: 'announcement' }],
+        errors
+      );
+      assert.equal(movers.length, 0, note);
+      assert.match(errors.map((error) => error.message).join('; '), /personal portfolio\/trading data/, note);
+    }
+    const allowed = [
       "Alex's report: Strategy bought 500 BTC",
       "Alex's monitoring shows Alex sold 50 shares",
       "Lookonchain's monitoring: Alex's holdings",
@@ -1491,7 +1498,7 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
     }
   });
 
-  it('allows first-person and own-quantity trade lines', () => {
+  it('blocks first-person and own-quantity trade lines', () => {
     const notes = [
       'I bought 0.5 BTC',
       'I bought 500 BTC after Strategy 8-K',
@@ -1514,8 +1521,8 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
         }],
         errors
       );
-      assert.equal(errors.length, 0, note);
-      assert.equal(movers.length, 1, note);
+      assert.equal(movers.length, 0, note);
+      assert.match(errors.map((error) => error.message).join('; '), /personal portfolio\/trading data/, note);
     }
   });
 
@@ -1563,8 +1570,6 @@ describe('perceived_impact_pathway and expanded privacy patterns', () => {
       "Dave at Tesla's sold 2 BTC",
       "Dave's Tesla sold 2 BTC",
       "Tesla's CFO Dave sold 2 BTC",
-      'I sold 2 BTC',
-      'we sold 2 BTC',
       'my friend sold 2 BTC',
       'our desk sold 2 BTC',
       'Tesla employee Dave sold 2 BTC',

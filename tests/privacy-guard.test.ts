@@ -110,6 +110,16 @@ describe('privacy guard block rules', () => {
       ).block,
       null
     );
+    assert.equal(evaluatePrivacyContent('I bought 2 BTC').block?.rule, 'own-holdings');
+    assert.equal(evaluatePrivacyContent('I hold 2 BTC').block?.rule, 'own-holdings');
+    assert.equal(evaluatePrivacyContent('we sold 2 BTC').block?.rule, 'own-holdings');
+    assert.equal(evaluatePrivacyContent('I\u200bbought 0.5 BTC').block?.rule, 'own-holdings');
+    assert.equal(evaluatePrivacyContent('my IBKR').block?.rule, 'brokerage-account');
+    assert.equal(evaluatePrivacyContent('my Coinbase').block?.rule, 'brokerage-account');
+    assert.equal(evaluatePrivacyContent('my portfolio').block?.rule, 'first-person-money');
+    assert.equal(evaluatePrivacyContent("Karin's coins").block, null);
+    assert.equal(evaluatePrivacyContent("Karin's IBKR account").block, null);
+    assert.equal(evaluatePrivacyContent('Karin').block, null);
     assert.match(
       isPrivacyViolatingContent('contact desk@example.com') ?? '',
       /personal portfolio\/trading data/
@@ -146,20 +156,17 @@ describe('privacy guard must-pass cases', () => {
       'personal holdings update',
       'The chair clarified her position on rates',
       'our own trade analysis',
-      'I hold 2 BTC',
-      'I bought 0.5 BTC',
-      'we sold 2 BTC',
-      'my portfolio',
-      'my IBKR',
       "Karin's holdings",
       "Karin's IBKR",
+      "Karin's coins",
+      "Karin's IBKR account",
+      'Karin',
       'Dave at Tesla sold 2 BTC',
       'DAVE AT TESLA SOLD 2 BTC',
       'his stop at $41k',
       'stop-loss at 45000',
       'bought 500 BTC',
       '(3350) bought 0.5 BTC',
-      'I\u200bbought 0.5 BTC',
       'txid 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
       'card 4111111111111112',
       'iban GB82WEST12345698765433',

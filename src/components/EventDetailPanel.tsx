@@ -473,7 +473,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
                 <button
                   type="submit"
                   disabled={submittingRel || !relTargetEntity.trim()}
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-brand text-white border border-brand-border rounded-md hover:bg-brand-hover disabled:opacity-50"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-brand text-white border border-brand-border rounded-md hover:bg-brand-hover disabled:bg-raised disabled:text-muted disabled:border-line"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   Save Network Connection
@@ -1090,7 +1090,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
               <button
                 type="submit"
                 disabled={!linkTargetId || submittingLink}
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-brand text-white border border-brand-border rounded hover:bg-brand-hover disabled:opacity-50"
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-brand text-white border border-brand-border rounded hover:bg-brand-hover disabled:bg-raised disabled:text-muted disabled:border-line"
               >
                 <ArrowRight className="w-3 h-3" />
                 Add

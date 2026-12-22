@@ -340,7 +340,7 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                   <button
                     type="submit"
                     disabled={searching || !query.trim()}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-brand text-white border border-brand-border rounded-lg hover:bg-brand-hover disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-brand text-white border border-brand-border rounded-lg hover:bg-brand-hover disabled:bg-raised disabled:text-muted disabled:border-line"
                   >
                     {searching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Search'}
                   </button>
@@ -719,7 +719,7 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                 <button
                   type="submit"
                   disabled={savingManual || !title.trim()}
-                  className="px-4 py-2 text-xs font-semibold bg-brand text-white border border-brand-border rounded-lg hover:bg-brand-hover disabled:opacity-50"
+                  className="px-4 py-2 text-xs font-semibold bg-brand text-white border border-brand-border rounded-lg hover:bg-brand-hover disabled:bg-raised disabled:text-muted disabled:border-line"
                 >
                   {savingManual ? 'Submitting...' : 'Submit for review'}
                 </button>
@@ -826,7 +826,7 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                           setSyncingFeed(false);
                         }
                       }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-brand text-white border border-brand-border rounded-lg hover:bg-brand-hover disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-brand text-white border border-brand-border rounded-lg hover:bg-brand-hover disabled:bg-raised disabled:text-muted disabled:border-line"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${syncingFeed ? 'animate-spin' : ''}`} />
                       Save & Sync Now

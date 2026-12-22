@@ -7,11 +7,14 @@ import {
   CHROME_PALETTE,
   CHROME_SURFACE_TOKENS,
   CHROME_TEXT_TOKENS,
+  chromeContrastPairs,
   chromeTokenEntries,
   contrastRatio,
   isGreenOrTeal,
   isOrangeOrYellow,
+  readableTextOn,
 } from '../src/lib/chrome-palette.js';
+import { CATEGORY_GROUPS, CATEGORY_META } from '../src/types/market-graph.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -68,6 +71,26 @@ describe('chrome palette', () => {
       assert.ok(contrastRatio(CHROME_PALETTE.brandBorder, CHROME_PALETTE[surface]) >= 3);
       assert.ok(contrastRatio(CHROME_PALETTE.focus, CHROME_PALETTE[surface]) >= 3);
     }
+  });
+
+  it('keeps every text/background pair at 4.5:1 across default, hover, selected, active, and disabled states', () => {
+    const categoryFills = [
+      ...Object.values(CATEGORY_META).map((category) => category.color),
+      ...CATEGORY_GROUPS.map((group) => group.color),
+      '#B9CBF8',
+    ];
+    const pairs = chromeContrastPairs(categoryFills);
+    const states = new Set(pairs.map((entry) => entry.state));
+    for (const state of ['default', 'hover', 'selected', 'active', 'disabled'] as const) {
+      assert.equal(states.has(state), true, `missing ${state} contrast pairs`);
+    }
+    for (const entry of pairs) {
+      const ratio = contrastRatio(entry.fg, entry.bg);
+      assert.ok(ratio >= 4.5, `${entry.name} (${entry.state}) is ${ratio.toFixed(2)}`);
+    }
+    assert.equal(readableTextOn('#B9CBF8'), CHROME_PALETTE.bg);
+    assert.ok(contrastRatio(readableTextOn('#B9CBF8'), '#B9CBF8') >= 4.5);
+    assert.equal(readableTextOn('#BE123C'), CHROME_PALETTE.onBrand);
   });
 
   it('flags known green and teal samples and ignores blue-grey chrome', () => {

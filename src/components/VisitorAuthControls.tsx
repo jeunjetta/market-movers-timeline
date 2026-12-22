@@ -16,7 +16,7 @@ const accountClusterClass = 'flex items-center gap-2 min-w-0';
 const categoryFrameClass =
   'min-w-0 w-[8.5rem] max-w-[8.5rem] overflow-hidden max-[359px]:w-16 max-[359px]:max-w-16 sm:w-[11rem] sm:max-w-[11rem]';
 const categorySelectClass =
-  'block w-full min-w-0 truncate bg-surface border border-line text-ink text-xs rounded-lg px-2 py-1.5 focus:outline-none focus:border-brand-border disabled:opacity-60';
+  'block w-full min-w-0 truncate bg-surface border border-line text-ink text-xs rounded-lg px-2 py-1.5 focus:outline-none focus:border-brand-border disabled:bg-raised disabled:text-muted';
 
 /** Layout-only stand-in for the 320px header test. It does not start a session. */
 function wantsSignedInHeaderPreview(): boolean {

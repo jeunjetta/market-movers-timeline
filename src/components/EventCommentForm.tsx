@@ -18,7 +18,7 @@ import {
 const fieldClass =
   'w-full px-2 py-1.5 text-xs bg-surface border border-line rounded text-ink placeholder:text-muted focus:outline-none focus:border-brand-border';
 const primaryButtonClass =
-  'shrink-0 inline-flex items-center px-2.5 py-1 text-xs font-semibold bg-brand text-white border border-brand-border rounded-lg hover:bg-brand-hover disabled:opacity-50';
+  'shrink-0 inline-flex items-center px-2.5 py-1 text-xs font-semibold bg-brand text-white border border-brand-border rounded-lg hover:bg-brand-hover disabled:bg-raised disabled:text-muted disabled:border-line';
 
 export function EventCommentForm({
   eventId,

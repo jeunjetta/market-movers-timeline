@@ -38,6 +38,7 @@ import { formatEasternClock } from '../lib/time-format';
 import { searchChartWindow, type ChartTimeWindow } from '../lib/chart-search-window';
 import { chartWindowIncludingEvent, defaultChartWindow } from '../lib/chart-default-window';
 import { moverShortText, moverShortTooltip, moverTextCanExpand } from '../lib/mover-text';
+import { readableTextOn } from '../lib/chrome-palette';
 import { CommentaryBadge } from './CommentaryBadge';
 import { ExpandableMoverText, moverExpandKeyDown } from './ExpandableMoverText';
 import { PriceChart } from './PriceChart';
@@ -901,7 +902,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                         style={{
                           backgroundColor: isSelected ? cat.color : 'var(--chrome-surface)',
                           borderColor: cat.color,
-                          color: isSelected ? 'var(--chrome-on-brand)' : 'var(--chrome-ink)',
+                          color: isSelected ? readableTextOn(cat.color) : 'var(--chrome-ink)',
                         }}
                       >
                         {idx + 1}

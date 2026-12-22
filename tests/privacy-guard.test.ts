@@ -84,6 +84,9 @@ describe('privacy guard block rules (#138)', () => {
     }
     assert.equal(evaluatePrivacyContent("Alex's holdings", options).block, null);
     assert.equal(evaluatePrivacyContent('Riley reviewed the filing', options).block, null);
+    assert.equal(evaluatePrivacyContent('Riley (3350) bought 0.5 BTC', options).block?.rule, 'owner-named-money');
+    assert.equal(evaluatePrivacyContent("Riley's IBKR", options).block?.rule, 'owner-named-money');
+    assert.equal(evaluatePrivacyContent('IBKR order filled for Riley', options).block?.rule, 'owner-named-money');
   });
 
   it('blocks stop levels', () => {
@@ -102,6 +105,9 @@ describe('privacy guard block rules (#138)', () => {
       'Coinbase account id ACCT-TEST-0002',
       'brokerage account ACCT-TEST-0003',
       'account id: ACCT-TEST-0004',
+      'my IBKR',
+      'our Coinbase',
+      'my broker position closed',
     ]) {
       const evaluation = evaluatePrivacyContent(text);
       assert.equal(evaluation.block?.rule, 'brokerage-account', text);
@@ -126,7 +132,7 @@ describe('privacy guard block rules (#138)', () => {
   });
 
   it('blocks first-person money phrases', () => {
-    for (const text of ['my portfolio', 'my holdings', 'our portfolio', 'my coins', 'my watchlist', 'my broker position closed']) {
+    for (const text of ['my portfolio', 'my holdings', 'our portfolio', 'my coins', 'my watchlist']) {
       const evaluation = evaluatePrivacyContent(text);
       assert.equal(evaluation.block?.rule, 'first-person-money', text);
     }
@@ -147,9 +153,13 @@ describe('privacy guard must-pass cases (#138)', () => {
       'Coinbase trading volume reaches new highs',
       'Example Insider, Chief Executive, sold 2 BTC according to the filing',
       'Dave at Tesla sold 2 BTC',
+      'Tesla (DAVE) sold 2 BTC',
       "Alex's holdings",
+      'her portfolio',
+      'their holdings',
       'personal holdings update',
       'The chair clarified her position on rates',
+      'our own trade analysis',
     ];
     for (const text of notes) {
       const evaluation = evaluatePrivacyContent(text);
@@ -168,6 +178,8 @@ describe('privacy guard warn path (#138)', () => {
       { text: 'stop at 90k', rule: 'generic-stop-loss' },
       { text: 'cash balance rose overnight', rule: 'generic-balance' },
       { text: 'wallet 0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', rule: 'wallet-address' },
+      { text: '(3350) bought 0.5 BTC', rule: 'bare-trade-quantity' },
+      { text: 'IBKR position closed', rule: 'brokerage-money' },
     ];
     for (const { text, rule } of cases) {
       const evaluation = evaluatePrivacyContent(text);

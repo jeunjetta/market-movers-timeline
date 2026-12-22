@@ -107,9 +107,11 @@ const FIRST_PERSON_AUX =
   String.raw`(?:\s+(?:am|are|was|were|have|has|had|been|just|also|already|recently))*`;
 
 const FIRST_PERSON_MONEY = new RegExp(
-  String.raw`\b(?:my|our)\s+${BROKERAGE_FILLER}(?:own\s+)?(?:stop[- ]?loss|stops?|positions?(?:\s+sizes?)?|trades?|holdings?|portfolio|orders?|entry|exit|coins?|watchlists?|wallets?|accounts?)\b`,
+  String.raw`\b(?:my|our)\s+${BROKERAGE_FILLER}(?:own\s+)?(?:stop[- ]?loss|stops?|positions?(?:\s+sizes?)?|trades?(?!\s+analys[ie]s)|holdings?|portfolio|orders?|entry|exit|coins?|watchlists?|wallets?|accounts?)\b`,
   'i'
 );
+const FIRST_PERSON_BROKERAGE =
+  /\b(?:my|our)\s+(?:ibkr|interactive\s+brokers?|coinbase|brokerage|broker)\b/i;
 const FIRST_PERSON_HOLD = new RegExp(
   String.raw`\b${FIRST_PERSON_SUBJECT}${FIRST_PERSON_AUX}\s+${TRADE_VERBS}\b`,
   'i'
@@ -142,6 +144,10 @@ const WARN_BARE_TRADE =
 const WARN_GENERIC_STOP =
   /\bstop(?:[- ]?loss)?(?:[- ]?levels?)?\s+(?:at|order|set|triggered)\b/i;
 const WARN_GENERIC_BALANCE = /\b(?:account|cash|usd|btc)\s+balances?\b/i;
+const WARN_BROKERAGE_MONEY =
+  /\b(?:ibkr|interactive\s+brokers?|brokerage)\s+(?:positions?|orders?|stops?|holdings?|portfolio|balances?)\b/i;
+const WARN_PAREN_TRADE =
+  /^\s*\([^)]{1,40}\)\s+(?:bought|sold|holding)\s+\d+(?:,\d{3})*(?:\.\d+)?\s*(?:btc|eth|shares?|coins?|units?)\b/i;
 const WARN_WALLET_ETH = /\b0x[a-fA-F0-9]{40}\b/;
 const WARN_WALLET_BTC_BECH32 = /\bbc1[a-zA-HJ-NP-Z0-9]{39,59}\b/;
 const WARN_WALLET_BTC_LEGACY = /\b[13][a-km-zA-HJ-NP-Z1-9]{25,34}\b/;
@@ -173,8 +179,11 @@ function ownerNameAlternation(names: string[]): string {
 
 function ownerNamedMoneyPattern(names: string[]): RegExp {
   const owners = ownerNameAlternation(names);
+  const ownerRef = String.raw`(?:${owners})(?:['’]s)?`;
+  const ownerTradeSubject =
+    String.raw`(?:${owners})(?:\s+(?:at|from|of)\s+[A-Za-z][\w.&-]*)?(?:\s*\([^)]{1,40}\))?`;
   return new RegExp(
-    String.raw`\b(?:${owners})(?:['’]s)?\s+${MONEY_NOUNS}\b|\b(?:${owners})\s+${TRADE_VERBS}\b`,
+    String.raw`\b${ownerRef}\s+${MONEY_NOUNS}\b|\b${ownerTradeSubject}\s+${TRADE_VERBS}\b|\b${ownerRef}\s+(?:ibkr|interactive\s+brokers?|coinbase|brokerage|broker)\b|\b(?:ibkr|interactive\s+brokers?|coinbase|brokerage|broker)\s+(?:accounts?|positions?|orders?|balances?|stops?|holdings?|portfolio|wallets?)\b.{0,40}\b(?:for\s+)?(?:${owners})\b`,
     'i'
   );
 }
@@ -267,14 +276,17 @@ const BLOCK_CONTENT_RULES: Array<{ rule: string; pattern: RegExp }> = [
   { rule: 'brokerage-account', pattern: BROKERAGE_ACCOUNT },
   { rule: 'brokerage-account', pattern: ACCOUNT_ID_VALUE },
   { rule: 'brokerage-account', pattern: IBKR_ACCOUNT_ID },
+  { rule: 'brokerage-account', pattern: FIRST_PERSON_BROKERAGE },
   { rule: 'balances', pattern: BALANCE_FIRST_PERSON },
   { rule: 'first-person-money', pattern: FIRST_PERSON_MONEY },
 ];
 
 const WARN_CONTENT_RULES: Array<{ rule: string; pattern: RegExp }> = [
   { rule: 'bare-trade-quantity', pattern: WARN_BARE_TRADE },
+  { rule: 'bare-trade-quantity', pattern: WARN_PAREN_TRADE },
   { rule: 'generic-stop-loss', pattern: WARN_GENERIC_STOP },
   { rule: 'generic-balance', pattern: WARN_GENERIC_BALANCE },
+  { rule: 'brokerage-money', pattern: WARN_BROKERAGE_MONEY },
   { rule: 'wallet-address', pattern: WARN_WALLET_ETH },
   { rule: 'wallet-address', pattern: WARN_WALLET_BTC_BECH32 },
   { rule: 'wallet-address', pattern: WARN_WALLET_BTC_LEGACY },

@@ -1,5 +1,7 @@
 import type { ChartTimeWindow } from './chart-search-window.js';
-import { addEasternDays } from './et-ticks.js';
+import { addEasternDays, easternParts } from './et-ticks.js';
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** Days before and after the current US Eastern calendar date. */
 export const DEFAULT_CHART_WINDOW_DAYS = 7;
@@ -7,6 +9,20 @@ export const DEFAULT_CHART_WINDOW_DAYS = 7;
 export interface ChartWindowEvent {
   id: string;
   timestampMs: number;
+}
+
+/**
+ * Reader-facing US Eastern label for a chart window, e.g. `15 Dec – 29 Dec 2026 ET`.
+ * Uses the Eastern calendar day of each bound so the zone stays explicit.
+ */
+export function formatChartWindowEtLabel(window: ChartTimeWindow): string {
+  const start = easternParts(window.minMs);
+  const end = easternParts(window.maxMs);
+  if (!start || !end) return 'US Eastern window';
+  const startDay = `${start.day} ${MONTHS[start.month - 1]}`;
+  const endDay = `${end.day} ${MONTHS[end.month - 1]}`;
+  if (start.year === end.year) return `${startDay} – ${endDay} ${end.year} ET`;
+  return `${startDay} ${start.year} – ${endDay} ${end.year} ET`;
 }
 
 /**
@@ -59,12 +75,40 @@ export function latestEventIdInWindow(
 }
 
 /**
- * Landing selection for a plain `/` load: the latest event inside the default
- * US Eastern today ±7 day window, or null when that window is empty.
+ * Landing selection for a plain `/` load, using the page-load clock.
+ * Prefer the latest event at or before `nowMs` inside the US Eastern today ±7
+ * day window. If that window has no past events, use the earliest upcoming
+ * event in it. Ties keep the higher id. Returns null when the window is empty.
  */
 export function defaultLandingEventId(
   events: readonly ChartWindowEvent[],
   nowMs: number = Date.now()
 ): string | null {
-  return latestEventIdInWindow(events, defaultChartWindow(nowMs));
+  const window = defaultChartWindow(nowMs);
+  let pastId: string | null = null;
+  let pastMs = Number.NEGATIVE_INFINITY;
+  let nextId: string | null = null;
+  let nextMs = Number.POSITIVE_INFINITY;
+  for (const event of events) {
+    if (!Number.isFinite(event.timestampMs)) continue;
+    if (event.timestampMs < window.minMs || event.timestampMs > window.maxMs) continue;
+    if (event.timestampMs <= nowMs) {
+      if (
+        event.timestampMs > pastMs ||
+        (event.timestampMs === pastMs && (pastId === null || event.id > pastId))
+      ) {
+        pastMs = event.timestampMs;
+        pastId = event.id;
+      }
+      continue;
+    }
+    if (
+      event.timestampMs < nextMs ||
+      (event.timestampMs === nextMs && (nextId === null || event.id > nextId))
+    ) {
+      nextMs = event.timestampMs;
+      nextId = event.id;
+    }
+  }
+  return pastId ?? nextId;
 }

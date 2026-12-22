@@ -22,21 +22,22 @@ import {
   type PricePoint,
 } from '../types/market-graph';
 import {
-  STORYLINE_LENSES,
   formatBtcPrice,
   formatEventTime,
   formatPct,
   eventEasternDate,
   formatShortDate,
   interpolateBtcPrice,
-  parseIsoDateMs,
   type SignalFilterMode,
-  type StorylineLensId,
 } from '../lib/graph-analytics';
 import { ET_ZONE } from '../lib/et-ticks';
 import { formatEasternClock } from '../lib/time-format';
 import { searchChartWindow, type ChartTimeWindow } from '../lib/chart-search-window';
-import { chartWindowIncludingEvent, defaultChartWindow } from '../lib/chart-default-window';
+import {
+  chartWindowIncludingEvent,
+  defaultChartWindow,
+  formatChartWindowEtLabel,
+} from '../lib/chart-default-window';
 import { moverShortText, moverShortTooltip, moverTextCanExpand } from '../lib/mover-text';
 import { readableTextOn } from '../lib/chrome-palette';
 import { CommentaryBadge } from './CommentaryBadge';
@@ -45,22 +46,7 @@ import { PriceChart } from './PriceChart';
 
 export type TimelineOrientation = 'horizontal' | 'vertical';
 
-interface TimePreset {
-  id: string;
-  label: string;
-  minMs: number;
-  maxMs: number;
-}
-
 const FALLBACK_CUTOFF_MS = Date.UTC(2026, 11, 7, 16, 0, 0);
-
-function formatCompactEtDate(ms: number): string {
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    timeZone: ET_ZONE,
-  }).format(new Date(ms));
-}
 
 function formatFullEtDate(ms: number): string {
   return new Intl.DateTimeFormat('en-US', {
@@ -79,9 +65,6 @@ export interface MarketTimelineProps {
   prices: readonly PricePoint[];
   timezone: DisplayTimezone;
   signalMode: SignalFilterMode;
-  onChangeSignalMode: (mode: SignalFilterMode) => void;
-  storylineLens: StorylineLensId;
-  onChangeStorylineLens: (lens: StorylineLensId) => void;
   searchQuery: string;
   onChangeSearchQuery: (q: string) => void;
   selectedEventId: string | null;
@@ -96,6 +79,12 @@ export interface MarketTimelineProps {
   compact?: boolean;
   /** UTC timestamp of a `?event=` deep link; centres the default window on that event when needed. */
   focusTimestampMs?: number | null;
+  /** Page-load clock. Relative windows stay on this instant for the life of the page. */
+  clockMs?: number;
+  /** Compact Filters menu, aligned to the right of the chart header. */
+  filtersMenu?: React.ReactNode;
+  /** US Eastern landing window label, shown with the chart rather than above the network. */
+  windowLabel?: string;
 }
 
 function nicePriceTicks(minVal: number, maxVal: number): number[] {
@@ -119,9 +108,6 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   prices,
   timezone,
   signalMode,
-  onChangeSignalMode,
-  storylineLens,
-  onChangeStorylineLens,
   searchQuery,
   onChangeSearchQuery,
   selectedEventId,
@@ -135,8 +121,12 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   onChangeOrientation,
   compact = false,
   focusTimestampMs = null,
+  clockMs,
+  filtersMenu,
+  windowLabel,
 }) => {
-  const [clockMs] = useState(() => Date.now());
+  const [mountedClockMs] = useState(() => Date.now());
+  const pageClockMs = clockMs ?? mountedClockMs;
   const [expandedEventIds, setExpandedEventIds] = useState<ReadonlySet<string>>(() => new Set());
   const [readoutExpanded, setReadoutExpanded] = useState(false);
   const toggleExpanded = (id: string) => {
@@ -148,15 +138,13 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     });
   };
   const landingWindow = useMemo(() => {
-    const base = defaultChartWindow(clockMs);
+    const base = defaultChartWindow(pageClockMs);
     return focusTimestampMs == null ? base : chartWindowIncludingEvent(base, focusTimestampMs);
-  }, [clockMs, focusTimestampMs]);
-  const [activePresetId, setActivePresetId] = useState<string>('around-now');
+  }, [pageClockMs, focusTimestampMs]);
+  const landingWindowLabel = useMemo(() => formatChartWindowEtLabel(landingWindow), [landingWindow]);
   const [customWindow, setCustomWindow] = useState<ChartTimeWindow | null>(null);
   const customWindowRef = useRef(customWindow);
   customWindowRef.current = customWindow;
-  const activePresetIdRef = useRef(activePresetId);
-  activePresetIdRef.current = activePresetId;
   const selectedEventIdRef = useRef(selectedEventId);
   selectedEventIdRef.current = selectedEventId;
   const onSelectEventRef = useRef(onSelectEvent);
@@ -168,9 +156,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     .sort()
     .join('\0')}`;
   const appliedSearchKey = useRef<string | null>(null);
-  const savedSearchView = useRef<{ window: ChartTimeWindow | null; presetId: string } | undefined>(
-    undefined
-  );
+  const savedSearchView = useRef<{ window: ChartTimeWindow | null } | undefined>(undefined);
   const [moveHorizon, setMoveHorizon] = useState<'24h' | '1h'>('24h');
   const [showKeyCallouts, setShowKeyCallouts] = useState<boolean>(true);
   const [showCurveMarkers, setShowCurveMarkers] = useState<boolean>(true);
@@ -204,70 +190,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1, 0, 0, 0);
   }, [liveCutoffMs]);
 
-  const liveShortLabel = useMemo(() => formatCompactEtDate(liveCutoffMs), [liveCutoffMs]);
   const liveFullLabel = useMemo(() => formatFullEtDate(liveCutoffMs), [liveCutoffMs]);
-
-  const timePresets = useMemo<TimePreset[]>(() => {
-    const pastWeekStartMs = liveCutoffMs - 7 * 86400 * 1000;
-    const upcomingEndMs = Math.max(parseIsoDateMs('2027-02-20'), upcomingStartMs + 45 * 86400 * 1000);
-    return [
-      {
-        id: 'around-now',
-        label: `${formatCompactEtDate(landingWindow.minMs)} – ${formatCompactEtDate(landingWindow.maxMs)}`,
-        minMs: landingWindow.minMs,
-        maxMs: landingWindow.maxMs,
-      },
-      {
-        id: 'occurred',
-        label: `Sep – ${liveShortLabel} (Live BTC)`,
-        minMs: parseIsoDateMs('2026-09-01'),
-        maxMs: liveEndMs,
-      },
-      {
-        id: 'past-week',
-        label: `Past 7 Days (${formatCompactEtDate(pastWeekStartMs)}–${liveShortLabel})`,
-        minMs: pastWeekStartMs,
-        maxMs: liveEndMs,
-      },
-      {
-        id: 'nov-crash',
-        label: 'Nov Slide (1–28 Nov)',
-        minMs: parseIsoDateMs('2026-11-01'),
-        maxMs: parseIsoDateMs('2026-11-28'),
-      },
-      {
-        id: 'upcoming',
-        label: `Upcoming (${formatCompactEtDate(upcomingStartMs)}–Feb '27)`,
-        minMs: upcomingStartMs,
-        maxMs: upcomingEndMs,
-      },
-      {
-        id: 'all',
-        label: "Sep '26 – Feb '27",
-        minMs: parseIsoDateMs('2026-09-01'),
-        maxMs: upcomingEndMs,
-      },
-    ];
-  }, [landingWindow, liveCutoffMs, liveEndMs, liveShortLabel, upcomingStartMs]);
-
-  // Automatically zoom chart window when user activates a Storyline Lens
-  useEffect(() => {
-    const lens = STORYLINE_LENSES.find((l) => l.id === storylineLens);
-    if (storylineLens === 'upcoming') {
-      setCustomWindow({
-        minMs: upcomingStartMs,
-        maxMs: Math.max(parseIsoDateMs('2027-01-25'), upcomingStartMs + 45 * 86400 * 1000),
-      });
-    } else if (lens?.presetWindow) {
-      setCustomWindow({
-        minMs: parseIsoDateMs(lens.presetWindow.start),
-        maxMs: Math.max(parseIsoDateMs(lens.presetWindow.end), storylineLens === 'crypto-ai-scare' ? liveEndMs : 0),
-      });
-    } else if (storylineLens === 'all') {
-      setCustomWindow(null);
-      setActivePresetId('around-now');
-    }
-  }, [storylineLens, upcomingStartMs, liveEndMs]);
 
   // Move the plotted window onto the matches as soon as the query changes.
   useEffect(() => {
@@ -278,7 +201,6 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
       if (saved === undefined) return;
       savedSearchView.current = undefined;
       setCustomWindow(saved.window);
-      setActivePresetId(saved.presetId);
       return;
     }
 
@@ -303,7 +225,6 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     if (savedSearchView.current === undefined) {
       savedSearchView.current = {
         window: customWindowRef.current,
-        presetId: activePresetIdRef.current,
       };
     }
     setCustomWindow((prev) =>
@@ -311,25 +232,10 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     );
   }, [searchQuery, searchMatchKey, events, liveCutoffMs, upcomingStartMs, liveEndMs]);
 
-  // If user searches inside the chart and all matching occurred events fall in a tight window (e.g. "cryptography"),
-  // let them optionally fit to matches with a 1-click button
-  const activeLens = useMemo(
-    () => STORYLINE_LENSES.find((l) => l.id === storylineLens) ?? STORYLINE_LENSES[0]!,
-    [storylineLens]
-  );
-
-  const activePreset = useMemo(
-    () => timePresets.find((p) => p.id === activePresetId) ?? timePresets[0]!,
-    [timePresets, activePresetId]
-  );
-
   const { minMs, maxMs } = useMemo(() => {
     if (customWindow) return customWindow;
-    return {
-      minMs: activePreset.minMs,
-      maxMs: activePreset.maxMs,
-    };
-  }, [activePreset, customWindow]);
+    return landingWindow;
+  }, [customWindow, landingWindow]);
 
   const visiblePrices = useMemo(
     () => prices.filter((p) => p.timestampMs >= minMs && p.timestampMs <= maxMs),
@@ -342,20 +248,14 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   );
 
   const isFutureOnlyWindow = visiblePrices.length === 0;
-  const isModifiedView =
-    customWindow !== null ||
-    activePresetId !== 'around-now' ||
-    searchQuery.trim().length > 0 ||
-    storylineLens !== 'all';
+  const isModifiedView = customWindow !== null || searchQuery.trim().length > 0;
 
   const resetChartView = () => {
     savedSearchView.current = undefined;
     appliedSearchKey.current = null;
     setCustomWindow(null);
-    setActivePresetId('around-now');
     setScrubX(null);
     if (searchQuery.trim()) onChangeSearchQuery('');
-    if (storylineLens !== 'all') onChangeStorylineLens('all');
   };
 
   const fitToFilteredEvents = () => {
@@ -413,7 +313,6 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
         (p) =>
           severityRank(p.event.severity) >= 4 ||
           p.event.id === selectedEventId ||
-          storylineLens !== 'all' ||
           searchQuery.trim().length > 0
       )
       .sort((a, b) => {
@@ -433,7 +332,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
       }
     }
     return chosen.sort((a, b) => a.x - b.x);
-  }, [plottedEvents, showKeyCallouts, selectedEventId, innerW, storylineLens, searchQuery]);
+  }, [plottedEvents, showKeyCallouts, selectedEventId, innerW, searchQuery]);
 
   const zoomBy = (factor: number) => {
     const center = (minMs + maxMs) / 2;
@@ -492,46 +391,26 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   const eventMap = useMemo(() => new Map(events.map((e) => [e.id, e])), [events]);
 
   return (
-    <section className="flex flex-col bg-surface border border-line rounded-xl overflow-hidden">
+    <section
+      className="flex flex-col bg-surface border border-line rounded-xl overflow-hidden"
+      style={{ minHeight: compact ? 520 : 640 }}
+    >
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 border-b border-line bg-inset">
         <div className="min-w-0">
           <h2 className="text-sm font-semibold text-ink tracking-tight">
             Coinbase BTC/USD Trend & Market Movers
           </h2>
-          <p className="text-xs text-muted tabular-nums">
+          <p className="text-xs text-muted tabular-nums min-h-8" data-testid="landing-window">
+            {windowLabel ? `${windowLabel} · ` : ''}
             Real Coinbase candles ({visiblePrices.length} pts) · showing {visibleEvents.length} of{' '}
             {totalUnfilteredCount} rows ({signalMode === 'all' ? 'unfiltered' : 'quiet rows hidden'})
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Signal / Noise Filter directly on chart */}
-          <div className="inline-flex items-center p-0.5 bg-raised rounded-lg text-[11px]">
-            {(
-              [
-                { key: 'movers', label: 'Key Movers' },
-                { key: 'shocks', label: 'Major Shocks' },
-                { key: 'all', label: 'All Rows' },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.key}
-                type="button"
-                onClick={() => onChangeSignalMode(opt.key)}
-                className={`px-2 py-1 font-medium rounded-md transition-colors whitespace-nowrap ${
-                  signalMode === opt.key
-                    ? 'bg-surface text-ink shadow-xs'
-                    : 'text-muted hover:text-ink'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-
+        <div className="flex flex-wrap items-center justify-end gap-2 ml-auto">
           {/* Chart / Feed switcher */}
-          <div className="inline-flex items-center p-0.5 bg-raised rounded-lg">
+          <div className="inline-flex items-center p-0.5 bg-raised rounded-lg" aria-label="Chart or feed">
             <button
               type="button"
               onClick={() => onChangeOrientation('horizontal')}
@@ -557,31 +436,13 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
               Feed
             </button>
           </div>
+          {filtersMenu}
         </div>
       </div>
 
-      {/* In-Chart Search & Storyline Crux Lenses (Directly accessible inside Chart View!) */}
-      <div className="px-4 py-2.5 border-b border-line bg-surface space-y-2">
+      {/* Chart search and zoom tools stay with the chart, below the landing title and network. */}
+      <div className="px-4 py-2 border-b border-line bg-surface">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          {/* Storyline Lenses */}
-          <div className="flex flex-wrap items-center gap-1">
-            {STORYLINE_LENSES.map((lens) => (
-              <button
-                key={lens.id}
-                type="button"
-                onClick={() => onChangeStorylineLens(lens.id)}
-                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                  storylineLens === lens.id
-                    ? 'bg-brand text-white border border-brand-border'
-                    : 'bg-raised text-ink hover:bg-raised'
-                }`}
-              >
-                {lens.shortLabel}
-              </button>
-            ))}
-          </div>
-
-          {/* Direct Chart Search Box (understands cryptography, RSA, RSI, encryption, quantum, AI, Fed, etc.) */}
           <div className="flex items-center gap-1.5 flex-1 min-w-[210px] max-w-xs">
             <div className="relative flex-1">
               <Search className="w-3.5 h-3.5 text-muted absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -590,6 +451,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                 value={searchQuery}
                 onChange={(e) => onChangeSearchQuery(e.target.value)}
                 placeholder="Filter chart: cryptography, RSA, AI, Fed..."
+                aria-label="Filter chart"
                 className="w-full pl-8 pr-7 py-1 text-xs bg-inset border border-line rounded-md text-ink placeholder:text-muted focus:outline-none focus:bg-surface focus:border-brand-border"
               />
               {searchQuery && (
@@ -612,55 +474,6 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                 Zoom ({events.length})
               </button>
             )}
-          </div>
-        </div>
-
-        {/* Crux Summary Strip when a specific Storyline Lens is active */}
-        {storylineLens !== 'all' && (
-          <div className="p-3 rounded-lg bg-inset border border-line space-y-1.5">
-            <div className="flex items-start justify-between gap-2">
-              <p className="text-xs font-semibold text-ink leading-snug">
-                {activeLens.cruxHeadline}
-              </p>
-              <button
-                type="button"
-                onClick={() => onChangeStorylineLens('all')}
-                className="text-[11px] font-medium text-muted hover:text-ink whitespace-nowrap"
-              >
-                Reset
-              </button>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-1">
-              {activeLens.cruxSteps.map((step, i) => (
-                <p key={i} className="text-[11.5px] text-ink leading-snug">
-                  <span className="font-mono font-semibold text-link mr-1.5">{i + 1}.</span>
-                  {step}
-                </p>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Range Presets + Chart Micro-Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-line">
-          <div className="flex flex-wrap items-center gap-1">
-            {timePresets.map((preset) => (
-              <button
-                key={preset.id}
-                type="button"
-                onClick={() => {
-                  setActivePresetId(preset.id);
-                  setCustomWindow(null);
-                }}
-                className={`px-2 py-1 text-[11.5px] font-medium rounded-md transition-colors whitespace-nowrap ${
-                  activePresetId === preset.id && !customWindow
-                    ? 'bg-brand text-white border border-brand-border'
-                    : 'text-muted hover:bg-raised hover:text-ink'
-                }`}
-              >
-                {preset.label}
-              </button>
-            ))}
           </div>
 
           {orientation === 'horizontal' && (
@@ -864,7 +677,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                 className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md bg-brand text-white border border-brand-border hover:bg-brand-hover whitespace-nowrap"
               >
                 <RotateCcw className="w-3 h-3" />
-                Back to Live BTC (Sep–{liveShortLabel})
+                Back to {windowLabel ?? landingWindowLabel}
               </button>
             </div>
           )}

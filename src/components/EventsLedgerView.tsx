@@ -21,6 +21,7 @@ export interface EventsLedgerViewProps {
   onSelectEvent: (id: string) => void;
   onSelectEntity: (name: string) => void;
   onToggleCompare: (id: string) => void;
+  filtersMenu?: React.ReactNode;
 }
 
 type SortKey = 'timestamp' | 'btcPrice' | 'move1h' | 'move24h' | 'severity';
@@ -34,6 +35,7 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
   onSelectEvent,
   onSelectEntity,
   onToggleCompare,
+  filtersMenu,
 }) => {
   const [sortKey, setSortKey] = useState<SortKey>('timestamp');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
@@ -151,14 +153,17 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
             All spreadsheet columns · timestamps displayed in {zoneLabel} · click any player to open network
           </p>
         </div>
-        <button
-          type="button"
-          onClick={exportCsv}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-ink bg-surface border border-line rounded-lg hover:bg-raised"
-        >
-          <Download className="w-3.5 h-3.5" />
-          Export CSV
-        </button>
+        <div className="flex flex-wrap items-center justify-end gap-2 ml-auto">
+          {filtersMenu}
+          <button
+            type="button"
+            onClick={exportCsv}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-ink bg-surface border border-line rounded-lg hover:bg-raised"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Export CSV
+          </button>
+        </div>
       </div>
 
       <div

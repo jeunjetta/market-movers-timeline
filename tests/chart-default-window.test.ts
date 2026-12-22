@@ -5,6 +5,7 @@ import {
   chartWindowIncludingEvent,
   defaultChartWindow,
   defaultLandingEventId,
+  formatChartWindowEtLabel,
   latestEventIdInWindow,
 } from '../src/lib/chart-default-window.js';
 import { addEasternDays, easternDayStart, easternParts } from '../src/lib/et-ticks.js';
@@ -45,6 +46,19 @@ describe('defaultChartWindow', () => {
     assert.equal(end?.day, 11);
     assert.equal(end?.zone, 'EDT');
     assert.notEqual(window.minMs, Date.UTC(2026, 8, 1));
+  });
+
+  it('labels the window from the frozen clock in US Eastern, not a hard-coded month', () => {
+    const winter = defaultChartWindow(Date.UTC(2026, 11, 22, 13, 46, 0));
+    const summer = defaultChartWindow(Date.UTC(2026, 6, 4, 16, 0, 0));
+    assert.equal(formatChartWindowEtLabel(winter), '15 Dec – 29 Dec 2026 ET');
+    assert.equal(formatChartWindowEtLabel(summer), '27 Jun – 11 Jul 2026 ET');
+    assert.equal(formatChartWindowEtLabel({ minMs: Number.NaN, maxMs: Number.NaN }), 'US Eastern window');
+  });
+
+  it('keeps a year-crossing window readable in ET', () => {
+    const window = defaultChartWindow(Date.UTC(2026, 11, 31, 17, 0, 0));
+    assert.equal(formatChartWindowEtLabel(window), '24 Dec 2026 – 7 Jan 2027 ET');
   });
 
   it('moves with the clock instead of staying on one month', () => {
@@ -100,14 +114,25 @@ describe('defaultLandingEventId', () => {
   const events = [
     { id: 'mov-20261203-nsa-cisa-oncd-joint', timestampMs: Date.UTC(2026, 11, 3, 16, 0, 0) },
     { id: 'mov-20261216-desk-note', timestampMs: Date.UTC(2026, 11, 16, 15, 0, 0) },
-    { id: 'mov-20261222-session-print', timestampMs: Date.UTC(2026, 11, 22, 14, 0, 0) },
+    { id: 'mov-20261222-session-print', timestampMs: Date.UTC(2026, 11, 22, 12, 0, 0) },
+    { id: 'mov-20261222-at-clock', timestampMs: CLOCK_MS },
     { id: 'mov-20261224-scheduled-catalyst', timestampMs: Date.UTC(2026, 11, 24, 15, 0, 0) },
     { id: 'mov-20270108-future-print', timestampMs: Date.UTC(2027, 0, 8, 15, 0, 0) },
   ];
 
-  it('selects the latest v3 mov- event inside the default window', () => {
-    assert.equal(defaultLandingEventId(events, CLOCK_MS), 'mov-20261224-scheduled-catalyst');
+  it('selects the latest v3 mov- event at or before the frozen clock', () => {
+    assert.equal(defaultLandingEventId(events, CLOCK_MS), 'mov-20261222-at-clock');
+    assert.notEqual(defaultLandingEventId(events, CLOCK_MS), 'mov-20261224-scheduled-catalyst');
     assert.equal(latestEventIdInWindow(events, window), 'mov-20261224-scheduled-catalyst');
+  });
+
+  it('falls back to the earliest upcoming event when the window has no past events', () => {
+    const upcomingOnly = [
+      { id: 'mov-20261224-scheduled-catalyst', timestampMs: Date.UTC(2026, 11, 24, 15, 0, 0) },
+      { id: 'mov-20261223-sooner', timestampMs: Date.UTC(2026, 11, 23, 15, 0, 0) },
+      { id: 'mov-20270108-future-print', timestampMs: Date.UTC(2027, 0, 8, 15, 0, 0) },
+    ];
+    assert.equal(defaultLandingEventId(upcomingOnly, CLOCK_MS), 'mov-20261223-sooner');
   });
 
   it('does not select an event that sits outside the default window', () => {
@@ -128,11 +153,17 @@ describe('defaultLandingEventId', () => {
   });
 
   it('skips a non-finite timestamp and keeps the higher id on a tie', () => {
-    const tied = [
+    const tiedPast = [
       { id: 'mov-a', timestampMs: Date.UTC(2026, 11, 22, 12, 0, 0) },
       { id: 'mov-b', timestampMs: Date.UTC(2026, 11, 22, 12, 0, 0) },
       { id: 'mov-bad', timestampMs: Number.NaN },
     ];
-    assert.equal(latestEventIdInWindow(tied, window), 'mov-b');
+    const tiedUpcoming = [
+      { id: 'mov-c', timestampMs: Date.UTC(2026, 11, 23, 15, 0, 0) },
+      { id: 'mov-d', timestampMs: Date.UTC(2026, 11, 23, 15, 0, 0) },
+    ];
+    assert.equal(latestEventIdInWindow(tiedPast, window), 'mov-b');
+    assert.equal(defaultLandingEventId(tiedPast, CLOCK_MS), 'mov-b');
+    assert.equal(defaultLandingEventId(tiedUpcoming, CLOCK_MS), 'mov-d');
   });
 });

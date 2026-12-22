@@ -1,11 +1,13 @@
 /**
- * P0 privacy guard (#1, #138).
+ * P0 privacy guard (#1, #163).
  *
  * Hard-block only email addresses, crypto wallet addresses, private keys,
- * Luhn-valid card numbers, and IBAN-like account strings. Text is NFKC-
- * normalised and invisible characters are stripped before matching.
+ * BIP39 seed phrases, Luhn-valid card numbers, and IBAN-like account strings.
+ * Text is NFKC-normalised and invisible characters are stripped before matching.
  * Everything else passes.
  */
+
+import { BIP39_ENGLISH } from './bip39-english.js';
 
 export type PrivacyCheckOptions = {
   /** Lowercased institution names from the actors tab, plus any caller-supplied names. */
@@ -53,7 +55,8 @@ const BLOCK_PRIVATE_KEY_WIF = /\b(?:5[HJK][1-9A-HJ-NP-Za-km-z]{49}|[KL][1-9A-HJ-
 const BLOCK_PRIVATE_KEY_HEX =
   /\b(?:private[- ]?keys?|privkeys?|secret[- ]?keys?)\b.{0,48}\b(?:0x)?[0-9a-fA-F]{64}\b|\b(?:0x)?[0-9a-fA-F]{64}\b.{0,48}\b(?:private[- ]?keys?|privkeys?|secret[- ]?keys?)\b/i;
 const CARD_CANDIDATE = /(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)/g;
-const IBAN_CANDIDATE = /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]){11,30}\b/gi;
+const IBAN_CANDIDATE = /\b[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]){11,30}\b/gi;
+const SEED_PHRASE_LENGTHS = new Set([12, 15, 18, 21, 24]);
 
 const INVISIBLE_CHARS = /[\u200B-\u200D\u2060\uFEFF\u00AD]/g;
 
@@ -139,26 +142,56 @@ function ibanChecksumValid(compact: string): boolean {
 function hasIban(text: string): boolean {
   IBAN_CANDIDATE.lastIndex = 0;
   for (const match of text.matchAll(IBAN_CANDIDATE)) {
-    const compact = match[0].replace(/ /g, '').toUpperCase();
+    const compact = match[0].replace(/[ -]/g, '').toUpperCase();
     if (ibanChecksumValid(compact)) return true;
+  }
+  return false;
+}
+
+/**
+ * 12/15/18/21/24 consecutive BIP39 words. Function words such as "the" and
+ * "of" are absent from the list, so ordinary market prose does not match.
+ */
+function hasSeedPhrase(text: string): boolean {
+  const words = text.toLowerCase().match(/[a-z]+/g) ?? [];
+  let run = 0;
+  for (const word of words) {
+    if (BIP39_ENGLISH.has(word)) {
+      run += 1;
+      if (SEED_PHRASE_LENGTHS.has(run)) return true;
+    } else {
+      run = 0;
+    }
   }
   return false;
 }
 
 function firstContentHit(text: string): PrivacyRuleHit | null {
   if (BLOCK_EMAIL.test(text)) return { rule: 'email', message: BLOCK_MESSAGE };
-  if (BLOCK_WALLET_ETH.test(text) || BLOCK_WALLET_BTC_BECH32.test(text) || BLOCK_WALLET_BTC_LEGACY.test(text)) {
+  if (
+    BLOCK_WALLET_ETH.test(text) ||
+    BLOCK_WALLET_BTC_BECH32.test(text) ||
+    BLOCK_WALLET_BTC_LEGACY.test(text)
+  ) {
     return { rule: 'wallet-address', message: BLOCK_MESSAGE };
   }
-  if (BLOCK_PRIVATE_KEY_PEM.test(text) || BLOCK_PRIVATE_KEY_WIF.test(text) || BLOCK_PRIVATE_KEY_HEX.test(text)) {
+  if (
+    BLOCK_PRIVATE_KEY_PEM.test(text) ||
+    BLOCK_PRIVATE_KEY_WIF.test(text) ||
+    BLOCK_PRIVATE_KEY_HEX.test(text)
+  ) {
     return { rule: 'private-key', message: BLOCK_MESSAGE };
   }
+  if (hasSeedPhrase(text)) return { rule: 'seed-phrase', message: BLOCK_MESSAGE };
   if (hasCardNumber(text)) return { rule: 'card-number', message: BLOCK_MESSAGE };
   if (hasIban(text)) return { rule: 'iban', message: BLOCK_MESSAGE };
   return null;
 }
 
-export function evaluatePrivacyFieldName(key: string, _options?: PrivacyCheckOptions): PrivacyEvaluation {
+export function evaluatePrivacyFieldName(
+  key: string,
+  _options?: PrivacyCheckOptions
+): PrivacyEvaluation {
   const hit = firstContentHit(normalizePrivacyText(key));
   if (!hit) return { block: null, warnings: [] };
   return {
@@ -167,7 +200,10 @@ export function evaluatePrivacyFieldName(key: string, _options?: PrivacyCheckOpt
   };
 }
 
-export function evaluatePrivacyContent(text: string, _options?: PrivacyCheckOptions): PrivacyEvaluation {
+export function evaluatePrivacyContent(
+  text: string,
+  _options?: PrivacyCheckOptions
+): PrivacyEvaluation {
   if (privacyInputExceedsBounds(text)) {
     return { block: { rule: 'input-bounds', message: BOUNDS_MESSAGE }, warnings: [] };
   }
@@ -214,15 +250,24 @@ export function evaluatePrivacyRow(
   return { block: null, warnings };
 }
 
-export function isPrivacyViolatingFieldName(key: string, options?: PrivacyCheckOptions): string | null {
+export function isPrivacyViolatingFieldName(
+  key: string,
+  options?: PrivacyCheckOptions
+): string | null {
   return evaluatePrivacyFieldName(key, options).block?.message ?? null;
 }
 
-export function isPrivacyViolatingContent(text: string, options?: PrivacyCheckOptions): string | null {
+export function isPrivacyViolatingContent(
+  text: string,
+  options?: PrivacyCheckOptions
+): string | null {
   return evaluatePrivacyContent(text, options).block?.message ?? null;
 }
 
-export function isPrivacyViolatingRow(row: Record<string, unknown>, options?: PrivacyCheckOptions): string | null {
+export function isPrivacyViolatingRow(
+  row: Record<string, unknown>,
+  options?: PrivacyCheckOptions
+): string | null {
   const evaluation = evaluatePrivacyRow(row, options);
   if (evaluation.warnings.length > 0) {
     logPrivacyWarnings(privacyRowId(row), evaluation.warnings);
@@ -230,7 +275,10 @@ export function isPrivacyViolatingRow(row: Record<string, unknown>, options?: Pr
   return evaluation.block?.message ?? null;
 }
 
-export function isPrivacyViolatingHeaders(headers: string[], options?: PrivacyCheckOptions): string | null {
+export function isPrivacyViolatingHeaders(
+  headers: string[],
+  options?: PrivacyCheckOptions
+): string | null {
   for (const header of headers) {
     const evaluation = evaluatePrivacyFieldName(header, options);
     if (evaluation.block) return evaluation.block.message;

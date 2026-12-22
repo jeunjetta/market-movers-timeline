@@ -39,7 +39,7 @@ The following data types are strictly prohibited from ingestion into `movers`, `
 - Personal notes or private commentary
 - Wallet addresses or account identifiers
 
-If a spreadsheet or import file contains rows with personal contact, wallet, key, or bank data, those rows must be filtered out before ingestion. The privacy guard in `server/privacy-guard.ts` rejects a row before any DuckDB write when a cell contains an email address (including fullwidth `＠`), a crypto wallet address, a private key, a Luhn-valid 13–19 digit card number, or an IBAN-like account string. Text is NFKC-normalised and zero-width characters are stripped before matching. Name-based trade wording, first-person holdings phrases, and third-person stops pass. Input longer than 100,000 characters, or with bracket nesting deeper than 32, is rejected as too long or complex to check. See `AGENTS.md` for the full privacy policy.
+If a spreadsheet or import file contains rows with personal contact, wallet, key, seed-phrase, or bank data, those rows must be filtered out before ingestion. The privacy guard in `server/privacy-guard.ts` rejects a row before any DuckDB write when a cell contains an email address (including fullwidth `＠`), a crypto wallet address, a private key, a 12/15/18/21/24-word BIP39 seed phrase, a Luhn-valid 13–19 digit card number, or an IBAN-like account string (spaces and hyphens allowed). Text is NFKC-normalised and zero-width characters are stripped before matching. Name-based trade wording, first-person holdings phrases, and third-person stops pass. Input longer than 100,000 characters, or with bracket nesting deeper than 32, is rejected as too long or complex to check. See `AGENTS.md` for the full privacy policy.
 
 ---
 

@@ -8,7 +8,7 @@
  * - Strict validation before any writes (rejects invalid rows with detailed errors)
  * - Variance shorthand parsing via `parseVarianceSeconds()`
  * - Logical FK integrity checks across the batch
- * - Privacy guardrail (P0): hard-blocks emails, wallet addresses, private keys, and bank or card numbers
+ * - Privacy guardrail (P0): hard-blocks emails, wallet addresses, private keys, seed phrases, and bank or card numbers
  * - Batch upserts into DuckDbStore
  * - Optional Google Sheet fetch (`fetchV2SheetTabs`) and `dryRun` (`importV2Sheet`)
  *

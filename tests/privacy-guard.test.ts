@@ -39,20 +39,30 @@ afterEach(async () => {
 function baseTabs(): V3TabData {
   return {
     actors: [
-      { id: 'act-fed', name: 'Federal Reserve', entity_type: 'regulator', credibility: 'high', created_by: '', staging: '', staging_note: '' },
+      {
+        id: 'act-fed',
+        name: 'Federal Reserve',
+        entity_type: 'regulator',
+        credibility: 'high',
+        created_by: '',
+        staging: '',
+        staging_note: '',
+      },
     ],
-    movers: [{
-      id: 'm-synth-1',
-      start_at: '2026-12-01T10:00:00Z',
-      short_text: 'Headline',
-      long_text: 'Details',
-      type: 'announcement',
-    }],
+    movers: [
+      {
+        id: 'm-synth-1',
+        start_at: '2026-12-01T10:00:00Z',
+        short_text: 'Headline',
+        long_text: 'Details',
+        type: 'announcement',
+      },
+    ],
   };
 }
 
 describe('privacy guard block rules', () => {
-  it('blocks wallet addresses, emails, private keys, cards, and IBANs', () => {
+  it('blocks wallet addresses, emails, private keys, seed phrases, cards, and IBANs', () => {
     for (const text of [
       'wallet 0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
       'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
@@ -68,7 +78,9 @@ describe('privacy guard block rules', () => {
     assert.equal(evaluatePrivacyContent('desk\u200b@example.com').block?.rule, 'email');
     assert.equal(evaluatePrivacyContent('desk@exam\u200bple.com').block?.rule, 'email');
     assert.equal(
-      evaluatePrivacyContent('-----BEGIN PRIVATE KEY-----\nMIIB synthetic\n-----END PRIVATE KEY-----').block?.rule,
+      evaluatePrivacyContent(
+        '-----BEGIN PRIVATE KEY-----\nMIIB synthetic\n-----END PRIVATE KEY-----'
+      ).block?.rule,
       'private-key'
     );
     assert.equal(
@@ -76,17 +88,38 @@ describe('privacy guard block rules', () => {
       'private-key'
     );
     assert.equal(
-      evaluatePrivacyContent('private key 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef').block?.rule,
+      evaluatePrivacyContent(
+        'private key 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+      ).block?.rule,
       'private-key'
     );
     assert.equal(evaluatePrivacyContent('card 4111111111111111').block?.rule, 'card-number');
     assert.equal(evaluatePrivacyContent('card 4111 1111 1111 1111').block?.rule, 'card-number');
     assert.equal(evaluatePrivacyContent('iban GB82WEST12345698765432').block?.rule, 'iban');
     assert.equal(evaluatePrivacyContent('iban GB82 WEST 1234 5698 7654 32').block?.rule, 'iban');
-    assert.match(isPrivacyViolatingContent('contact desk@example.com') ?? '', /personal portfolio\/trading data/);
+    assert.equal(evaluatePrivacyContent('iban GB82-WEST-1234-5698-7654-32').block?.rule, 'iban');
+    const seed12 =
+      'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+    const seed24 = `${'abandon '.repeat(23)}art`;
+    assert.equal(evaluatePrivacyContent(seed12).block?.rule, 'seed-phrase');
+    assert.equal(evaluatePrivacyContent(seed24).block?.rule, 'seed-phrase');
+    assert.equal(evaluatePrivacyContent(`note ${seed12}`).block?.rule, 'seed-phrase');
+    assert.equal(
+      evaluatePrivacyContent(
+        'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon'
+      ).block,
+      null
+    );
+    assert.match(
+      isPrivacyViolatingContent('contact desk@example.com') ?? '',
+      /personal portfolio\/trading data/
+    );
     assert.equal(evaluatePrivacyFieldName('desk@example.com').block?.rule, 'email');
     assert.match(isPrivacyViolatingFieldName('desk@example.com') ?? '', /personal trading data/);
-    assert.match(isPrivacyViolatingHeaders(['id', 'desk@example.com']) ?? '', /personal trading data/);
+    assert.match(
+      isPrivacyViolatingHeaders(['id', 'desk@example.com']) ?? '',
+      /personal trading data/
+    );
   });
 });
 
@@ -131,11 +164,16 @@ describe('privacy guard must-pass cases', () => {
       'card 4111111111111112',
       'iban GB82WEST12345698765433',
       'price 108247 BTC',
+      'On Tue 17 Nov, the analytics firm Glassnode said the price of Bitcoin was steady in the $62,000 to $66,000 range where recent buyers had bought in.',
     ];
     for (const text of notes) {
       const evaluation = evaluatePrivacyContent(text);
       assert.equal(evaluation.block, null, text);
-      assert.equal(evaluation.warnings.length, 0, `${text} warned: ${evaluation.warnings.map((w) => w.rule).join(',')}`);
+      assert.equal(
+        evaluation.warnings.length,
+        0,
+        `${text} warned: ${evaluation.warnings.map((w) => w.rule).join(',')}`
+      );
       assert.equal(isPrivacyViolatingContent(text), null, text);
     }
     assert.equal(evaluatePrivacyFieldName('stop_loss').block, null);
@@ -160,12 +198,14 @@ describe('privacy guard must-pass cases', () => {
       {
         id: 'mov-20261019-jpm-coin-jpmd-deposit',
         short_text: 'JPM Coin deposit token from JPMorgan goes live on Ethereum',
-        long_text: 'On Mon 19 Oct, JPMorgan made its JPM Coin deposit token, known as JPMD, available on the Ethereum blockchain, after first launching it on the Base network. A deposit token is a digital version of money held in a bank account, which big clients can use to move funds around the clock.',
+        long_text:
+          'On Mon 19 Oct, JPMorgan made its JPM Coin deposit token, known as JPMD, available on the Ethereum blockchain, after first launching it on the Base network. A deposit token is a digital version of money held in a bank account, which big clients can use to move funds around the clock.',
       },
       {
         id: 'mov-20261117-glassnode-capitulation-level',
         short_text: 'Glassnode: recent Bitcoin buyers hold firm between $62,000 and $66,000',
-        long_text: 'On Tue 17 Nov, the analytics firm Glassnode said the price of Bitcoin was steady in the $62,000 to $66,000 range where recent buyers had bought in. It noted the largest buy orders since August sitting at $60,000 and below, a sign of buyers waiting to step in.',
+        long_text:
+          'On Tue 17 Nov, the analytics firm Glassnode said the price of Bitcoin was steady in the $62,000 to $66,000 range where recent buyers had bought in. It noted the largest buy orders since August sitting at $60,000 and below, a sign of buyers waiting to step in.',
       },
     ];
     for (const row of rows) {
@@ -187,7 +227,10 @@ describe('privacy guard load path', () => {
     tabs.movers![0]!.long_text = 'contact desk@example.com';
     const result = await loadV3Tabs(conn, tabs);
     assert.equal(result.success, false);
-    assert.match(result.errors.map((error) => error.message).join('; '), /personal portfolio\/trading data/);
+    assert.match(
+      result.errors.map((error) => error.message).join('; '),
+      /personal portfolio\/trading data/
+    );
   });
 
   it('loads a named-person trade headline', async () => {

@@ -147,8 +147,8 @@ const WARN_BROKERAGE_MONEY =
 /** Bracketed numeric ids immediately before a trade verb, e.g. "(3350) bought 0.5 BTC". */
 const BLOCK_BRACKETED_ID_TRADE =
   /(?:\(|\[)\s*\d{2,}\s*(?:\)|\])\s+(?:bought|sold|holding)\s+\d+(?:,\d{3})*(?:\.\d+)?\s*(?:btc|eth|shares?|coins?|units?)\b/i;
-const BLOCK_WALLET_ETH = /\b0x[a-fA-F0-9]{40}\b/;
-const BLOCK_WALLET_BTC_BECH32 = /\bbc1[a-zA-HJ-NP-Z0-9]{39,59}\b/;
+const BLOCK_WALLET_ETH = /\b0x[a-fA-F0-9]{40}\b/i;
+const BLOCK_WALLET_BTC_BECH32 = /\bbc1[a-zA-HJ-NP-Z0-9]{39,59}\b/i;
 const BLOCK_WALLET_BTC_LEGACY = /\b[13][a-km-zA-HJ-NP-Z1-9]{25,34}\b/;
 /** ASCII `@` and fullwidth `＠`. */
 const BLOCK_EMAIL = /[A-Z0-9._%+-]+[@＠][A-Z0-9.-]+\.[A-Z]{2,}/i;
@@ -329,10 +329,26 @@ function firstHit(text: string, rules: Array<{ rule: string; pattern: RegExp }>)
   return null;
 }
 
+const INVISIBLE_CHARS = /[\u200B-\u200D\u2060\uFEFF\u00AD]/g;
+
+/** NFKC, then fold lookalike apostrophes. Invisible characters are removed separately. */
+function foldPrivacyMarks(text: string): string {
+  return text.normalize('NFKC').replace(/[\u02BC\u00B4]/g, "'");
+}
+
+/**
+ * Two readings of invisible characters: drop them, and treat them as a space.
+ * A zero-width space may sit inside a word (`sto\u200bp`) or stand in for a space (`my\u200bIBKR`).
+ */
+function privacyTextVariants(text: string): string[] {
+  const folded = foldPrivacyMarks(text);
+  const stripped = folded.replace(INVISIBLE_CHARS, '');
+  const spaced = folded.replace(INVISIBLE_CHARS, ' ');
+  return stripped === spaced ? [stripped] : [stripped, spaced];
+}
+
 function foldTradeText(text: string): string {
   return text
-    .normalize('NFKC')
-    .replace(/[\u200B-\u200D\uFEFF]/g, '')
     .replace(/\u0430/g, 'a')
     .replace(/\u0410/g, 'A');
 }
@@ -503,11 +519,17 @@ function subjectWords(segment: string): string[] {
   );
 }
 
-function singleSubjectIsPublicInstitution(segment: string, extra?: ReadonlySet<string>): boolean {
+function singleSubjectIsPublicInstitution(
+  segment: string,
+  extra?: ReadonlySet<string>,
+  tickers?: ReadonlySet<string>
+): boolean {
   const words = subjectWords(segment);
   if (words.length === 0) return false;
   if (institutionPhrase(words, extra)) return true;
-  if (words.length === 1 && ACTOR_TICKER_TOKEN.test(words[0]!)) return true;
+  if (words.length === 1 && tickers?.has(words[0]!.toUpperCase()) && ACTOR_TICKER_TOKEN.test(words[0]!.toUpperCase())) {
+    return true;
+  }
   return trailingInstitutionAfterLeadingPp(words, extra);
 }
 
@@ -518,14 +540,18 @@ function joinedSubjectParts(segment: string): string[] | null {
   return parts;
 }
 
-function subjectBeforeVerbIsPublicInstitution(textBefore: string, extra?: ReadonlySet<string>): boolean {
+function subjectBeforeVerbIsPublicInstitution(
+  textBefore: string,
+  extra?: ReadonlySet<string>,
+  tickers?: ReadonlySet<string>
+): boolean {
   const clause = stripTrailingCollectiveFillers(stripTradeSubjectFiller(clauseImmediatelyBefore(textBefore)));
   const segment = lastSubjectSegment(clause);
   const joined = joinedSubjectParts(segment);
   if (joined) {
-    return joined.length > 0 && joined.every((part) => singleSubjectIsPublicInstitution(part, extra));
+    return joined.length > 0 && joined.every((part) => singleSubjectIsPublicInstitution(part, extra, tickers));
   }
-  return singleSubjectIsPublicInstitution(segment, extra);
+  return singleSubjectIsPublicInstitution(segment, extra, tickers);
 }
 
 const PERSON_TITLES = new Set(['mr', 'mrs', 'ms', 'miss', 'dr']);
@@ -572,12 +598,16 @@ function segmentHasNamedPerson(segment: string, extra?: ReadonlySet<string>): bo
  * Warn when a bought/sold/holding quantity is attributed to a named person.
  * An organisation or ticker subject, including `Tesla (DAVE)`, stays a pass.
  */
-function namedPersonTrade(text: string, extra?: ReadonlySet<string>): boolean {
+function namedPersonTrade(
+  text: string,
+  extra?: ReadonlySet<string>,
+  tickers?: ReadonlySet<string>
+): boolean {
   const folded = foldTradeText(text);
   const matches = [...folded.matchAll(new RegExp(BOUGHT_SOLD_HOLDING_SOURCE, 'gi'))];
   for (const match of matches) {
     const before = folded.slice(0, match.index ?? 0);
-    if (subjectBeforeVerbIsPublicInstitution(before, extra)) continue;
+    if (subjectBeforeVerbIsPublicInstitution(before, extra, tickers)) continue;
     const clause = stripTrailingCollectiveFillers(stripTradeSubjectFiller(clauseImmediatelyBefore(before)));
     const segment = lastSubjectSegment(clause);
     const joined = joinedSubjectParts(segment);
@@ -653,21 +683,27 @@ export function evaluatePrivacyContent(text: string, options?: PrivacyCheckOptio
     return { block: { rule: 'input-bounds', message: BOUNDS_MESSAGE }, warnings: [] };
   }
 
-  const block = firstHit(text, [
-    ...BLOCK_CONTENT_RULES,
-    { rule: 'owner-named-money', pattern: ownerNamedMoneyPattern(ownerNamesFrom(options)) },
-  ]);
   const warnings: PrivacyRuleHit[] = [];
-  if (!block) {
+  const seenWarnings = new Set<string>();
+  for (const variant of privacyTextVariants(text)) {
+    const block = firstHit(variant, [
+      ...BLOCK_CONTENT_RULES,
+      { rule: 'owner-named-money', pattern: ownerNamedMoneyPattern(ownerNamesFrom(options)) },
+    ]);
+    if (block) return { block, warnings: [] };
     for (const { rule, pattern } of WARN_CONTENT_RULES) {
       pattern.lastIndex = 0;
-      if (pattern.test(text)) warnings.push({ rule, message: BLOCK_MESSAGE });
+      if (pattern.test(variant) && !seenWarnings.has(rule)) {
+        seenWarnings.add(rule);
+        warnings.push({ rule, message: BLOCK_MESSAGE });
+      }
     }
-    if (namedPersonTrade(text, options?.publicInstitutions)) {
+    if (namedPersonTrade(variant, options?.publicInstitutions, options?.publicTickers) && !seenWarnings.has('named-person-trade')) {
+      seenWarnings.add('named-person-trade');
       warnings.push({ rule: 'named-person-trade', message: BLOCK_MESSAGE });
     }
   }
-  return { block, warnings };
+  return { block: null, warnings };
 }
 
 export function privacyRowId(row: Record<string, unknown>): string {

@@ -107,6 +107,19 @@ describe('privacy guard block rules (#138)', () => {
     assert.equal(evaluatePrivacyContent('(3350) bought 0.5 BTC').block?.rule, 'bracketed-id-trade');
     assert.equal(evaluatePrivacyContent('[3350] sold 2 BTC').block?.rule, 'bracketed-id-trade');
     assert.equal(evaluatePrivacyContent('Tesla (3350) sold 2 BTC').block?.rule, 'bracketed-id-trade');
+    assert.equal(
+      evaluatePrivacyContent('wallet 0XAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA').block?.rule,
+      'wallet-address'
+    );
+    assert.equal(
+      evaluatePrivacyContent('BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4').block?.rule,
+      'wallet-address'
+    );
+    assert.equal(evaluatePrivacyContent('I\u200bbought 0.5 BTC').block?.rule, 'own-holdings');
+    assert.equal(evaluatePrivacyContent('my\u200bIBKR').block?.rule, 'brokerage-account');
+    assert.equal(evaluatePrivacyContent('my\u00ad IBKR').block?.rule, 'brokerage-account');
+    assert.equal(evaluatePrivacyContent('Karin\u02BCs IBKR').block?.rule, 'owner-named-money');
+    assert.equal(evaluatePrivacyContent('Karin\u02BCs holdings').block?.rule, 'owner-named-money');
   });
 
   it('blocks stop levels', () => {
@@ -171,6 +184,7 @@ describe('privacy guard must-pass cases (#138)', () => {
       'Tesla sold 2 BTC',
       'MicroStrategy bought 500 BTC',
       'Strategy (MSTR) bought 500 BTC',
+      'STRATEGY (MSTR) BOUGHT 500 BTC',
       "MicroStrategy's holdings",
       'Coinbase trading volume reaches new highs',
       'Example Insider, Chief Executive, sold 2 BTC according to the filing',
@@ -224,6 +238,8 @@ describe('privacy guard warn path (#138)', () => {
       { text: 'IBKR position closed', rule: 'brokerage-money' },
       { text: 'Dave at Tesla sold 2 BTC', rule: 'named-person-trade' },
       { text: 'Dave and Tesla sold 2 BTC', rule: 'named-person-trade' },
+      { text: 'DAVE AT TESLA SOLD 2 BTC', rule: 'named-person-trade' },
+      { text: 'DAVE SOLD 2 BTC', rule: 'named-person-trade' },
       { text: 'his stop at $41k', rule: 'third-person-stop' },
       { text: 'her stop at $41k', rule: 'third-person-stop' },
       { text: 'their stop at $41k', rule: 'third-person-stop' },

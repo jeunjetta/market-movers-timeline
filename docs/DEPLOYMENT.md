@@ -79,6 +79,20 @@ npm run reset:v3 -- --dir <folder> --db ./data/market_movers.duckdb
 npm run reset:v3 -- --dir <folder> --pending-csv pending.csv --no-price-bars
 ```
 
+### Option A6 — stored daily BTC-USD bar backfill (`npm run backfill:bars`)
+
+Inserts missing closed Coinbase `1d` BTC-USD candles into `price_bars` from 2026-09-01 UTC through the last completed UTC day. Today's open candle is not stored, because a row is never rewritten. Existing rows, `1h` bars, `6h` bars, and other symbols stay as they are. A second run inserts 0.
+
+`DUCKDB_PATH`, when set, selects that local file (or `:memory:`) and `MOTHERDUCK_TOKEN` is not used. With `DUCKDB_PATH` unset, `MOTHERDUCK_TOKEN` selects MotherDuck, and the script refuses to connect unless `--prod` is passed. The token is never printed. `--dry-run` prints `fetched`, `inserted`, and `skipped` without writing.
+
+```bash
+# Preview production. MOTHERDUCK_TOKEN must already be in the environment.
+env -u DUCKDB_PATH npm run backfill:bars -- --prod --dry-run
+
+# Write missing daily bars to production.
+env -u DUCKDB_PATH npm run backfill:bars -- --prod
+```
+
 ### Visitor auth (Clerk)
 
 Public `GET` routes and the timeline stay open with no login wall. `POST`, `PATCH`, and `DELETE` under `/api/market/*` require a verified Clerk session. Proposals, comments, and causal-link suggestions are stored in `pending_submissions` with the verified user id, email, name, and optional category. They do not change the published timeline. Import, sync, and reset still change the live dataset, and only for a signed-in account whose Clerk **public** metadata `role` is `operator` (set in the Clerk dashboard, not from the browser). `POST /api/v2/import` keeps its own `V2_IMPORT_ADMIN_TOKEN` check.

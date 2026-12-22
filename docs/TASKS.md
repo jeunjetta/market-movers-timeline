@@ -10,6 +10,7 @@
 - [x] Live SSE sync (`GET /api/market/stream`), `fs.watch` file reload, CSV/XLSX/JSON upload (Merge/Replace), and remote Auto-Sync Feed URL polling.
 - [x] Gemini online event research (`POST /api/market/research`) with Google Search grounding and 1-click add-to-graph with causal link suggestions.
 - [x] Multi-ticker cached price feed (#38): curated ticker registry (`GET /api/market/tickers`), `GET /api/market/prices` (Coinbase / Yahoo Finance / FRED `DGS10` fallback, single-flight cache, 24 h stale-on-error), and pure carry-forward % / point-delta rebase helpers (`src/lib/price-normalization.ts`). Chart wiring follows in #40/#41.
+- [x] **Stored daily BTC-USD backfill (#136)**: `npm run backfill:bars` inserts missing Coinbase `1d` candles from 2026-09-01 UTC through the last closed UTC day into `price_bars`. A second run inserts 0. Finer bars and other symbols stay unchanged. `DUCKDB_PATH` overrides `MOTHERDUCK_TOKEN`. MotherDuck requires `--prod`.
 
 ### Timeline, Graph & UI
 

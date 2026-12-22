@@ -297,8 +297,9 @@ test('Range Occurred hides upcoming rows', async ({ page }) => {
 });
 
 test('plain / selects the latest event at or before the page-load clock', async ({ page }) => {
-  await expect(page.getByRole('heading', { level: 2, name: /Latest session print/ })).toBeVisible();
-  await expect(page).toHaveURL(/[?&]event=m-now(?:&|$)/);
+  await expect(page.getByRole('heading', { level: 2, name: /Quiet ETF outflow print/ })).toBeVisible();
+  await expect(page).toHaveURL(/[?&]event=m-now-quiet(?:&|$)/);
+  await expect(page.getByRole('heading', { level: 2, name: /Latest session print/ })).toHaveCount(0);
   await expect(page.getByRole('heading', { level: 2, name: /Scheduled catalyst in the coming week/ })).toHaveCount(0);
   await expect(page.getByRole('heading', { level: 2, name: /NSA\/CISA\/ONCD/ })).toHaveCount(0);
 
@@ -306,7 +307,7 @@ test('plain / selects the latest event at or before the page-load clock', async 
   await expect(chart).toBeVisible();
   const minMs = Number(await chart.getAttribute('data-min-ms'));
   const maxMs = Number(await chart.getAttribute('data-max-ms'));
-  const latestPastMs = E2E_CLOCK_MS - 6 * 3_600_000;
+  const latestPastMs = E2E_CLOCK_MS - 1 * 3_600_000;
   const upcomingMs = E2E_CLOCK_MS + 48 * 3_600_000;
   expect(latestPastMs).toBeGreaterThanOrEqual(minMs);
   expect(latestPastMs).toBeLessThanOrEqual(E2E_CLOCK_MS);
@@ -330,6 +331,7 @@ test('plain / selects the earliest upcoming event when the window has no past ev
   ).toBeVisible();
   await expect(page).toHaveURL(/[?&]event=m-now-past(?:&|$)/);
   await expect(page.getByRole('heading', { level: 2, name: /Latest session print/ })).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 2, name: /Quiet ETF outflow print/ })).toHaveCount(0);
 });
 
 test('plain / selects nothing when the default window is empty', async ({ page }) => {
@@ -351,6 +353,79 @@ test('plain / selects nothing when the default window is empty', async ({ page }
   const maxMs = Number(await chart.getAttribute('data-max-ms'));
   expect(minMs).toBeGreaterThan(Date.UTC(2030, 5, 1));
   expect(maxMs).toBeLessThan(Date.UTC(2030, 6, 1));
+});
+
+async function readWindowMs(locator: { getAttribute: (name: string) => Promise<string | null> }) {
+  return {
+    minMs: Number(await locator.getAttribute('data-min-ms')),
+    maxMs: Number(await locator.getAttribute('data-max-ms')),
+  };
+}
+
+test('network window matches the chart window on / and stays off Sep/Oct', async ({ page }) => {
+  const graph = graphSection(page);
+  const chart = timelineSection(page).getByTestId('price-chart-canvas');
+  const network = page.getByTestId('causal-network');
+  await expect(chart).toBeVisible();
+  await expect(network).toBeVisible();
+
+  const expected = defaultChartWindow(E2E_CLOCK_MS);
+  const chartWin = await readWindowMs(chart);
+  const networkWin = await readWindowMs(network);
+  expect(Math.abs(chartWin.minMs - expected.minMs)).toBeLessThan(1000);
+  expect(Math.abs(chartWin.maxMs - expected.maxMs)).toBeLessThan(1000);
+  expect(Math.abs(networkWin.minMs - chartWin.minMs)).toBeLessThan(1000);
+  expect(Math.abs(networkWin.maxMs - chartWin.maxMs)).toBeLessThan(1000);
+
+  await expect(network).toHaveAttribute('data-focus-event-id', 'm-now-quiet');
+  await expect(graph.getByTestId('network-focus-event')).toHaveAttribute('data-event-id', 'm-now-quiet');
+  await expect(graph.getByTestId('network-focus-event')).toContainText('Quiet ETF outflow print');
+  await expect(graph.getByText(/September desk note/)).toHaveCount(0);
+  await expect(graph.getByText(/US September CPI print/)).toHaveCount(0);
+  await expect(graph.locator('[data-event-id="m-sep-10"]')).toHaveCount(0);
+  await expect(graph.locator('[data-event-id="mov-20261014-us-sept-cpi-0"]')).toHaveCount(0);
+
+  const focusMs = Number(await graph.getByTestId('network-focus-event').getAttribute('data-event-ms'));
+  expect(focusMs).toBeGreaterThanOrEqual(networkWin.minMs);
+  expect(focusMs).toBeLessThanOrEqual(networkWin.maxMs);
+  expect(focusMs).toBeLessThanOrEqual(E2E_CLOCK_MS);
+});
+
+test('?event= centres the network window on the same span as the chart', async ({ page }) => {
+  await page.goto('about:blank');
+  await page.goto('/?event=mov-20261014-us-sept-cpi-0');
+  await expect(
+    page.getByRole('heading', { name: 'Coinbase BTC/USD Trend & Market Movers' })
+  ).toBeVisible();
+
+  const graph = graphSection(page);
+  const chart = timelineSection(page).getByTestId('price-chart-canvas');
+  const network = page.getByTestId('causal-network');
+  await expect(chart).toBeVisible();
+  await expect(network).toBeVisible();
+
+  const cpiMs = Date.parse('2026-10-14T12:30:00Z');
+  await expect
+    .poll(async () => {
+      const chartWin = await readWindowMs(chart);
+      const networkWin = await readWindowMs(network);
+      return (
+        Math.abs(networkWin.minMs - chartWin.minMs) < 1000 &&
+        Math.abs(networkWin.maxMs - chartWin.maxMs) < 1000 &&
+        chartWin.minMs <= cpiMs &&
+        chartWin.maxMs >= cpiMs
+      );
+    })
+    .toBe(true);
+
+  await expect(network).toHaveAttribute('data-focus-event-id', 'mov-20261014-us-sept-cpi-0');
+  await expect(graph.getByTestId('network-focus-event')).toHaveAttribute(
+    'data-event-id',
+    'mov-20261014-us-sept-cpi-0'
+  );
+  await expect(graph.getByTestId('network-focus-event')).toContainText('US September CPI print');
+  await expect(graph.getByText('Quiet ETF outflow print')).toHaveCount(0);
+  await expect(graph.locator('[data-event-id="m-now-quiet"]')).toHaveCount(0);
 });
 
 test('?event= still opens that event and centres the default window on it', async ({ page }) => {

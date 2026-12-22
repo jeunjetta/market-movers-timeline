@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Building2,
   Calendar,
@@ -29,6 +29,17 @@ import {
   formatShortDate,
 } from '../lib/graph-analytics';
 import { moverShortText, moverShortTooltip } from '../lib/mover-text';
+import {
+  cardTitleLineChars,
+  fitGraphViewBox,
+  truncateCardText,
+  wrapCardTitle,
+} from '../lib/graph-card-layout';
+import {
+  eventsInChartWindow,
+  includeSelectedWindowEvent,
+  networkFocusEventId,
+} from '../lib/graph-window';
 
 export type GraphScopeMode = 'ego' | 'entities' | 'chains';
 
@@ -47,6 +58,9 @@ export interface CausalGraphViewProps {
   onHoverEvent: (id: string | null) => void;
   compact?: boolean;
   filtersMenu?: React.ReactNode;
+  windowMinMs: number;
+  windowMaxMs: number;
+  clockMs: number;
 }
 
 interface PositionedCard {
@@ -121,30 +135,6 @@ function edgeStrokeColor(type: RelationType): string {
   }
 }
 
-function truncateText(text: string, maxChars: number): string {
-  if (text.length <= maxChars) return text;
-  return `${text.slice(0, maxChars - 1).trimEnd()}…`;
-}
-
-function wrapTwoLines(text: string, maxLineChars: number): [string, string | null] {
-  if (text.length <= maxLineChars) return [text, null];
-  const words = text.split(/\s+/);
-  let line1 = '';
-  let i = 0;
-  while (i < words.length) {
-    const candidate = line1 ? `${line1} ${words[i]}` : words[i]!;
-    if (candidate.length <= maxLineChars || !line1) {
-      line1 = candidate;
-      i++;
-    } else {
-      break;
-    }
-  }
-  const rest = words.slice(i).join(' ');
-  if (!rest) return [truncateText(line1, maxLineChars), null];
-  return [truncateText(line1, maxLineChars), truncateText(rest, maxLineChars)];
-}
-
 export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
   events,
   edges,
@@ -160,6 +150,9 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
   onHoverEvent,
   compact = false,
   filtersMenu,
+  windowMinMs,
+  windowMaxMs,
+  clockMs,
 }) => {
   const [scope, setScope] = useState<GraphScopeMode>('ego');
   const [showDates, setShowDates] = useState<boolean>(true);
@@ -171,8 +164,50 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
   const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(
     null
   );
+  const canvasRef = useRef<HTMLDivElement | null>(null);
+  const [canvasWidth, setCanvasWidth] = useState(880);
+  const narrow = canvasWidth > 0 && canvasWidth < 720;
 
-  const eventMap = useMemo(() => new Map(events.map((e) => [e.id, e])), [events]);
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (!el) return;
+    const sync = () => {
+      if (el.clientWidth > 0) setCanvasWidth(el.clientWidth);
+    };
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const windowedEvents = useMemo(() => {
+    const window = { minMs: windowMinMs, maxMs: windowMaxMs };
+    const inWindow = eventsInChartWindow(events, window);
+    return includeSelectedWindowEvent(inWindow, events, selectedEventId, window);
+  }, [events, windowMinMs, windowMaxMs, selectedEventId]);
+
+  const windowedEventIds = useMemo(
+    () => new Set(windowedEvents.map((event) => event.id)),
+    [windowedEvents]
+  );
+
+  const windowedEdges = useMemo(
+    () => edges.filter((edge) => windowedEventIds.has(edge.source) && windowedEventIds.has(edge.target)),
+    [edges, windowedEventIds]
+  );
+
+  const focusEventId = useMemo(
+    () =>
+      networkFocusEventId(
+        windowedEvents,
+        selectedEventId,
+        clockMs,
+        { minMs: windowMinMs, maxMs: windowMaxMs }
+      ),
+    [windowedEvents, selectedEventId, clockMs, windowMinMs, windowMaxMs]
+  );
+
+  const eventMap = useMemo(() => new Map(windowedEvents.map((e) => [e.id, e])), [windowedEvents]);
 
   const profileMap = useMemo(() => {
     const map = new Map<string, EntityProfile>();
@@ -185,7 +220,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
   // Count how many events reference each entity
   const entityEventCounts = useMemo(() => {
     const counts = new Map<string, MarketEventNode[]>();
-    for (const ev of events) {
+    for (const ev of windowedEvents) {
       for (const ent of ev.entities) {
         const key = ent.toLowerCase();
         const list = counts.get(key) ?? [];
@@ -194,7 +229,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
       }
     }
     return counts;
-  }, [events]);
+  }, [windowedEvents]);
 
   const resetView = () => {
     setZoom(1);
@@ -232,8 +267,8 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
         kind: 'event',
         x,
         y,
-        w: isFocus ? 264 : 244,
-        h: isFocus ? 88 : 80,
+        w: isFocus ? 300 : 280,
+        h: isFocus ? 92 : 84,
         title: moverShortText(ev),
         subtitle: footerParts.join(' · '),
         metaRight:
@@ -276,10 +311,10 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
         kind: 'entity',
         x,
         y,
-        w: isFocus ? 248 : 226,
+        w: isFocus ? 268 : 248,
         h: isFocus ? 78 : 70,
         title: prof?.name ?? name,
-        subtitle: prof?.role ? truncateText(prof.role, 32) : dateRange,
+        subtitle: prof?.role ? truncateCardText(prof.role, cardTitleLineChars(isFocus ? 268 : 248, 9.5)) : dateRange,
         metaRight: `${evCount} ev`,
         metaRightTone: 'neutral',
         accentColor: st.color,
@@ -291,7 +326,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
     };
 
     const makeDateCard = (dateStr: string, x: number, y: number, isFocus = false): PositionedCard => {
-      const sameDayCount = events.filter((e) => eventEasternDate(e) === dateStr).length;
+      const sameDayCount = windowedEvents.filter((e) => eventEasternDate(e) === dateStr).length;
       return {
         id: `date:${dateStr}`,
         kind: 'date',
@@ -391,7 +426,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
       // Mode 1B: Focused on a Date Node
       if (selectedDate) {
         const focusCard = registerCard(makeDateCard(selectedDate, centerX, centerY, true));
-        const dayEvents = events
+        const dayEvents = windowedEvents
           .filter((e) => eventEasternDate(e) === selectedDate)
           .sort((a, b) => a.timestampMs - b.timestampMs);
 
@@ -437,10 +472,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
       }
 
       // Mode 1C: Focused on an Event (Default!)
-      const focusEv =
-        (selectedEventId ? eventMap.get(selectedEventId) : null) ??
-        events.find((e) => severityRank(e.severity) >= 5) ??
-        events[0];
+      const focusEv = focusEventId ? eventMap.get(focusEventId) ?? null : null;
 
       if (!focusEv) {
         return { cards: [], cardEdges: [], canvasW: 960, canvasH: 480 };
@@ -449,10 +481,10 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
       const focusCard = registerCard(makeEventCard(focusEv, centerX, centerY, true));
 
       // Collect left-side nodes: Upstream causal events + Date Node (if enabled)
-      const upstreamEdges = edges.filter(
+      const upstreamEdges = windowedEdges.filter(
         (ed) => ed.target === focusEv.id && eventMap.has(ed.source)
       );
-      const downstreamEdges = edges.filter(
+      const downstreamEdges = windowedEdges.filter(
         (ed) => ed.source === focusEv.id && eventMap.has(ed.target)
       );
 
@@ -461,7 +493,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
       const inferredNext: MarketEventNode[] = [];
       if (upstreamEdges.length === 0 && downstreamEdges.length === 0) {
         const focusEntSet = new Set(focusEv.entities.map((e) => e.toLowerCase()));
-        const related = events.filter(
+        const related = windowedEvents.filter(
           (other) =>
             other.id !== focusEv.id &&
             other.entities.some((ent) => focusEntSet.has(ent.toLowerCase()))
@@ -653,11 +685,14 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
         activeEntityNames.add(rel.sourceEntity);
         activeEntityNames.add(rel.targetEntity);
       }
-      // Also include top event entities with >= 3 events
+      // Windowed events rarely reach three links, so include every entity on a visible event.
       for (const p of entityProfiles) {
-        if ((entityEventCounts.get(p.name.toLowerCase())?.length ?? 0) >= 3) {
+        if ((entityEventCounts.get(p.name.toLowerCase())?.length ?? 0) >= 1) {
           activeEntityNames.add(p.name);
         }
+      }
+      for (const ev of windowedEvents) {
+        for (const name of ev.entities) activeEntityNames.add(name);
       }
 
       const grouped: Record<EntityKind, string[]> = {
@@ -742,7 +777,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
     }
 
     // Scope 3: Causal Chains (Clean Left-to-Right Topological DAG of Confirmed Contagion Sequences!)
-    const causalEdges = edges.filter((e) => eventMap.has(e.source) && eventMap.has(e.target));
+    const causalEdges = windowedEdges.filter((e) => eventMap.has(e.source) && eventMap.has(e.target));
     const involvedIds = new Set<string>();
     for (const e of causalEdges) {
       involvedIds.add(e.source);
@@ -784,7 +819,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
       const list = byCol.get(colKey)!;
       const x = 175 + cIdx * colSpacing;
       list.forEach((ev, rIdx) => {
-        const isFocus = ev.id === selectedEventId;
+        const isFocus = ev.id === focusEventId;
         registerCard(makeEventCard(ev, x, 80 + rIdx * rowSpacing, isFocus));
       });
     });
@@ -814,11 +849,12 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
     };
   }, [
     scope,
-    events,
-    edges,
+    windowedEvents,
+    windowedEdges,
     entityProfiles,
     entityRelations,
     selectedEventId,
+    focusEventId,
     selectedEntityName,
     selectedDate,
     showDates,
@@ -828,6 +864,29 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
     profileMap,
     entityEventCounts,
   ]);
+
+  const placed = useMemo(() => {
+    if (!narrow || layout.cards.length === 0) return layout;
+    const cards = layout.cards.map((card) => ({ ...card }));
+    const byId = new Map(cards.map((card) => [card.id, card]));
+    const sorted = [...cards].sort((a, b) => a.x - b.x || a.y - b.y);
+    let y = 64;
+    for (const card of sorted) {
+      card.x = 220;
+      card.y = y + card.h / 2;
+      y += card.h + 28;
+    }
+    return {
+      cards,
+      cardEdges: layout.cardEdges.map((edge) => ({
+        ...edge,
+        from: byId.get(edge.from.id) ?? edge.from,
+        to: byId.get(edge.to.id) ?? edge.to,
+      })),
+      canvasW: 440,
+      canvasH: Math.max(220, y + 24),
+    };
+  }, [layout, narrow]);
 
   // Compute crisp non-overlapping bezier path between card edges
   const renderEdgePath = (edge: PositionedEdge) => {
@@ -864,12 +923,24 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
     }
   };
 
-  const viewH = compact ? 430 : 540;
+  const viewBox = useMemo(
+    () => fitGraphViewBox(placed.cards, placed.canvasW, placed.canvasH),
+    [placed.cards, placed.canvasW, placed.canvasH]
+  );
+  const maxCanvasH = compact ? 430 : 560;
+  const fittedH = viewBox.w > 0 ? (canvasWidth * viewBox.h) / viewBox.w : maxCanvasH;
+  const viewH = Math.max(narrow ? 280 : 220, Math.min(maxCanvasH, Math.round(fittedH)));
+  const viewCx = viewBox.x + viewBox.w / 2;
+  const viewCy = viewBox.y + viewBox.h / 2;
 
   return (
     <section
       className="flex flex-col bg-surface border border-line rounded-xl overflow-hidden"
-      style={{ minHeight: compact ? 560 : 680 }}
+      style={{ minHeight: compact ? undefined : 680 }}
+      data-testid="causal-network"
+      data-min-ms={Math.round(windowMinMs)}
+      data-max-ms={Math.round(windowMaxMs)}
+      data-focus-event-id={focusEventId ?? ''}
     >
       {/* Institutional Graph Header */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 border-b border-line bg-inset">
@@ -886,7 +957,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
                   : 'Click any event, person, organisation, or date card to re-center'
               : scope === 'entities'
                 ? `${entityProfiles.length} tracked players · ${entityRelations.length} org/acquaintance links`
-                : `${edges.length} confirmed causal links across event sequences`}
+                : `${windowedEdges.length} confirmed causal links across event sequences`}
           </p>
         </div>
 
@@ -1054,6 +1125,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
 
       {/* Crisp Pan & Zoom Architectural SVG Canvas */}
       <div
+        ref={canvasRef}
         className="relative w-full overflow-hidden bg-inset cursor-grab active:cursor-grabbing select-none"
         style={{ height: `${viewH}px` }}
         onMouseDown={(e) => {
@@ -1081,9 +1153,10 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
         <svg
           width="100%"
           height="100%"
-          viewBox={`0 0 ${layout.canvasW} ${layout.canvasH}`}
+          viewBox={`${viewBox.x} ${viewBox.y} ${viewBox.w} ${viewBox.h}`}
           preserveAspectRatio="xMidYMid meet"
           className="block"
+          data-testid="causal-network-canvas"
         >
           <defs>
             {/* Subtle architectural dot grid */}
@@ -1125,13 +1198,19 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
             </marker>
           </defs>
 
-          <rect x="0" y="0" width={layout.canvasW} height={layout.canvasH} fill="url(#archGrid)" />
+          <rect
+            x={viewBox.x}
+            y={viewBox.y}
+            width={viewBox.w}
+            height={viewBox.h}
+            fill="url(#archGrid)"
+          />
 
           <g
-            transform={`translate(${(layout.canvasW / 2) * (1 - zoom) + pan.x}, ${(layout.canvasH / 2) * (1 - zoom) + pan.y}) scale(${zoom})`}
+            transform={`translate(${viewCx * (1 - zoom) + pan.x}, ${viewCy * (1 - zoom) + pan.y}) scale(${zoom})`}
           >
             {/* Column Headers in Entities mode */}
-            {scope === 'entities' && (
+            {scope === 'entities' && !narrow && (
               <g pointerEvents="none" className="font-mono text-[10px] uppercase tracking-wider fill-muted">
                 <text x={165} y={26} textAnchor="middle">
                   People & Figures
@@ -1146,7 +1225,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
             )}
 
             {/* Edges */}
-            {layout.cardEdges.map((edge) => {
+            {placed.cardEdges.map((edge) => {
               const { d, midX, midY } = renderEdgePath(edge);
               const isHighlighted =
                 hoveredEdgeId === edge.id ||
@@ -1164,9 +1243,10 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
                 : undefined;
 
               const showLabel =
-                scope === 'ego' ||
-                hoveredEdgeId === edge.id ||
-                (scope === 'entities' && (edge.from.isFocus || edge.to.isFocus));
+                !narrow &&
+                (scope === 'ego' ||
+                  hoveredEdgeId === edge.id ||
+                  (scope === 'entities' && (edge.from.isFocus || edge.to.isFocus)));
 
               return (
                 <g
@@ -1200,7 +1280,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
                         strokeLinejoin: 'round',
                       }}
                     >
-                      {truncateText(edge.label, 22)}
+                      {truncateCardText(edge.label, 22)}
                     </text>
                   )}
                 </g>
@@ -1208,11 +1288,11 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
             })}
 
             {/* Architectural Cards (Zero Overlapping Circles!) */}
-            {layout.cards.map((card) => {
+            {placed.cards.map((card) => {
               const left = card.x - card.w / 2;
               const top = card.y - card.h / 2;
               const isHovered = card.kind === 'event' && hoveredEventId === card.id;
-              const [line1, line2] = wrapTwoLines(card.title, card.isFocus ? 32 : 29);
+              const [line1, line2] = wrapCardTitle(card.title, cardTitleLineChars(card.w));
 
               const cardBg =
                 card.isFocus
@@ -1237,8 +1317,18 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
                 <g
                   key={card.id}
                   className="cursor-pointer"
-                  data-testid={card.kind === 'date' ? 'date-node' : undefined}
+                  data-testid={
+                    card.kind === 'date'
+                      ? 'date-node'
+                      : card.kind === 'event'
+                        ? card.isFocus
+                          ? 'network-focus-event'
+                          : 'network-event'
+                        : undefined
+                  }
                   data-date={card.kind === 'date' ? card.dateStr : undefined}
+                  data-event-id={card.kind === 'event' ? card.id : undefined}
+                  data-event-ms={card.kind === 'event' ? card.eventRef?.timestampMs : undefined}
                   onMouseEnter={() => {
                     if (card.kind === 'event') onHoverEvent(card.id);
                   }}
@@ -1348,19 +1438,17 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
                     y={top + card.h - 10}
                     className="font-mono text-[9.5px] fill-muted"
                   >
-                    {truncateText(card.subtitle, card.isFocus ? 36 : 33)}
+                    {truncateCardText(card.subtitle, cardTitleLineChars(card.w, 9.5))}
                   </text>
                 </g>
               );
             })}
           </g>
         </svg>
-
-        {/* Bottom-left helper chip */}
-        <div className="pointer-events-none absolute bottom-2.5 left-3 flex items-center gap-2 text-[11px] text-muted bg-surface/90 backdrop-blur-xs border border-line rounded-md px-2.5 py-1">
-          <User className="w-3 h-3 text-link" />
-          <span>Click any card to pivot network · Drag canvas to pan</span>
-        </div>
+      </div>
+      <div className="flex items-center gap-2 px-3 py-2 text-[11px] text-muted border-t border-line bg-surface">
+        <User className="w-3 h-3 text-link" />
+        <span>Click any card to pivot network · Drag canvas to pan</span>
       </div>
     </section>
   );

@@ -33,6 +33,11 @@ import {
   defaultLandingEventId,
   formatChartWindowEtLabel,
 } from './lib/chart-default-window';
+import {
+  eventsInChartWindow,
+  includeSelectedWindowEvent,
+  networkChartWindow,
+} from './lib/graph-window';
 import { readSelectedEventId, withEventSearch } from './lib/comment-draft';
 import { connectDatasetStream } from './lib/dataset-stream';
 import { isChartV2Search } from './lib/chart-v2-flag';
@@ -261,6 +266,29 @@ export default function App() {
     return deepLinkTimestampMs == null ? base : chartWindowIncludingEvent(base, deepLinkTimestampMs);
   }, [clockMs, deepLinkTimestampMs]);
   const landingWindowLabel = useMemo(() => formatChartWindowEtLabel(landingWindow), [landingWindow]);
+  const networkWindow = useMemo(
+    () => networkChartWindow(landingWindow, selectedEvent?.timestampMs ?? null),
+    [landingWindow, selectedEvent]
+  );
+  const networkEvents = useMemo(() => {
+    const windowed = eventsInChartWindow(filteredEvents, networkWindow);
+    return includeSelectedWindowEvent(
+      windowed,
+      dataset?.events ?? [],
+      selectedEventId,
+      networkWindow
+    );
+  }, [filteredEvents, networkWindow, dataset, selectedEventId]);
+  const networkEventIdSet = useMemo(
+    () => new Set(networkEvents.map((event) => event.id)),
+    [networkEvents]
+  );
+  const networkEdges = useMemo(() => {
+    if (!dataset) return [];
+    return dataset.edges.filter(
+      (edge) => networkEventIdSet.has(edge.source) && networkEventIdSet.has(edge.target)
+    );
+  }, [dataset, networkEventIdSet]);
   const assetOptions = useMemo(() => {
     const tickers = new Set<string>(['BTC/USD']);
     for (const event of dataset?.events ?? []) {
@@ -606,8 +634,8 @@ export default function App() {
               <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
                 <div className="xl:col-span-8 min-w-0 space-y-4">
                   <CausalGraphView
-                    events={filteredEvents}
-                    edges={filteredEdges}
+                    events={networkEvents}
+                    edges={networkEdges}
                     entityProfiles={dataset.entityProfiles}
                     entityRelations={dataset.entityRelations}
                     selectedEventId={selectedEventId}
@@ -618,6 +646,9 @@ export default function App() {
                     onSelectEntity={handleSelectEntity}
                     onSelectDate={handleSelectDate}
                     onHoverEvent={setHoveredEventId}
+                    windowMinMs={networkWindow.minMs}
+                    windowMaxMs={networkWindow.maxMs}
+                    clockMs={clockMs}
                     compact
                   />
 
@@ -760,8 +791,8 @@ export default function App() {
               <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
                 <div className="xl:col-span-8 min-w-0">
                   <CausalGraphView
-                    events={filteredEvents}
-                    edges={filteredEdges}
+                    events={networkEvents}
+                    edges={networkEdges}
                     entityProfiles={dataset.entityProfiles}
                     entityRelations={dataset.entityRelations}
                     selectedEventId={selectedEventId}
@@ -772,6 +803,9 @@ export default function App() {
                     onSelectEntity={handleSelectEntity}
                     onSelectDate={handleSelectDate}
                     onHoverEvent={setHoveredEventId}
+                    windowMinMs={networkWindow.minMs}
+                    windowMaxMs={networkWindow.maxMs}
+                    clockMs={clockMs}
                     filtersMenu={filtersMenu}
                   />
                 </div>

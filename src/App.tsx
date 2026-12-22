@@ -1,7 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FileSpreadsheet, Globe, Plus, Search, X } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import {
-  CATEGORY_GROUPS,
   categoryMeta,
   isUpcomingStatus,
   type ConfidenceLevel,
@@ -14,14 +13,12 @@ import {
 } from './types/market-graph';
 import {
   discoverPotentialRelationships,
-  getDatasetSummaryStats,
   isEventMatchingSignal,
   isHiddenByCommentaryFilter,
   matchesEventSearch,
-  matchesStorylineLens,
   type SignalFilterMode,
-  type StorylineLensId,
 } from './lib/graph-analytics';
+import { ChartFiltersMenu } from './components/ChartFiltersMenu';
 import { MarketTimeline, type TimelineOrientation } from './components/MarketTimeline';
 import { CausalGraphView } from './components/CausalGraphView';
 import { EventDetailPanel } from './components/EventDetailPanel';
@@ -30,7 +27,12 @@ import { ResearchAndAddModal, type ModalTab } from './components/ResearchAndAddM
 import { LastUpdatedBadge } from './components/LastUpdatedBadge';
 import { VisitorAuthControls, VisitorMutationBridge } from './components/VisitorAuthControls';
 import { authorizedJsonHeaders, visitorWriteErrorMessage } from './lib/api-auth';
-import { defaultLandingEventId } from './lib/chart-default-window';
+import {
+  chartWindowIncludingEvent,
+  defaultChartWindow,
+  defaultLandingEventId,
+  formatChartWindowEtLabel,
+} from './lib/chart-default-window';
 import { readSelectedEventId, withEventSearch } from './lib/comment-draft';
 import { connectDatasetStream } from './lib/dataset-stream';
 import { isChartV2Search } from './lib/chart-v2-flag';
@@ -73,16 +75,18 @@ export default function App() {
   }, []);
   const primaryNavRef = useRef<HTMLElement | null>(null);
   const [timelineOrientation, setTimelineOrientation] = useState<TimelineOrientation>('horizontal');
-  const [timezone, setTimezone] = useState<DisplayTimezone>('ET');
+  const timezone: DisplayTimezone = 'ET';
 
   // Filters (default to Key Movers so running commentary & noisy rows stay hidden unless requested)
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [categoryGroup, setCategoryGroup] = useState<CategoryGroupKey>('all');
-  const [eventGroupId, setEventGroupId] = useState<string>('all');
+  const [eventGroupId] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-  const [signalMode, setSignalMode] = useState<SignalFilterMode>('movers');
-  const [hideCommentary, setHideCommentary] = useState(false);
-  const [storylineLens, setStorylineLens] = useState<StorylineLensId>('all');
+  const [signalMode] = useState<SignalFilterMode>('movers');
+  const [hideCommentary] = useState(false);
+  const [assetFilter, setAssetFilter] = useState('BTC/USD');
+  // Freeze the landing clock once so today ±7 days ET does not drift while the page stays open.
+  const [clockMs] = useState(() => Date.now());
 
   // Synchronized Selection across Timeline, Network Graph, Ledger & Inspector
   const [selectedEventId, setSelectedEventId] = useState<string | null>(() =>
@@ -102,10 +106,13 @@ export default function App() {
   const [modalTab, setModalTab] = useState<ModalTab>('research');
   const [actionNotice, setActionNotice] = useState<string | null>(null);
 
-  const pickDefaultEventId = useCallback((data: MarketGraphDataset): string | null => {
-    // Plain `/` loads select the latest event inside the US Eastern today ±7 day window.
-    return defaultLandingEventId(data.events);
-  }, []);
+  const pickDefaultEventId = useCallback(
+    (data: MarketGraphDataset): string | null => {
+      // Plain `/` uses the page-load clock: latest event at or before now, else earliest upcoming.
+      return defaultLandingEventId(data.events, clockMs);
+    },
+    [clockMs]
+  );
 
   // Apply a dataset from a fetch or an SSE push: keep the selection if it still exists
   const applyLiveDataset = useCallback(
@@ -192,32 +199,12 @@ export default function App() {
     );
   }, []);
 
-  const handleChangeStorylineLens = useCallback(
-    (lens: StorylineLensId) => {
-      setStorylineLens(lens);
-      if (!dataset) return;
-      if (lens === 'crypto-ai-scare') {
-        const anchor =
-          dataset.events.find((e) => /nsa\/cisa\/oncd/i.test(e.summary)) ??
-          dataset.events.find((e) => /41,?679/i.test(e.summary));
-        if (anchor) handleSelectEvent(anchor.id);
-      } else if (lens === 'nov-cascade') {
-        const anchor =
-          dataset.events.find((e) => /binance.*6\.3b/i.test(e.summary)) ??
-          dataset.events.find((e) => /jensen huang resigns/i.test(e.summary));
-        if (anchor) handleSelectEvent(anchor.id);
-      }
-    },
-    [dataset, handleSelectEvent]
-  );
-
-  // Filtered events (when user explicitly searches or picks a storyline lens, keep matching rows even if low-move)
+  // Filtered events (when user explicitly searches, keep matching rows even if low-move)
   const filteredEvents = useMemo(() => {
     if (!dataset) return [];
     const hasSearch = searchQuery.trim().length > 0;
     return dataset.events.filter((ev) => {
-      if (!matchesStorylineLens(ev, storylineLens)) return false;
-      if (!hasSearch && storylineLens === 'all' && !isEventMatchingSignal(ev, signalMode)) {
+      if (!hasSearch && !isEventMatchingSignal(ev, signalMode)) {
         return false;
       }
       if (isHiddenByCommentaryFilter(ev, hideCommentary)) return false;
@@ -232,9 +219,15 @@ export default function App() {
       }
       if (statusFilter === 'occurred' && isUpcomingStatus(ev.status)) return false;
       if (statusFilter === 'upcoming' && !isUpcomingStatus(ev.status)) return false;
+      if (assetFilter !== 'BTC/USD') {
+        const moves = ev.priceMoves ?? [];
+        if (!moves.some((move) => (move.ticker === 'BTC-USD' ? 'BTC/USD' : move.ticker) === assetFilter)) {
+          return false;
+        }
+      }
       return true;
     });
-  }, [dataset, categoryGroup, eventGroupId, statusFilter, searchQuery, signalMode, storylineLens, hideCommentary]);
+  }, [dataset, categoryGroup, eventGroupId, statusFilter, searchQuery, signalMode, hideCommentary, assetFilter]);
 
   const filteredEventIdSet = useMemo(
     () => new Set(filteredEvents.map((e) => e.id)),
@@ -263,7 +256,39 @@ export default function App() {
     return discoverPotentialRelationships(dataset.events, dataset.edges, selectedEventId);
   }, [dataset, selectedEventId]);
 
-  const summaryStats = useMemo(() => (dataset ? getDatasetSummaryStats(dataset) : null), [dataset]);
+  const landingWindow = useMemo(() => {
+    const base = defaultChartWindow(clockMs);
+    return deepLinkTimestampMs == null ? base : chartWindowIncludingEvent(base, deepLinkTimestampMs);
+  }, [clockMs, deepLinkTimestampMs]);
+  const landingWindowLabel = useMemo(() => formatChartWindowEtLabel(landingWindow), [landingWindow]);
+  const assetOptions = useMemo(() => {
+    const tickers = new Set<string>(['BTC/USD']);
+    for (const event of dataset?.events ?? []) {
+      for (const move of event.priceMoves ?? []) {
+        if (move.ticker) tickers.add(move.ticker === 'BTC-USD' ? 'BTC/USD' : move.ticker);
+      }
+    }
+    return [...tickers];
+  }, [dataset]);
+  const showUpcomingRange = useMemo(
+    () => (dataset?.events ?? []).some((event) => isUpcomingStatus(event.status)),
+    [dataset]
+  );
+  useEffect(() => {
+    if (!showUpcomingRange && statusFilter === 'upcoming') setStatusFilter('all');
+  }, [showUpcomingRange, statusFilter]);
+  const filtersMenu = (
+    <ChartFiltersMenu
+      range={statusFilter}
+      onRangeChange={setStatusFilter}
+      eventType={categoryGroup}
+      onEventTypeChange={setCategoryGroup}
+      asset={assetFilter}
+      assets={assetOptions}
+      onAssetChange={setAssetFilter}
+      showUpcoming={showUpcomingRange}
+    />
+  );
 
   // API Mutations
   const handleAddEvent = async (payload: {
@@ -484,7 +509,7 @@ export default function App() {
               <LastUpdatedBadge
                 meta={meta}
                 fallbackIso={dataset?.updatedAt}
-                className="hidden md:flex flex-col shrink-0 text-right"
+                className="hidden md:flex flex-col shrink-0 text-right min-h-8 min-w-[11.5rem]"
               />
               <VisitorAuthControls />
               <button
@@ -553,189 +578,17 @@ export default function App() {
       )}
 
       {/* Main Workspace */}
-      <main className="flex-1 max-w-[1600px] w-full min-w-0 mx-auto px-4 sm:px-6 py-4 space-y-4">
-        {/* Clean Workspace Filter & Action Strip */}
-        <div className="bg-surface border border-line rounded-xl px-4 py-3 flex flex-col gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            {/* Search Box */}
-            <div className="relative flex-1 min-w-[220px] max-w-md">
-              <Search className="w-3.5 h-3.5 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search cryptography, RSA, AI, Fed, Nvidia, hacks..."
-                className="w-full pl-8 pr-8 py-1.5 text-xs bg-inset border border-line rounded-lg text-ink placeholder:text-muted focus:outline-none focus:bg-surface focus:border-brand-border"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  aria-label="Clear search"
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted hover:text-ink"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-
-            {/* Dataset Summary Readout (clean plain text with middot separators) */}
-            {summaryStats && (
-              <div className="hidden xl:flex items-center gap-2 text-xs text-muted font-mono tabular-nums">
-                <span className="font-semibold text-ink">{filteredEvents.length} shown</span>
-                <span aria-hidden="true">/</span>
-                <span>{summaryStats.totalEvents} total</span>
-                <span aria-hidden="true">·</span>
-                <span>{summaryStats.uniqueEntities} players</span>
-                <span aria-hidden="true">·</span>
-                <span>{summaryStats.entityRelationsCount} org links</span>
-              </div>
-            )}
-
-            {/* Right Controls: Timezone + Web Research + Import */}
-            <div className="flex flex-wrap items-center gap-2">
-              <div
-                aria-label="Display timezone"
-                className="inline-flex items-center p-0.5 bg-raised rounded-lg text-[11px] font-mono"
-              >
-                {(['ET', 'UTC', 'AEDT'] as const).map((tz) => (
-                  <button
-                    key={tz}
-                    type="button"
-                    onClick={() => setTimezone(tz)}
-                    className={`px-2 py-1 rounded-md font-medium transition-colors ${
-                      timezone === tz
-                        ? 'bg-surface text-ink shadow-xs'
-                        : 'text-muted hover:text-ink'
-                    }`}
-                  >
-                    {tz === 'AEDT' ? 'Sydney' : tz}
-                  </button>
-                ))}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setModalTab('research');
-                  setModalOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-ink bg-surface border border-line rounded-lg hover:bg-raised whitespace-nowrap"
-              >
-                <Globe className="w-3.5 h-3.5 text-link" />
-                Web Search
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setModalTab('sync');
-                  setModalOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-ink bg-surface border border-line rounded-lg hover:bg-raised whitespace-nowrap"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-link" />
-                Import / Sync
-              </button>
-            </div>
-          </div>
-
-          {/* Category Group + Status Filter Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-line">
-            <div className="flex flex-wrap items-center gap-1">
-              {CATEGORY_GROUPS.map((grp) => (
-                <button
-                  key={grp.key}
-                  type="button"
-                  onClick={() => setCategoryGroup(grp.key)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                    categoryGroup === grp.key
-                      ? 'bg-brand text-white border border-brand-border'
-                      : 'text-muted hover:bg-raised hover:text-ink'
-                  }`}
-                >
-                  {grp.key !== 'all' && (
-                    <span
-                      className="w-1.5 h-1.5 rounded-full"
-                      style={{
-                        backgroundColor: categoryGroup === grp.key ? 'var(--chrome-on-brand)' : grp.color,
-                      }}
-                    />
-                  )}
-                  {grp.label}
-                </button>
-              ))}
-            </div>
-
-            {(dataset?.eventGroups?.length ?? 0) > 0 && (
-              <div className="flex flex-wrap items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => setEventGroupId('all')}
-                  className={`px-2.5 py-1 text-xs font-medium rounded-md whitespace-nowrap ${
-                    eventGroupId === 'all'
-                      ? 'bg-brand text-white border border-brand-border'
-                      : 'text-muted hover:bg-raised hover:text-ink'
-                  }`}
-                >
-                  All groups
-                </button>
-                {dataset?.eventGroups?.map((group) => (
-                  <button
-                    key={group.id}
-                    type="button"
-                    onClick={() => setEventGroupId(group.id)}
-                    className={`px-2.5 py-1 text-xs font-medium rounded-md whitespace-nowrap ${
-                      eventGroupId === group.id
-                        ? 'bg-brand text-white border border-brand-border'
-                        : 'text-muted hover:bg-raised hover:text-ink'
-                    }`}
-                  >
-                    {group.shortText}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center gap-1 text-xs">
-              <button
-                type="button"
-                onClick={() => setHideCommentary((hide) => !hide)}
-                aria-pressed={hideCommentary}
-                className={`px-2 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
-                  hideCommentary
-                    ? 'bg-brand text-white border border-brand-border'
-                    : 'text-muted hover:text-ink'
-                }`}
-              >
-                {hideCommentary ? 'Commentary hidden' : 'Hide commentary'}
-              </button>
-              {(
-                [
-                  { key: 'all', label: 'All Dates' },
-                  { key: 'occurred', label: 'Occurred' },
-                  { key: 'upcoming', label: 'Upcoming' },
-                ] as const
-              ).map((st) => (
-                <button
-                  key={st.key}
-                  type="button"
-                  onClick={() => setStatusFilter(st.key)}
-                  className={`px-2 py-1 rounded-md text-xs font-medium transition-colors ${
-                    statusFilter === st.key
-                      ? 'bg-raised text-ink font-semibold'
-                      : 'text-muted hover:text-ink'
-                  }`}
-                >
-                  {st.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
+      <main className="flex-1 max-w-[1600px] w-full min-w-0 mx-auto px-4 sm:px-6 py-4 space-y-3">
+        <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-ink">
+          Market Movers Timeline
+        </h1>
 
         {/* Loading / Error States */}
         {loading && (
-          <div className="bg-surface border border-line rounded-xl p-10 text-center text-sm text-muted">
+          <div
+            className="bg-surface border border-line rounded-xl p-10 text-center text-sm text-muted"
+            style={{ minHeight: 1100 }}
+          >
             Loading market timeline and entity graph...
           </div>
         )}
@@ -785,9 +638,6 @@ export default function App() {
                       prices={dataset.prices}
                       timezone={timezone}
                       signalMode={signalMode}
-                      onChangeSignalMode={setSignalMode}
-                      storylineLens={storylineLens}
-                      onChangeStorylineLens={handleChangeStorylineLens}
                       searchQuery={searchQuery}
                       onChangeSearchQuery={setSearchQuery}
                       selectedEventId={selectedEventId}
@@ -801,6 +651,9 @@ export default function App() {
                       onChangeOrientation={setTimelineOrientation}
                       compact
                       focusTimestampMs={deepLinkTimestampMs}
+                      clockMs={clockMs}
+                      filtersMenu={filtersMenu}
+                      windowLabel={landingWindowLabel}
                     />
                   )}
                 </div>
@@ -855,9 +708,6 @@ export default function App() {
                       prices={dataset.prices}
                       timezone={timezone}
                       signalMode={signalMode}
-                      onChangeSignalMode={setSignalMode}
-                      storylineLens={storylineLens}
-                      onChangeStorylineLens={handleChangeStorylineLens}
                       searchQuery={searchQuery}
                       onChangeSearchQuery={setSearchQuery}
                       selectedEventId={selectedEventId}
@@ -870,6 +720,9 @@ export default function App() {
                       orientation={timelineOrientation}
                       onChangeOrientation={setTimelineOrientation}
                       focusTimestampMs={deepLinkTimestampMs}
+                      clockMs={clockMs}
+                      filtersMenu={filtersMenu}
+                      windowLabel={landingWindowLabel}
                     />
                   )}
                 </div>
@@ -919,6 +772,7 @@ export default function App() {
                     onSelectEntity={handleSelectEntity}
                     onSelectDate={handleSelectDate}
                     onHoverEvent={setHoveredEventId}
+                    filtersMenu={filtersMenu}
                   />
                 </div>
                 <div className="xl:col-span-4 min-w-0 xl:sticky xl:top-18">
@@ -965,6 +819,7 @@ export default function App() {
                       handleSelectEntity(name);
                     }}
                     onToggleCompare={handleToggleCompare}
+                    filtersMenu={filtersMenu}
                   />
                 </div>
                 <div className="xl:col-span-4 min-w-0 xl:sticky xl:top-18">

@@ -46,6 +46,7 @@ export interface CausalGraphViewProps {
   onSelectDate: (date: string) => void;
   onHoverEvent: (id: string | null) => void;
   compact?: boolean;
+  filtersMenu?: React.ReactNode;
 }
 
 interface PositionedCard {
@@ -158,6 +159,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
   onSelectDate,
   onHoverEvent,
   compact = false,
+  filtersMenu,
 }) => {
   const [scope, setScope] = useState<GraphScopeMode>('ego');
   const [showDates, setShowDates] = useState<boolean>(true);
@@ -865,14 +867,17 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
   const viewH = compact ? 430 : 540;
 
   return (
-    <section className="flex flex-col bg-surface border border-line rounded-xl overflow-hidden">
+    <section
+      className="flex flex-col bg-surface border border-line rounded-xl overflow-hidden"
+      style={{ minHeight: compact ? 560 : 680 }}
+    >
       {/* Institutional Graph Header */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 border-b border-line bg-inset">
         <div className="min-w-0">
           <h2 className="text-sm font-semibold text-ink tracking-tight">
             Knowledge & Causal Network
           </h2>
-          <p className="text-xs text-muted tabular-nums">
+          <p className="text-xs text-muted tabular-nums min-h-8">
             {scope === 'ego'
               ? selectedEntityName
                 ? `Focused on entity: ${selectedEntityName}`
@@ -962,6 +967,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
               <Maximize2 className="w-3.5 h-3.5" />
             </button>
           </div>
+          {filtersMenu}
         </div>
       </div>
 

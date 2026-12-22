@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { DuckDBInstance } from '@duckdb/node-api';
 import { PRICE_BARS_DDL } from '../server/duckdb-store.js';
 import { applyV3Schema, loadV3Sheet } from '../server/v3-sheet-loader.js';
+import { E2E_CLOCK_MS } from './e2e-clock.js';
 
 const NSA_TITLE = 'NSA/CISA/ONCD joint statement';
 
@@ -25,8 +26,8 @@ const NOW_WINDOW_LONG =
 /** Unique sentence that must stay off cards and charts until a row expands. */
 export const E2E_EXPAND_PHRASE = 'Expanded fixture body for this mover';
 
-function hoursFromNowIso(hours: number): string {
-  return new Date(Date.now() + hours * 3_600_000).toISOString().replace(/\.\d{3}Z$/, '.000Z');
+function hoursFromClockIso(hours: number): string {
+  return new Date(E2E_CLOCK_MS + hours * 3_600_000).toISOString().replace(/\.\d{3}Z$/, '.000Z');
 }
 
 interface FixtureMover {
@@ -122,7 +123,7 @@ function fixtureMovers(): FixtureMover[] {
     },
     {
       id: 'm-now-past',
-      start: hoursFromNowIso(-48),
+      start: hoursFromClockIso(-48),
       title: NOW_WINDOW_TITLE,
       long: `${NOW_WINDOW_LONG} ${E2E_EXPAND_PHRASE}`,
       impact: 'high',
@@ -130,14 +131,14 @@ function fixtureMovers(): FixtureMover[] {
     },
     {
       id: 'm-now',
-      start: hoursFromNowIso(-6),
+      start: hoursFromClockIso(-6),
       title: 'Latest session print',
       impact: 'high',
       bar: true,
     },
     {
       id: 'm-now-next',
-      start: hoursFromNowIso(48),
+      start: hoursFromClockIso(48),
       title: 'Scheduled catalyst in the coming week',
       long: `Scheduled catalyst in the coming week ${E2E_EXPAND_PHRASE}`,
       impact: 'high',
@@ -193,7 +194,7 @@ export async function seedE2eDatabase(file: string): Promise<void> {
       );
     }
     const hourMs = 3_600_000;
-    const nowMs = Date.now();
+    const nowMs = E2E_CLOCK_MS;
     for (let ts = nowMs - 7 * 24 * hourMs; ts <= nowMs; ts += hourMs) {
       close += 5;
       await setup.run(

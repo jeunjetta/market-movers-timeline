@@ -4,6 +4,22 @@
  */
 
 import { expect, test as base, type Locator, type Page } from '@playwright/test';
+import { defaultChartWindow, formatChartWindowEtLabel } from '../src/lib/chart-default-window';
+import { E2E_CLOCK_MS } from './e2e-clock';
+
+const DATE_CHIP_NAMES = [
+  /Past 7 Days/,
+  /Live BTC/,
+  /Nov Slide/,
+  /Upcoming \(/,
+  /Sep '26/,
+  /Sep –/,
+  'All Movers',
+  'Cryptography & AI Scare',
+  'Nov Liquidation Slide',
+  'Fed & Macro',
+  'Upcoming Risks',
+] as const;
 
 interface Box {
   name: string;
@@ -57,6 +73,13 @@ function graphSection(page: Page): Locator {
   return page.locator('section').filter({
     has: page.getByRole('heading', { name: 'Knowledge & Causal Network' }),
   });
+}
+
+async function openFiltersIfNeeded(page: Page): Promise<void> {
+  const toggle = timelineSection(page).getByRole('button', { name: 'Filters ▾', exact: true });
+  await expect(toggle).toBeVisible();
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  await expect(page.getByRole('dialog', { name: 'Filters' })).toBeVisible();
 }
 
 async function assertNoPageOverflow(page: Page): Promise<void> {
@@ -188,6 +211,7 @@ async function pinAndLegendOverlaps(page: Page): Promise<string[]> {
 }
 
 test.beforeEach(async ({ page }) => {
+  await page.clock.install({ time: E2E_CLOCK_MS });
   await page.goto('/');
   await expect(
     page.getByRole('heading', { name: 'Coinbase BTC/USD Trend & Market Movers' })
@@ -199,45 +223,113 @@ test('lands on the causal network above the chart with a now-relative window', a
 }) => {
   const graph = graphSection(page);
   const timeline = timelineSection(page);
+  await expect(page.getByRole('heading', { level: 1, name: 'Market Movers Timeline' })).toBeVisible();
+  await expect(page.getByTestId('landing-window')).toContainText(
+    formatChartWindowEtLabel(defaultChartWindow(E2E_CLOCK_MS))
+  );
+  await expect(page.getByRole('group', { name: 'View filters' })).toHaveCount(0);
+  await expect(page.getByRole('searchbox', { name: 'Search events' })).toHaveCount(0);
+  await expect(graph.getByRole('button', { name: 'Filters ▾', exact: true })).toHaveCount(0);
+  await expect(timeline.getByRole('button', { name: 'Filters ▾', exact: true })).toBeVisible();
   await expect(graph.getByRole('heading', { name: 'Knowledge & Causal Network' })).toBeVisible();
   await expect(
     timeline.getByRole('heading', { name: 'Coinbase BTC/USD Trend & Market Movers' })
   ).toBeVisible();
 
+  const titleBox = await page.getByRole('heading', { level: 1, name: 'Market Movers Timeline' }).boundingBox();
   const graphBox = await graph.boundingBox();
   const chartBox = await timeline.boundingBox();
+  expect(titleBox).not.toBeNull();
   expect(graphBox).not.toBeNull();
   expect(chartBox).not.toBeNull();
+  expect(titleBox!.y).toBeLessThan(graphBox!.y);
   expect(graphBox!.y).toBeLessThan(chartBox!.y);
 
+  const expected = defaultChartWindow(E2E_CLOCK_MS);
   const chart = timeline.getByTestId('price-chart-canvas');
   await expect(chart).toBeVisible();
-  const minMs = Number(await chart.getAttribute('data-min-ms'));
-  const maxMs = Number(await chart.getAttribute('data-max-ms'));
-  const nowMs = Date.now();
-  const dayMs = 86_400_000;
-  expect(minMs).toBeLessThan(nowMs);
-  expect(maxMs).toBeGreaterThan(nowMs);
-  expect(nowMs - minMs).toBeGreaterThan(6 * dayMs);
-  expect(nowMs - minMs).toBeLessThan(8.5 * dayMs);
-  expect(maxMs - nowMs).toBeGreaterThan(6 * dayMs);
-  expect(maxMs - nowMs).toBeLessThan(8.5 * dayMs);
-  expect(minMs).not.toBe(Date.UTC(2026, 8, 1));
+  expect(Number(await chart.getAttribute('data-min-ms'))).toBe(expected.minMs);
+  expect(Number(await chart.getAttribute('data-max-ms'))).toBe(expected.maxMs);
+  expect(expected.minMs).not.toBe(Date.UTC(2026, 8, 1));
+
+  await page.clock.fastForward(48 * 60 * 60 * 1000);
+  expect(Number(await chart.getAttribute('data-min-ms'))).toBe(expected.minMs);
+  expect(Number(await chart.getAttribute('data-max-ms'))).toBe(expected.maxMs);
   await assertNoPageOverflow(page);
 });
 
-test('plain / selects the latest event inside the default window', async ({ page }) => {
-  await expect(page.getByRole('heading', { level: 2, name: /Scheduled catalyst in the coming week/ })).toBeVisible();
-  await expect(page).toHaveURL(/[?&]event=m-now-next(?:&|$)/);
+test('renders no hard-coded date or storyline chips', async ({ page }) => {
+  for (const name of DATE_CHIP_NAMES) {
+    await expect(page.getByRole('button', { name })).toHaveCount(0);
+  }
+  await expect(page.getByRole('button', { name: /Back to Live BTC \(Sep/ })).toHaveCount(0);
+  await openFiltersIfNeeded(page);
+  await expect(page.getByLabel('Range')).toBeVisible();
+  await expect(page.getByLabel('Event type')).toBeVisible();
+  await expect(page.getByLabel('Asset')).toBeVisible();
+  await expect(page.getByRole('option', { name: 'Upcoming' })).toHaveCount(0);
+});
+
+test('Filters menu opens from the keyboard and closes on Escape or an outside click', async ({
+  page,
+}) => {
+  const timeline = timelineSection(page);
+  const toggle = timeline.getByRole('button', { name: 'Filters ▾', exact: true });
+  await toggle.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog', { name: 'Filters' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Filters' })).toHaveCount(0);
+  await toggle.click();
+  await expect(page.getByRole('dialog', { name: 'Filters' })).toBeVisible();
+  await page.getByRole('heading', { level: 1, name: 'Market Movers Timeline' }).click();
+  await expect(page.getByRole('dialog', { name: 'Filters' })).toHaveCount(0);
+});
+
+test('Range Occurred hides upcoming rows', async ({ page }) => {
+  await openFiltersIfNeeded(page);
+  await page.getByLabel('Range').selectOption('occurred');
+  await expect(timelineSection(page).getByTestId('landing-window')).toContainText(/showing \d+ of/);
+  const shown = Number(
+    ((await timelineSection(page).getByTestId('landing-window').innerText()).match(/showing (\d+) of/) ?? [])[1]
+  );
+  expect(shown).toBeGreaterThan(0);
+});
+
+test('plain / selects the latest event at or before the page-load clock', async ({ page }) => {
+  await expect(page.getByRole('heading', { level: 2, name: /Latest session print/ })).toBeVisible();
+  await expect(page).toHaveURL(/[?&]event=m-now(?:&|$)/);
+  await expect(page.getByRole('heading', { level: 2, name: /Scheduled catalyst in the coming week/ })).toHaveCount(0);
   await expect(page.getByRole('heading', { level: 2, name: /NSA\/CISA\/ONCD/ })).toHaveCount(0);
 
   const chart = timelineSection(page).getByTestId('price-chart-canvas');
   await expect(chart).toBeVisible();
   const minMs = Number(await chart.getAttribute('data-min-ms'));
   const maxMs = Number(await chart.getAttribute('data-max-ms'));
-  const latestMs = Date.now() + 48 * 3_600_000;
-  expect(latestMs).toBeGreaterThanOrEqual(minMs);
-  expect(latestMs).toBeLessThanOrEqual(maxMs);
+  const latestPastMs = E2E_CLOCK_MS - 6 * 3_600_000;
+  const upcomingMs = E2E_CLOCK_MS + 48 * 3_600_000;
+  expect(latestPastMs).toBeGreaterThanOrEqual(minMs);
+  expect(latestPastMs).toBeLessThanOrEqual(E2E_CLOCK_MS);
+  expect(latestPastMs).toBeLessThanOrEqual(maxMs);
+  expect(upcomingMs).toBeGreaterThan(E2E_CLOCK_MS);
+  expect(upcomingMs).toBeLessThanOrEqual(maxMs);
+});
+
+test('plain / selects the earliest upcoming event when the window has no past events', async ({
+  page,
+}) => {
+  // 15 Dec 2026 00:00 EST. Seed rows at or before that instant sit outside today ±7.
+  await page.clock.install({ time: Date.UTC(2026, 11, 15, 5, 0, 0) });
+  await page.goto('about:blank');
+  await page.goto('/');
+  await expect(
+    page.getByRole('heading', { name: 'Coinbase BTC/USD Trend & Market Movers' })
+  ).toBeVisible();
+  await expect(
+    page.getByRole('heading', { level: 2, name: /Desk note inside the default chart window/ })
+  ).toBeVisible();
+  await expect(page).toHaveURL(/[?&]event=m-now-past(?:&|$)/);
+  await expect(page.getByRole('heading', { level: 2, name: /Latest session print/ })).toHaveCount(0);
 });
 
 test('plain / selects nothing when the default window is empty', async ({ page }) => {
@@ -338,7 +430,10 @@ test('search, Zoom, and Reset restore the live chart', async ({ page }) => {
   await timeline.getByRole('button', { name: 'Reset', exact: true }).click();
   await expect(chartSearch).toHaveValue('');
   await expect(timeline.getByRole('button', { name: 'Zoom (1)', exact: true })).toHaveCount(0);
-  await expect(timeline.getByRole('button', { name: /Dec 15 – Dec 29/ })).toBeVisible();
+  const expected = defaultChartWindow(E2E_CLOCK_MS);
+  expect(Number(await chart.getAttribute('data-min-ms'))).toBe(expected.minMs);
+  expect(Number(await chart.getAttribute('data-max-ms'))).toBe(expected.maxMs);
+  await expect(timeline.getByRole('button', { name: /Live BTC/ })).toHaveCount(0);
   await expect(timeline.locator('canvas').first()).toBeVisible();
 });
 
@@ -349,7 +444,7 @@ test('workspace search reframes the chart before a pin is clicked', async ({ pag
   const before = await candleCount();
   expect(before).toBeGreaterThan(24);
 
-  await page.getByPlaceholder('Search cryptography, RSA, AI, Fed, Nvidia, hacks...').fill('Oracle');
+  await timeline.getByPlaceholder('Filter chart: cryptography, RSA, AI, Fed...').fill('Oracle');
   await expect.poll(candleCount).toBeLessThan(before);
   await expect(page.getByRole('heading', { name: /Scheduled catalyst in the coming week/ })).toHaveCount(0);
   await expect(page.locator('aside').getByText(/Oracle/i).first()).toBeVisible();
@@ -523,6 +618,8 @@ test('primary tabs and the ledger stay reachable at 375px', async ({ page }) => 
 });
 
 test('hides the entity link form while signed out', async ({ page }) => {
+  // The landing event may have no players; open a linked event so the entity form can be checked.
+  await page.goto('/?event=m-nsa');
   const players = page.getByRole('heading', { name: 'Players, People & Organisations' });
   await expect(players).toBeVisible();
   await players.locator('xpath=following-sibling::div').getByRole('button').first().click();
@@ -602,11 +699,6 @@ test('serves the sitemap, robots file, and canonical home page', async ({ page }
 });
 
 test('chart axes and date nodes use US Eastern by default', async ({ page }) => {
-  const timezone = page.getByLabel('Display timezone');
-  await expect(timezone.getByRole('button', { name: 'ET', exact: true })).toHaveClass(/bg-surface/);
-  await expect(timezone.getByRole('button', { name: 'UTC', exact: true })).toBeVisible();
-  await expect(timezone.getByRole('button', { name: 'Sydney', exact: true })).toBeVisible();
-
   const chart = timelineSection(page).getByTestId('price-chart');
   await expect(chart).toBeVisible();
   await expect(chart.getByTestId('price-chart-range')).toContainText(/(EST|EDT)/);
@@ -620,10 +712,28 @@ test('chart axes and date nodes use US Eastern by default', async ({ page }) => 
   await dateNode.click();
   await expect(page.getByText(/recorded on this US\s+Eastern date/)).toBeVisible();
   await expect(page.getByText(/UTC date/)).toHaveCount(0);
-
-  await timezone.getByRole('button', { name: 'UTC', exact: true }).click();
-  await expect(timezone.getByRole('button', { name: 'UTC', exact: true })).toHaveClass(/bg-surface/);
-  await timezone.getByRole('button', { name: 'ET', exact: true }).click();
-  await expect(timezone.getByRole('button', { name: 'ET', exact: true })).toHaveClass(/bg-surface/);
   await assertNoPageOverflow(page);
+});
+
+test('landing layout shift stays under 0.1 at 1024px', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.addInitScript(() => {
+    const state = window as Window & { __cls?: number };
+    state.__cls = 0;
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        const shift = entry as PerformanceEntry & { hadRecentInput?: boolean; value?: number };
+        if (shift.hadRecentInput) continue;
+        state.__cls = (state.__cls ?? 0) + (shift.value ?? 0);
+      }
+    }).observe({ type: 'layout-shift', buffered: true });
+  });
+  await page.goto('/');
+  await expect(
+    page.getByRole('heading', { name: 'Coinbase BTC/USD Trend & Market Movers' })
+  ).toBeVisible();
+  await expect(page.getByTestId('landing-window')).toBeVisible();
+  await page.waitForTimeout(1500);
+  const cls = await page.evaluate(() => (window as Window & { __cls?: number }).__cls ?? 0);
+  expect(cls, `CLS ${cls} at 1024px`).toBeLessThan(0.1);
 });

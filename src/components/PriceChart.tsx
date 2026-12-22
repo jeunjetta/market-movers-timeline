@@ -137,6 +137,8 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   const markersRef = useRef<LightweightMarkersApi | null>(null);
   const userAdjustedRef = useRef(false);
   const spanRef = useRef(Math.max(HOUR_MS, windowMaxMs - windowMinMs));
+  const windowRef = useRef({ minMs: windowMinMs, maxMs: windowMaxMs });
+  windowRef.current = { minMs: windowMinMs, maxMs: windowMaxMs };
   const onSelectRef = useRef(onSelectEvent);
   onSelectRef.current = onSelectEvent;
   const labelId = useId();
@@ -255,10 +257,24 @@ export const PriceChart: React.FC<PriceChartProps> = ({
             borderColor: '#DDE4EC',
             timeVisible: true,
             secondsVisible: false,
-            rightOffset: 2,
+            // Leave room so the last ET day label is not covered by the price scale.
+            rightOffset: 6,
             // Hourly bars across a deep-linked month must still fit a 390px plot.
             minBarSpacing: 0.05,
-            tickMarkFormatter: (time: number) => formatTick(Number(time) * 1000, spanRef.current),
+            tickMarkFormatter: (time: number) => {
+              const label = formatTick(Number(time) * 1000, spanRef.current);
+              const x = chartRef.current?.timeScale().timeToCoordinate(Number(time));
+              // timeToCoordinate is relative to the plot pane, not the price scale.
+              const plotWidth =
+                canvasRef.current?.querySelector('canvas')?.clientWidth ??
+                canvasRef.current?.clientWidth ??
+                0;
+              if (x == null || plotWidth <= 0) return label;
+              // Drop a tick rather than paint a clipped fragment such as "2" for "29".
+              const half = Math.max(10, label.length * 3.6);
+              if (x - half < 2 || x + half > plotWidth - 2) return '';
+              return label;
+            },
           },
           localization: {
             timeFormatter: (time: number) => formatEasternClock(Number(time) * 1000),
@@ -333,6 +349,22 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   }, [ready, mainPoints, windowMinMs, windowMaxMs]);
 
   useEffect(() => {
+    const node = canvasRef.current;
+    if (!node || !ready) return;
+    const fit = () => {
+      if (userAdjustedRef.current) return;
+      const bounds = windowRef.current;
+      chartRef.current?.timeScale().setVisibleRange({
+        from: toUnix(bounds.minMs),
+        to: toUnix(bounds.maxMs),
+      });
+    };
+    const observer = new ResizeObserver(fit);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [ready]);
+
+  useEffect(() => {
     const chart = chartRef.current;
     if (!chart || !ready) return;
     let cancelled = false;
@@ -379,7 +411,8 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           shape: 'circle',
           color: marker.eventId === selectedEventId ? SLATE : TEAL,
           // Short text only, and only on the selected marker, so labels cannot overlap.
-          text: marker.eventId === selectedEventId ? marker.label : '',
+          // The selected short label is drawn in HTML so it can stay inside a narrow plot.
+          text: '',
         };
       })
     );
@@ -606,6 +639,24 @@ export const PriceChart: React.FC<PriceChartProps> = ({
             <span className="sr-only">{marker.label}</span>
           </button>
         ))}
+        {placed.markers
+          .filter((marker) => marker.eventId === selectedEventId)
+          .map((marker) => {
+            const width = canvasRef.current?.clientWidth ?? 320;
+            const labelWidth = Math.min(200, Math.max(96, width - 16));
+            const left = Math.max(8, Math.min(marker.x - labelWidth / 2, width - labelWidth - 8));
+            const top = marker.y > 36 ? marker.y - 34 : marker.y + 16;
+            return (
+              <div
+                key={`label-${marker.eventId}`}
+                data-testid="price-chart-marker-label"
+                className="pointer-events-none absolute z-10 rounded bg-white/90 px-1 text-center text-[10px] leading-tight text-[#142130]"
+                style={{ left, top, width: labelWidth }}
+              >
+                {marker.label}
+              </div>
+            );
+          })}
         {tooltip ? (
           <div
             role="status"

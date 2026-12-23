@@ -62,6 +62,8 @@ export interface CausalGraphViewProps {
   windowMinMs: number;
   windowMaxMs: number;
   clockMs: number;
+  /** Price and 24h change on event cards follow the charted asset. */
+  chartTicker?: string;
 }
 
 interface PositionedCard {
@@ -154,6 +156,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
   windowMinMs,
   windowMaxMs,
   clockMs,
+  chartTicker = 'BTC-USD',
 }) => {
   const [scope, setScope] = useState<GraphScopeMode>('ego');
   const [showDates, setShowDates] = useState<boolean>(true);
@@ -258,11 +261,15 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
       isFocus = false
     ): PositionedCard => {
       const cat = categoryMeta(ev.category);
-      const move = chartCatalystMove(ev, 'BTC-USD', edges, events);
+      const move = chartCatalystMove(ev, chartTicker, edges, events);
       const delta = move?.pct ?? null;
       const shortDate = formatShortDate(eventEasternDate(ev));
       const footerParts = [cat.shortLabel];
-      if (move?.price != null) footerParts.push(`BTC ${formatBtcPrice(move.price)}`);
+      if (move?.price != null) {
+        footerParts.push(
+          `${chartTicker === 'BTC-USD' ? 'BTC' : chartTicker} ${formatBtcPrice(move.price)}`
+        );
+      }
       if (ev.status !== 'occurred') footerParts.push(ev.status.toUpperCase());
       return {
         id: ev.id,
@@ -867,6 +874,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
     entityEventCounts,
     events,
     edges,
+    chartTicker,
   ]);
 
   const placed = useMemo(() => {

@@ -358,6 +358,32 @@ test('ledger and catalyst clicks switch the chart to the event ticker', async ({
   await expect(chartCanvas(page)).toHaveAttribute('data-indexed', 'false');
 });
 
+test('BTC overlay toggle turns the HUBG overlay off and on', async ({ page }) => {
+  await openHubgChart(page);
+  await page.goto('/');
+  await expect(page.getByTestId('price-chart')).toBeVisible();
+  await expect(page.getByTestId('btc-overlay-toggle')).toHaveCount(0);
+
+  await page.goto('/?event=m-hubg');
+  await expectHubgOverlay(page);
+  const toggle = page.getByTestId('btc-overlay-toggle');
+  await expect(toggle).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(chartCanvas(page)).toHaveAttribute('data-ticker', 'HUBG');
+  await expect(chartCanvas(page)).toHaveAttribute('data-overlay', '');
+  await expect(chartCanvas(page)).toHaveAttribute('data-indexed', 'false');
+  await expect(chartCanvas(page)).toHaveAttribute('data-index-mode', 'price');
+  await expect(page.getByRole('application')).toHaveAttribute('aria-label', /HUBG price chart/);
+  await expect(page.getByText('% change from window start')).toHaveCount(0);
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expectHubgOverlay(page);
+});
+
 test('zoom after a ticker search still requests integer price timestamps', async ({ page }) => {
   const badQueries: string[] = [];
   page.on('request', (request) => {

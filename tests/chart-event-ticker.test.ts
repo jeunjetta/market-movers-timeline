@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { heldChartTicker, shouldOverlayBtc, tickerFromEvent } from '../src/lib/chart-event-ticker.js';
+import {
+  btcOverlayDefaultOn,
+  btcOverlayToggleVisible,
+  heldChartTicker,
+  shouldOverlayBtc,
+  tickerFromEvent,
+} from '../src/lib/chart-event-ticker.js';
 import { resolveChartTicker } from '../src/lib/chart-ticker.js';
 import { rebaseSeriesToPercentChange } from '../src/lib/chart-index.js';
 
@@ -37,6 +43,14 @@ describe('event ticker for the landing chart', () => {
       tickerFromEvent({ priceMoves: [{ ticker: 'BTC-USD' }, { ticker: 'NVDA' }] }),
       'NVDA'
     );
+  });
+
+  it('shows the BTC overlay toggle only off Bitcoin and defaults it on for a non-BTC event', () => {
+    assert.equal(btcOverlayToggleVisible('BTC-USD'), false);
+    assert.equal(btcOverlayToggleVisible('HUBG'), true);
+    assert.equal(btcOverlayDefaultOn('HUBG', 'HUBG'), true);
+    assert.equal(btcOverlayDefaultOn('NVDA', null), false);
+    assert.equal(btcOverlayDefaultOn('BTC-USD', 'HUBG'), false);
   });
 });
 

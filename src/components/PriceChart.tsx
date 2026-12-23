@@ -35,6 +35,18 @@ const SMA_LOOKBACK_MS = 420 * DAY_MS;
 const MARKER = '#5EEAD4';
 const BAND_FILL = 'rgba(45, 212, 191, 0.18)';
 
+function chartPriceFormatter(indexed: boolean): (price: number) => string {
+  return (price: number) => {
+    if (indexed) return `${price > 0 ? '+' : ''}${price.toFixed(1)}%`;
+    // Whole dollars hide a tight stock range such as HUBG near $22.
+    const digits = Math.abs(price) >= 1000 ? 0 : 2;
+    return `$${price.toLocaleString('en-US', {
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    })}`;
+  };
+}
+
 export interface OverlaySeries {
   ticker: string;
   label: string;
@@ -175,7 +187,10 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   const [btcHourly, setBtcHourly] = useState<ChartBar[] | null>(null);
   const [btcDaily, setBtcDaily] = useState<ChartBar[] | null>(null);
   const [ready, setReady] = useState(false);
+  // Bumps on every chart create so data effects rebind even when `ready` stays true.
+  const [chartEpoch, setChartEpoch] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const indexedRef = useRef(false);
   const [tooltip, setTooltip] = useState<{ label: string; time: string; x: number } | null>(null);
   const [placed, setPlaced] = useState<{ markers: PlacedMarker[]; bands: PlacedBand[] }>({
     markers: [],
@@ -274,6 +289,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   }, [daily]);
 
   const indexed = shouldIndexOverlay(1 + plottedOverlays.length);
+  indexedRef.current = indexed;
   const mainPercent = useMemo(() => {
     if (!indexed) return [];
     return rebaseSeriesToPercentChange(
@@ -373,10 +389,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           },
           localization: {
             timeFormatter: (time: number) => formatEasternClock(Number(time) * 1000),
-            priceFormatter: (price: number) =>
-              indexed
-                ? `${price > 0 ? '+' : ''}${price.toFixed(1)}%`
-                : `$${Math.round(price).toLocaleString('en-US')}`,
+            priceFormatter: chartPriceFormatter(indexedRef.current),
           },
           crosshair: {
             mode: lib.CrosshairMode.Normal,
@@ -402,12 +415,13 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           lastValueVisible: true,
           crosshairMarkerVisible: true,
           crosshairMarkerRadius: 4,
-          title: chartSeriesTitle(ticker, indexed),
+          title: chartSeriesTitle(ticker, indexedRef.current),
         });
         chartRef.current = chart;
         seriesRef.current = series;
         markersRef.current = lib.createSeriesMarkers(series, []);
         userAdjustedRef.current = false;
+        setChartEpoch((epoch) => epoch + 1);
         setReady(true);
         setLoadError(null);
       })
@@ -427,7 +441,24 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       chartRef.current = null;
       setReady(false);
     };
-  }, [indexed, ticker]);
+  }, [ticker]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    const series = seriesRef.current;
+    if (!chart || !series || !ready) return;
+    try {
+      chart.applyOptions({
+        localization: {
+          timeFormatter: (time: number) => formatEasternClock(Number(time) * 1000),
+          priceFormatter: chartPriceFormatter(indexed),
+        },
+      });
+      series.applyOptions({ title: chartSeriesTitle(ticker, indexed) });
+    } catch {
+      // A ticker switch remounts the chart while this update is in flight.
+    }
+  }, [ready, chartEpoch, indexed, ticker]);
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -447,7 +478,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     } catch {
       // A ticker switch remounts the chart while this update is in flight.
     }
-  }, [ready, mainPoints, windowMinMs, windowMaxMs]);
+  }, [ready, chartEpoch, mainPoints, windowMinMs, windowMaxMs]);
 
   useEffect(() => {
     const node = canvasRef.current;
@@ -469,7 +500,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     const observer = new ResizeObserver(fit);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [ready]);
+  }, [ready, chartEpoch]);
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -539,7 +570,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       cancelled = true;
       clearOverlaySeries();
     };
-  }, [ready, indexed, plottedOverlays, mainPoints, windowMinMs, windowMaxMs]);
+  }, [ready, chartEpoch, indexed, plottedOverlays, mainPoints, windowMinMs, windowMaxMs]);
 
   const applySeriesMarkers = () => {
     const markersApi = markersRef.current;
@@ -580,7 +611,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [ready, smaPoints]);
+  }, [ready, chartEpoch, smaPoints]);
 
   useEffect(() => {
     if (!ready) return;
@@ -602,7 +633,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       };
     });
     applySeriesMarkers();
-  }, [ready, graphics.markers, barTimes, selectedEventId]);
+  }, [ready, chartEpoch, graphics.markers, barTimes, selectedEventId]);
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -715,7 +746,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       chart.unsubscribeCrosshairMove(onMove);
       chart.timeScale().unsubscribeVisibleTimeRangeChange(onRange);
     };
-  }, [ready, graphics, barTimes, events, selected.bars]);
+  }, [ready, chartEpoch, graphics, barTimes, events, selected.bars]);
 
   const shiftRange = (fraction: number) => {
     const chart = chartRef.current;

@@ -28,6 +28,26 @@ export function shouldOverlayBtc(eventTicker: string | null): boolean {
   return eventTicker !== null && eventTicker !== DEFAULT_CHART_TICKER;
 }
 
+/** The overlay toggle is only useful while the chart is on a non-BTC series. */
+export function btcOverlayToggleVisible(chartTicker: string): boolean {
+  return normalizeChartTicker(chartTicker) !== DEFAULT_CHART_TICKER;
+}
+
+/**
+ * Non-BTC events start with the BTC overlay on. A ticker search or Asset
+ * filter keeps that asset's own price until the reader turns the overlay on.
+ */
+export function btcOverlayDefaultOn(
+  chartTicker: string,
+  followedEventTicker: string | null
+): boolean {
+  if (!btcOverlayToggleVisible(chartTicker) || !followedEventTicker) return false;
+  return (
+    shouldOverlayBtc(followedEventTicker) &&
+    normalizeChartTicker(followedEventTicker) === normalizeChartTicker(chartTicker)
+  );
+}
+
 /**
  * Ticker the chart should keep while a selection is followed.
  * An event with its own ticker replaces the series. An event with no ticker

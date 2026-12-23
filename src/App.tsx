@@ -41,7 +41,7 @@ import { readSelectedEventId, withEventSearch } from './lib/comment-draft';
 import { connectDatasetStream } from './lib/dataset-stream';
 import { isChartV2Search } from './lib/chart-v2-flag';
 import { CHART_TICKERS, resolveChartTicker } from './lib/chart-ticker';
-import { heldChartTicker, shouldOverlayBtc, tickerFromEvent } from './lib/chart-event-ticker';
+import { btcOverlayDefaultOn, heldChartTicker, tickerFromEvent } from './lib/chart-event-ticker';
 
 // ECharts 6 spike (#39): only fetched when the page is opened with ?chart=v2
 const MarketTimelineV2Spike = lazy(() => import('./components/MarketTimelineV2Spike'));
@@ -365,7 +365,7 @@ export default function App() {
     () => resolveChartTicker(searchQuery, assetFilter, followedEventTicker),
     [searchQuery, assetFilter, followedEventTicker]
   );
-  const overlayBtc = shouldOverlayBtc(followedEventTicker);
+  const overlayBtc = btcOverlayDefaultOn(chartTicker, followedEventTicker);
   const showUpcomingRange = useMemo(
     () => (dataset?.events ?? []).some((event) => isUpcomingStatus(event.status)),
     [dataset]
@@ -717,6 +717,7 @@ export default function App() {
                     windowMinMs={networkWindow.minMs}
                     windowMaxMs={networkWindow.maxMs}
                     clockMs={clockMs}
+                    chartTicker={chartTicker}
                     compact
                   />
 
@@ -767,6 +768,7 @@ export default function App() {
                     selectedEvent={selectedEvent}
                     canMutate={canMutate}
                     clockMs={clockMs}
+                    chartTicker={chartTicker}
                     selectedEntityName={selectedEntityName}
                     selectedDate={selectedDate}
                     allEvents={dataset.events}
@@ -841,6 +843,7 @@ export default function App() {
                     selectedEvent={selectedEvent}
                     canMutate={canMutate}
                     clockMs={clockMs}
+                    chartTicker={chartTicker}
                     selectedEntityName={selectedEntityName}
                     selectedDate={selectedDate}
                     allEvents={dataset.events}
@@ -886,6 +889,7 @@ export default function App() {
                     windowMinMs={networkWindow.minMs}
                     windowMaxMs={networkWindow.maxMs}
                     clockMs={clockMs}
+                    chartTicker={chartTicker}
                     filtersMenu={filtersMenu}
                   />
                 </div>
@@ -894,6 +898,7 @@ export default function App() {
                     selectedEvent={selectedEvent}
                     canMutate={canMutate}
                     clockMs={clockMs}
+                    chartTicker={chartTicker}
                     selectedEntityName={selectedEntityName}
                     selectedDate={selectedDate}
                     allEvents={dataset.events}
@@ -943,6 +948,7 @@ export default function App() {
                     selectedEvent={selectedEvent}
                     canMutate={canMutate}
                     clockMs={clockMs}
+                    chartTicker={chartTicker}
                     selectedEntityName={selectedEntityName}
                     selectedDate={selectedDate}
                     allEvents={dataset.events}

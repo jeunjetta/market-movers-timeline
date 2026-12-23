@@ -77,6 +77,8 @@ export interface EventDetailPanelProps {
   canMutate?: boolean;
   /** Page-load clock. The Expected badge uses this instant for the life of the page. */
   clockMs?: number;
+  /** Price and 24h change follow the charted asset. */
+  chartTicker?: string;
 }
 
 function formatVerificationTime(check: EventVerificationCheck, timezone: DisplayTimezone): string {
@@ -185,6 +187,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
   onSubmitComment,
   canMutate = false,
   clockMs,
+  chartTicker = 'BTC-USD',
 }) => {
   const [mountedClockMs] = useState(() => Date.now());
   const pageClockMs = clockMs ?? mountedClockMs;
@@ -206,6 +209,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
   const [submittingRel, setSubmittingRel] = useState(false);
 
   const eventMap = useMemo(() => new Map(allEvents.map((e) => [e.id, e])), [allEvents]);
+  const chartedIsBtc = chartTicker === 'BTC-USD';
   const compareEvents = useMemo(
     () =>
       compareEventIds.map((id) => eventMap.get(id)).filter((e): e is MarketEventNode => Boolean(e)),
@@ -268,14 +272,22 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
                 </div>
 
                 <div className="space-y-2.5 pt-2.5 border-t border-line">
+                  {(() => {
+                    const move = chartCatalystMove(ev, chartTicker, edges, allEvents);
+                    if (!move) return null;
+                    return (
                   <div className="grid grid-cols-3 gap-2 font-mono text-xs tabular-nums">
+                    {move.price != null && (
                     <div>
-                      <span className="block text-[10px] font-sans text-muted">BTC Spot</span>
+                      <span className="block text-[10px] font-sans text-muted">
+                        {chartedIsBtc ? 'BTC Spot' : `${chartTicker} Spot`}
+                      </span>
                       <span className="font-semibold text-ink">
-                        {formatBtcPrice(ev.btcPriceAtTime)}
+                        {formatBtcPrice(move.price)}
                       </span>
                     </div>
-                    {ev.btcMove1hPct !== null && (
+                    )}
+                    {chartedIsBtc && ev.btcMove1hPct !== null && (
                       <div>
                         <span className="block text-[10px] font-sans text-muted">1h Move</span>
                         <span
@@ -291,23 +303,25 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
                         </span>
                       </div>
                     )}
-                    {ev.btcMove24hPct !== null && (
+                    {move.pct !== null && (
                       <div>
                         <span className="block text-[10px] font-sans text-muted">24h Move</span>
                         <span
                           className={`font-semibold ${
-                            ev.btcMove24hPct < 0
+                            move.pct < 0
                               ? 'move-loss'
-                              : ev.btcMove24hPct > 0
+                              : move.pct > 0
                                 ? 'text-link'
                                 : 'text-muted'
                           }`}
                         >
-                          {formatPct(ev.btcMove24hPct)}
+                          {formatPct(move.pct)}
                         </span>
                       </div>
                     )}
                   </div>
+                    );
+                  })()}
                   <div>
                     <span className="block text-[10px] text-muted mb-1">
                       ±4d Coinbase BTC trajectory
@@ -506,19 +520,25 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
                 >
                   <div className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-muted mb-0.5">
                     <span>{formatShortDate(eventEasternDate(ev))}</span>
+                    {(() => {
+                      const move = chartCatalystMove(ev, chartTicker, edges, allEvents);
+                      if (!move || (move.pct == null && move.price == null)) return null;
+                      return (
                     <span
                       className={
-                        (ev.btcMove24hPct ?? 0) < 0
+                        (move.pct ?? 0) < 0
                           ? 'move-loss font-semibold'
-                          : (ev.btcMove24hPct ?? 0) > 0
+                          : (move.pct ?? 0) > 0
                             ? 'text-link font-semibold'
                             : ''
                       }
                     >
-                      {ev.btcMove24hPct !== null
-                        ? `${formatPct(ev.btcMove24hPct)} (24h)`
-                        : formatBtcPrice(ev.btcPriceAtTime)}
+                      {move.pct !== null
+                        ? `${formatPct(move.pct)} (24h)`
+                        : formatBtcPrice(move.price)}
                     </span>
+                      );
+                    })()}
                   </div>
                   <span
                     className="block text-xs font-semibold text-ink leading-snug"
@@ -565,18 +585,24 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
             >
               <div className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-muted mb-1">
                 <span>{formatEventTime(ev, timezone)}</span>
+                {(() => {
+                  const move = chartCatalystMove(ev, chartTicker, edges, allEvents);
+                  if (!move || (move.pct == null && move.price == null)) return null;
+                  return (
                 <span
                   className={
-                    (ev.btcMove24hPct ?? 0) < 0
+                    (move.pct ?? 0) < 0
                       ? 'move-loss font-semibold'
-                      : (ev.btcMove24hPct ?? 0) > 0
+                      : (move.pct ?? 0) > 0
                         ? 'text-link font-semibold'
                         : ''
                   }
                 >
-                  {formatBtcPrice(ev.btcPriceAtTime)}
-                  {ev.btcMove24hPct === null ? '' : ` · ${formatPct(ev.btcMove24hPct)}`}
+                  {move.price != null ? formatBtcPrice(move.price) : ''}
+                  {move.pct === null ? '' : `${move.price != null ? ' · ' : ''}${formatPct(move.pct)}`}
                 </span>
+                  );
+                })()}
               </div>
               <p
                 className="text-xs font-semibold text-ink leading-snug"
@@ -608,7 +634,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
     (check) => check.id !== selectedEvent.latestVerification?.id
   );
   const cat = categoryMeta(selectedEvent.category);
-  const selectedMove = chartCatalystMove(selectedEvent, 'BTC-USD', edges, allEvents);
+  const selectedMove = chartCatalystMove(selectedEvent, chartTicker, edges, allEvents);
   const openedTitle = moverShortText(selectedEvent);
   const openedLong = moverLongText(selectedEvent);
   const isCompared = compareEventIds.includes(selectedEvent.id);
@@ -697,18 +723,20 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
       </div>
 
       <div className="p-4 space-y-4 overflow-y-auto max-h-[680px]">
-        {/* Market Reaction Snapshot: BTC print only when this event is about Bitcoin or edged to it. */}
+        {/* Market Reaction Snapshot: price and 24h change only for the charted asset. */}
         {selectedMove ? (
           <div className="grid grid-cols-3 gap-2 p-3 rounded-lg bg-inset border border-line font-mono tabular-nums">
+          {selectedMove.price != null && (
           <div>
             <span className="block text-[10px] font-sans uppercase tracking-wider text-muted">
-              BTC Spot
+              {chartedIsBtc ? 'BTC Spot' : `${chartTicker} Spot`}
             </span>
             <span className="text-sm font-bold text-ink">
               {formatBtcPrice(selectedMove.price)}
             </span>
           </div>
-          {selectedEvent.btcMove1hPct !== null && (
+          )}
+          {chartedIsBtc && selectedEvent.btcMove1hPct !== null && (
             <div>
               <span className="block text-[10px] font-sans uppercase tracking-wider text-muted">
                 1h Move

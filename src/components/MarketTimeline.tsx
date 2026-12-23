@@ -52,6 +52,7 @@ import {
 } from '../lib/chart-ticker';
 import { SMA_200_PERIOD } from '../lib/chart-sma';
 import { chartCatalystMove } from '../lib/chart-catalyst';
+import { btcOverlayToggleVisible } from '../lib/chart-event-ticker';
 
 export type TimelineOrientation = 'horizontal' | 'vertical';
 
@@ -102,7 +103,7 @@ export interface MarketTimelineProps {
   windowLabel?: string;
   /** Price-feed ticker for the landing chart. Search and the Asset filter set this. */
   chartTicker?: string;
-  /** When a selected non-BTC event is charted, overlay BTC as a percent-change line. */
+  /** Default the BTC overlay on when a selected non-BTC event is charted. */
   overlayBtc?: boolean;
 }
 
@@ -152,6 +153,8 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   const [mountedClockMs] = useState(() => Date.now());
   const [showSma200, setShowSma200] = useState(false);
   const [dailyBarCount, setDailyBarCount] = useState(0);
+  const overlayToggleVisible = btcOverlayToggleVisible(chartTicker);
+  const [overlayBtcOn, setOverlayBtcOn] = useState(overlayBtc);
   const smaAvailable = dailyBarCount >= SMA_200_PERIOD;
   const pageClockMs = clockMs ?? mountedClockMs;
   const [expandedEventIds, setExpandedEventIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -445,7 +448,8 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   useEffect(() => {
     setShowSma200(false);
     setDailyBarCount(0);
-  }, [chartTicker]);
+    setOverlayBtcOn(overlayBtc && btcOverlayToggleVisible(chartTicker));
+  }, [chartTicker, overlayBtc]);
 
   const chartSearchField = (
     <div className="relative flex-1">
@@ -743,6 +747,22 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                 </button>
               )}
             </div>
+            {overlayToggleVisible ? (
+              <button
+                type="button"
+                aria-pressed={overlayBtcOn}
+                title="Toggle the BTC-USD percent overlay"
+                data-testid="btc-overlay-toggle"
+                onClick={() => setOverlayBtcOn((on) => !on)}
+                className={`whitespace-nowrap rounded-md border px-2 py-1 text-[11px] font-medium ${
+                  overlayBtcOn
+                    ? 'border-brand-border bg-brand text-white'
+                    : 'border-line bg-surface text-muted'
+                }`}
+              >
+                BTC overlay
+              </button>
+            ) : null}
             <button
               type="button"
               aria-pressed={showSma200 && smaAvailable}
@@ -772,7 +792,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
             windowMaxMs={maxMs}
             focusTimestampMs={focusTimestampMs}
             ticker={chartTicker}
-            overlayBtc={overlayBtc}
+            overlayBtc={overlayToggleVisible && overlayBtcOn}
             showSma200={showSma200 && smaAvailable}
             onDailyBarCount={setDailyBarCount}
           />

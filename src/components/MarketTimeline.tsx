@@ -51,6 +51,7 @@ import {
   chartHoverHint,
 } from '../lib/chart-ticker';
 import { SMA_200_PERIOD } from '../lib/chart-sma';
+import { chartCatalystMove } from '../lib/chart-catalyst';
 
 export type TimelineOrientation = 'horizontal' | 'vertical';
 
@@ -792,6 +793,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                   const cat = categoryMeta(event.category);
                   const canExpand = moverTextCanExpand(event);
                   const expanded = expandedEventIds.has(event.id);
+                  const assetMove = chartCatalystMove(event, chartTicker, edges, events);
                   return (
                     <button
                       key={`legend-${event.id}`}
@@ -830,23 +832,23 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                           {showsExpectedBadge(event.isForecast, event.timestampMs, pageClockMs) && (
                             <ExpectedBadge />
                           )}
-                          {event.btcPriceAtTime && (
+                          {assetMove?.price != null && (
                             <>
                               <span className="text-muted" aria-hidden="true">·</span>
                               <span className="text-muted">
-                                {formatBtcPrice(event.btcPriceAtTime)}
+                                {formatBtcPrice(assetMove.price)}
                               </span>
                             </>
                           )}
-                          {event.btcMove24hPct !== null && (
+                          {assetMove?.pct != null && (
                             <>
                               <span className="text-muted" aria-hidden="true">·</span>
                               <span
                                 className={`font-semibold ${
-                                  event.btcMove24hPct < 0 ? 'move-loss' : 'text-link'
+                                  assetMove.pct < 0 ? 'move-loss' : 'text-link'
                                 }`}
                               >
-                                {formatPct(event.btcMove24hPct)} (24h)
+                                {formatPct(assetMove.pct)} (24h)
                               </span>
                             </>
                           )}

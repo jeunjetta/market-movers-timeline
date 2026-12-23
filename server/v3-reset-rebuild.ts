@@ -7,12 +7,14 @@
  *
  * MotherDuck (`md:…` or `motherduck:…`) is refused unless `--i-really-mean-prod`
  * is passed. The token is read only from `MOTHERDUCK_TOKEN` and is never printed.
- * MotherDuck rebuilds clone prod to a timestamped backup, load a temp database,
+ * MotherDuck rebuilds clone prod to a timestamped backup, build and validate a
+ * local temporary DuckDB file, copy that file into a temp MotherDuck database,
  * and swap only after post-load checks pass. A local file is built beside the
  * original and replaced only after those checks pass.
  */
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { DuckDBInstance, listValue, type DuckDBConnection } from '@duckdb/node-api';
 import { PRICE_BARS_DDL, redactSecrets } from './duckdb-store.js';
@@ -556,6 +558,64 @@ export async function swapMotherDuckDatabaseFromBuild(
   await conn.run(`USE ${quoteIdent(database)}`);
 }
 
+const MOTHERDUCK_COPY_TABLES = [
+  'actors',
+  'movers',
+  'event_groups',
+  'price_move',
+  'sources',
+  'verified',
+  'edges',
+  'pending_submissions',
+] as const;
+
+function sqlStringLiteral(value: string): string {
+  return `'${value.replace(/'/g, "''")}'`;
+}
+
+function motherDuckLocalBuildPath(at: Date): string {
+  return path.join(os.tmpdir(), `mmt-reset-v3-md-${resetTimestamp(at)}-${process.pid}.duckdb`);
+}
+
+/** Copy a validated local DuckDB file into an empty MotherDuck build database. */
+export async function copyLocalDatabaseToMotherDuck(
+  conn: ResetSqlConnection,
+  buildDatabase: string,
+  localPath: string,
+  options?: { includePriceBars?: boolean }
+): Promise<void> {
+  await conn.run(`CREATE DATABASE ${quoteIdent(buildDatabase)}`);
+  await conn.run(`USE ${quoteIdent(buildDatabase)}`);
+  await applyV3Schema(conn as DuckDBConnection);
+  const alias = 'reset_local_build';
+  await conn.run(`ATTACH ${sqlStringLiteral(path.resolve(localPath))} AS ${alias} (READ_ONLY)`);
+  try {
+    for (const table of MOTHERDUCK_COPY_TABLES) {
+      await conn.run(
+        `INSERT INTO ${quoteIdent(table)} SELECT * FROM ${alias}.${quoteIdent(table)}`
+      );
+    }
+    if (options?.includePriceBars !== false) {
+      const attached = await rows(
+        conn,
+        `SELECT 1 AS ok FROM information_schema.tables
+         WHERE table_catalog = $1 AND table_name = 'price_bars'`,
+        [alias]
+      );
+      if (attached.length > 0) {
+        await conn.run(PRICE_BARS_DDL);
+        await conn.run(
+          `INSERT INTO price_bars (ticker, "interval", ts_ms, close, source, fetched_at)
+           SELECT ticker, "interval", ts_ms, close, source, fetched_at
+           FROM ${alias}.price_bars`
+        );
+      }
+    }
+  } finally {
+    await conn.run(`DETACH ${alias}`);
+  }
+}
+
 function deleteLocalDatabaseFiles(dbPath: string): void {
   for (const suffix of ['', '.wal', '.tmp']) {
     const file = dbPath + suffix;
@@ -702,7 +762,8 @@ async function restoreMotherDuckOrThrow(
 async function runMotherDuckReset(
   options: ResetCliOptions,
   deps: ResetRebuildDeps,
-  openMotherDuck: (database: string, token: string) => Promise<OpenedResetDb>
+  openMotherDuck: (database: string, token: string) => Promise<OpenedResetDb>,
+  openLocal: (target: string) => Promise<OpenedResetDb>
 ): Promise<ResetRebuildSummary> {
   const env = deps.env ?? process.env;
   const log = deps.log ?? (() => undefined);
@@ -712,6 +773,7 @@ async function runMotherDuckReset(
   const at = deps.loadedAt ?? new Date();
   let backupDatabase: string | undefined;
   let buildDatabase: string | undefined;
+  let localBuildPath: string | undefined;
   try {
     await opened.conn.run(`CREATE DATABASE IF NOT EXISTS ${quoteIdent(database)}`);
     await opened.conn.run(`USE ${quoteIdent(database)}`);
@@ -726,10 +788,26 @@ async function runMotherDuckReset(
     log(`  build database: ${buildDatabase}`);
     await cloneMotherDuckDatabase(opened.conn, plannedBackup, database);
     backupDatabase = plannedBackup;
-    await opened.conn.run(`CREATE DATABASE ${quoteIdent(buildDatabase)}`);
-    await opened.conn.run(`USE ${quoteIdent(buildDatabase)}`);
 
-    const built = await rebuildOnConnection(opened.conn, options, backup, deps);
+    localBuildPath = motherDuckLocalBuildPath(at);
+    deleteLocalDatabaseFiles(localBuildPath);
+    log(`  local build file: ${path.basename(localBuildPath)}`);
+    let localOpened: OpenedResetDb | undefined;
+    let built: ResetRebuildSummary;
+    try {
+      localOpened = await openLocal(localBuildPath);
+      built = await rebuildOnConnection(localOpened.conn, options, backup, deps);
+      localOpened.close();
+      localOpened = undefined;
+    } catch (err) {
+      try {
+        localOpened?.close();
+      } catch {
+        // The local rebuild connection may already be closed.
+      }
+      throw err;
+    }
+
     if (!built.success) {
       await restoreMotherDuckOrThrow(
         opened.conn,
@@ -737,6 +815,20 @@ async function runMotherDuckReset(
         backupDatabase,
         token,
         `MotherDuck rebuild failed before swap: ${built.errors.join('; ') || 'post-load checks failed'}`
+      );
+    }
+
+    try {
+      await copyLocalDatabaseToMotherDuck(opened.conn, buildDatabase, localBuildPath, {
+        includePriceBars: !options.noPriceBars,
+      });
+    } catch (err) {
+      await restoreMotherDuckOrThrow(
+        opened.conn,
+        database,
+        backupDatabase,
+        token,
+        `MotherDuck copy from local build failed: ${redactResetError(err, token)}`
       );
     }
 
@@ -777,6 +869,7 @@ async function runMotherDuckReset(
     }
     throw new ResetRebuildError(redactResetError(err, token));
   } finally {
+    if (localBuildPath) deleteLocalDatabaseFiles(localBuildPath);
     opened.close();
   }
 }
@@ -824,7 +917,7 @@ export async function runResetRebuild(
   assertResetTargetAllowed(options.db, options.iReallyMeanProd);
 
   if (isMotherDuckTarget(options.db)) {
-    return runMotherDuckReset(options, deps, openMotherDuck);
+    return runMotherDuckReset(options, deps, openMotherDuck, openLocal);
   }
 
   if (options.dryRun || options.db === ':memory:') {

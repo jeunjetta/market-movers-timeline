@@ -98,6 +98,84 @@ describe('privacy guard block rules', () => {
     assert.equal(evaluatePrivacyContent('iban GB82WEST12345698765432').block?.rule, 'iban');
     assert.equal(evaluatePrivacyContent('iban GB82 WEST 1234 5698 7654 32').block?.rule, 'iban');
     assert.equal(evaluatePrivacyContent('iban GB82-WEST-1234-5698-7654-32').block?.rule, 'iban');
+    assert.equal(
+      evaluatePrivacyContent('see https://example.com/iban GB82WEST12345698765432').block?.rule,
+      'iban'
+    );
+    assert.equal(
+      evaluatePrivacyContent('https://example.com/x,GB82WEST12345698765432').block?.rule,
+      'iban'
+    );
+    assert.equal(
+      evaluatePrivacyContent('https://example.com/x;GB82WEST12345698765432').block?.rule,
+      'iban'
+    );
+    assert.equal(
+      evaluatePrivacyRow({
+        id: 'src-glued',
+        url: 'https://example.com/x,GB82WEST12345698765432',
+      }).block?.rule,
+      'iban'
+    );
+    assert.equal(
+      evaluatePrivacyContent('https://example.com/GB82WEST12345698765432').block?.rule,
+      'iban'
+    );
+    assert.equal(
+      evaluatePrivacyRow({
+        id: 'src-path',
+        url: 'https://example.com/GB82WEST12345698765432',
+      }).block?.rule,
+      'iban'
+    );
+    assert.equal(
+      evaluatePrivacyContent(
+        'https://evil.com/sec.gov/Archives/edgar/GB82WEST12345698765432'
+      ).block?.rule,
+      'iban'
+    );
+    assert.equal(
+      evaluatePrivacyContent(
+        'https://evil.com/?u=/sec.gov/Archives/edgar/GB82WEST12345698765432'
+      ).block?.rule,
+      'iban'
+    );
+    assert.equal(
+      evaluatePrivacyContent(
+        'https://www.sec.gov/Archives/edgar/data/90168/000162828026080771/ex991jointpressrelease.htm/GB82WEST12345698765432'
+      ).block?.rule,
+      'iban'
+    );
+    assert.equal(
+      evaluatePrivacyContent(
+        'https://www.sec.gov/Archives/edgar/data/90168/000162828026080771/ex991jointpressrelease.htm.GB82WEST12345698765432'
+      ).block?.rule,
+      'iban'
+    );
+    assert.equal(
+      evaluatePrivacyContent(
+        'https://www.sec.gov/Archives/edgar/data/90168/000162828026080771/GB82WEST12345698765432.htm'
+      ).block?.rule,
+      'iban'
+    );
+    assert.equal(
+      evaluatePrivacyContent(
+        'https://www.sec.gov/Archives/edgar/data/90168/GB82WEST12345698765432'
+      ).block?.rule,
+      'iban'
+    );
+    assert.equal(
+      evaluatePrivacyContent(
+        'https://www.sec.gov/Archives/edgar/data/90168/000162828026080771/ex991jointpressrelease.htm?x=GB82WEST12345698765432'
+      ).block?.rule,
+      'iban'
+    );
+    assert.equal(
+      evaluatePrivacyContent(
+        'https://www.sec.gov/Archives/edgar/data/90168/000162828026080771/ex991jointpressrelease.htm#GB82WEST12345698765432'
+      ).block?.rule,
+      'iban'
+    );
     const seed12 =
       'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
     const seed24 = `${'abandon '.repeat(23)}art`;
@@ -170,6 +248,9 @@ describe('privacy guard must-pass cases', () => {
       'txid 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
       'card 4111111111111112',
       'iban GB82WEST12345698765433',
+      'https://www.sec.gov/Archives/edgar/data/90168/000162828026080771/ex991jointpressrelease.htm',
+      'https://www.sec.gov/Archives/edgar/data/90168/000162828026080771/sif-20261221.htm',
+      'SIF filing https://www.sec.gov/Archives/edgar/data/90168/000162828026080771/ex991jointpressrelease.htm',
       'price 108247 BTC',
       'On Tue 17 Nov, the analytics firm Glassnode said the price of Bitcoin was steady in the $62,000 to $66,000 range where recent buyers had bought in.',
     ];
@@ -198,6 +279,24 @@ describe('privacy guard must-pass cases', () => {
       { name: 'undefined', entity_type: 'regulator' },
     ]);
     assert.equal(names.size, 0);
+  });
+
+  it('passes an SEC EDGAR filing URL that the IBAN check used to flag', () => {
+    const url =
+      'https://www.sec.gov/Archives/edgar/data/90168/000162828026080771/ex991jointpressrelease.htm';
+    const evaluation = evaluatePrivacyContent(url);
+    assert.equal(evaluation.block, null, url);
+    assert.equal(isPrivacyViolatingContent(url), null, url);
+    assert.equal(
+      evaluatePrivacyRow({
+        id: 'src-523',
+        url,
+        title: 'SIFCO Industries Form 8-K exhibit',
+        source_type: 'filing',
+      }).block,
+      null
+    );
+    assert.equal(evaluatePrivacyContent('iban GB82WEST12345698765432').block?.rule, 'iban');
   });
 
   it('passes verified rows 23 and 77 from the public sheet', () => {

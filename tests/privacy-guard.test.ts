@@ -148,6 +148,24 @@ describe('privacy guard block rules', () => {
     );
     assert.equal(
       evaluatePrivacyContent(
+        'https://www.sec.gov/Archives/edgar/data/90168/000162828026080771/ex991jointpressrelease.htm.GB82WEST12345698765432'
+      ).block?.rule,
+      'iban'
+    );
+    assert.equal(
+      evaluatePrivacyContent(
+        'https://www.sec.gov/Archives/edgar/data/90168/000162828026080771/GB82WEST12345698765432.htm'
+      ).block?.rule,
+      'iban'
+    );
+    assert.equal(
+      evaluatePrivacyContent(
+        'https://www.sec.gov/Archives/edgar/data/90168/GB82WEST12345698765432'
+      ).block?.rule,
+      'iban'
+    );
+    assert.equal(
+      evaluatePrivacyContent(
         'https://www.sec.gov/Archives/edgar/data/90168/000162828026080771/ex991jointpressrelease.htm?x=GB82WEST12345698765432'
       ).block?.rule,
       'iban'

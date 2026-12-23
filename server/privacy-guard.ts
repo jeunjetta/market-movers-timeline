@@ -199,6 +199,13 @@ function scanHasIban(text: string): boolean {
   return false;
 }
 
+function pathSegmentsHaveIban(pathname: string): boolean {
+  for (const segment of pathname.split(/[/.]/)) {
+    if (segment.length > 0 && scanHasIban(segment)) return true;
+  }
+  return false;
+}
+
 function isExemptSecEdgarUrl(raw: string): boolean {
   let parsed: URL;
   try {
@@ -209,7 +216,8 @@ function isExemptSecEdgarUrl(raw: string): boolean {
   const host = parsed.hostname.toLowerCase();
   if (host !== 'sec.gov' && !host.endsWith('.sec.gov')) return false;
   if (scanHasIban(parsed.search) || scanHasIban(parsed.hash)) return false;
-  return SEC_EDGAR_PATH.test(parsed.pathname);
+  if (!SEC_EDGAR_PATH.test(parsed.pathname)) return false;
+  return !pathSegmentsHaveIban(parsed.pathname);
 }
 
 function textWithoutSecEdgarUrls(text: string): string {

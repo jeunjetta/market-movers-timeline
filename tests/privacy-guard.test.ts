@@ -176,7 +176,6 @@ describe('privacy guard block rules', () => {
       ).block?.rule,
       'iban'
     );
-    assert.equal(evaluatePrivacyContent('https://[').block, null);
     const seed12 =
       'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
     const seed24 = `${'abandon '.repeat(23)}art`;

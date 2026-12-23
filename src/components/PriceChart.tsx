@@ -155,6 +155,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   const smaSeriesRef = useRef<LightweightSeriesApi | null>(null);
   const overlaySeriesRef = useRef<LightweightSeriesApi[]>([]);
   const markersRef = useRef<LightweightMarkersApi | null>(null);
+  const markerPayloadRef = useRef<readonly Record<string, unknown>[]>([]);
   const userAdjustedRef = useRef(false);
   const spanRef = useRef(Math.max(HOUR_MS, windowMaxMs - windowMinMs));
   const windowRef = useRef({ minMs: windowMinMs, maxMs: windowMaxMs });
@@ -431,6 +432,14 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     };
   }, [ready, indexed, overlays, windowMinMs, windowMaxMs]);
 
+  const applySeriesMarkers = () => {
+    const markersApi = markersRef.current;
+    if (!markersApi) return;
+    markersApi.setMarkers(markerPayloadRef.current);
+    const canvas = canvasRef.current?.parentElement;
+    if (canvas) canvas.dataset.seriesMarkers = String(markerPayloadRef.current.length);
+  };
+
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart || !ready) return;
@@ -441,16 +450,19 @@ export const PriceChart: React.FC<PriceChartProps> = ({
         chart.removeSeries(smaSeriesRef.current);
         smaSeriesRef.current = null;
       }
-      if (smaPoints.length === 0) return;
-      const line = chart.addSeries(lib.LineSeries, {
-        color: SMA_LINE,
-        lineWidth: 1,
-        priceLineVisible: false,
-        lastValueVisible: false,
-        title: 'SMA 200',
-      });
-      line.setData(smaPoints.map((point) => ({ time: toUnix(point.tsMs), value: point.value })));
-      smaSeriesRef.current = line;
+      if (smaPoints.length > 0) {
+        const line = chart.addSeries(lib.LineSeries, {
+          color: SMA_LINE,
+          lineWidth: 1,
+          priceLineVisible: false,
+          lastValueVisible: false,
+          title: 'SMA 200',
+        });
+        line.setData(smaPoints.map((point) => ({ time: toUnix(point.tsMs), value: point.value })));
+        smaSeriesRef.current = line;
+      }
+      // Adding or removing the SMA series drops the catalyst dots unless they are set again.
+      applySeriesMarkers();
     });
     return () => {
       cancelled = true;
@@ -458,27 +470,25 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   }, [ready, smaPoints]);
 
   useEffect(() => {
-    const markersApi = markersRef.current;
-    if (!markersApi || !ready) return;
-    markersApi.setMarkers(
-      graphics.markers.map((marker) => {
-        const snapped = snapMarkerTimeMs(marker.timeMs, barTimes);
-        const timeMs =
-          snapped !== null && Math.abs(snapped - marker.timeMs) <= 2 * HOUR_MS
-            ? snapped
-            : marker.timeMs;
-        return {
-          id: marker.eventId,
-          time: toUnix(timeMs),
-          position: 'aboveBar',
-          shape: 'circle',
-          color: marker.eventId === selectedEventId ? CHROME_PALETTE.ink : MARKER,
-          // Short text only, and only on the selected marker, so labels cannot overlap.
-          // The selected short label is drawn in HTML so it can stay inside a narrow plot.
-          text: '',
-        };
-      })
-    );
+    if (!ready) return;
+    markerPayloadRef.current = graphics.markers.map((marker) => {
+      const snapped = snapMarkerTimeMs(marker.timeMs, barTimes);
+      const timeMs =
+        snapped !== null && Math.abs(snapped - marker.timeMs) <= 2 * HOUR_MS
+          ? snapped
+          : marker.timeMs;
+      return {
+        id: marker.eventId,
+        time: toUnix(timeMs),
+        position: 'aboveBar',
+        shape: 'circle',
+        color: marker.eventId === selectedEventId ? CHROME_PALETTE.ink : MARKER,
+        // Short text only, and only on the selected marker, so labels cannot overlap.
+        // The selected short label is drawn in HTML so it can stay inside a narrow plot.
+        text: '',
+      };
+    });
+    applySeriesMarkers();
   }, [ready, graphics.markers, barTimes, selectedEventId]);
 
   useEffect(() => {
@@ -661,6 +671,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
         data-indexed={indexed ? 'true' : 'false'}
         data-ticker={ticker}
         data-sma={smaPoints.length > 0 ? '200' : 'off'}
+        data-series-markers={graphics.markers.length}
         data-daily-bars={daily?.length ?? 0}
         data-testid="price-chart-canvas"
       >

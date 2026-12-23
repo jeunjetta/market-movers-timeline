@@ -221,6 +221,51 @@ test('chart header holds the ticker search and a 200-day SMA toggle', async ({ p
   await expect(chartCanvas(page)).toHaveAttribute('data-sma', '200');
 });
 
+async function tealMarkerPixels(page: Page): Promise<number> {
+  return page.locator('[data-testid="price-chart-canvas"] canvas').evaluateAll((canvases) => {
+    let count = 0;
+    for (const canvas of canvases) {
+      if (!(canvas instanceof HTMLCanvasElement)) continue;
+      const ctx = canvas.getContext('2d');
+      if (!ctx || canvas.width === 0 || canvas.height === 0) continue;
+      const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      for (let i = 0; i < data.length; i += 4) {
+        const r = data[i] ?? 0;
+        const g = data[i + 1] ?? 0;
+        const b = data[i + 2] ?? 0;
+        const a = data[i + 3] ?? 0;
+        // Catalyst dots are #5EEAD4. Count opaque pixels near that teal.
+        if (a > 200 && Math.abs(r - 94) < 25 && Math.abs(g - 234) < 25 && Math.abs(b - 212) < 30) {
+          count += 1;
+        }
+      }
+    }
+    return count;
+  });
+}
+
+test('SMA 200 toggle keeps the catalyst marker dots', async ({ page }) => {
+  await openChart(page);
+  await expect(page.getByTestId('price-chart-marker').first()).toBeVisible();
+  const toggle = page.getByTestId('chart-header').getByRole('button', { name: 'SMA 200' });
+  await expect(toggle).toBeEnabled();
+  await expect
+    .poll(async () => Number(await chartCanvas(page).getAttribute('data-series-markers')))
+    .toBeGreaterThan(0);
+  await expect.poll(async () => tealMarkerPixels(page)).toBeGreaterThan(20);
+
+  await toggle.click();
+  await expect(chartCanvas(page)).toHaveAttribute('data-sma', '200');
+  await expect
+    .poll(async () => Number(await chartCanvas(page).getAttribute('data-series-markers')))
+    .toBeGreaterThan(0);
+  await expect.poll(async () => tealMarkerPixels(page)).toBeGreaterThan(20);
+
+  await toggle.click();
+  await expect(chartCanvas(page)).toHaveAttribute('data-sma', 'off');
+  await expect.poll(async () => tealMarkerPixels(page)).toBeGreaterThan(20);
+});
+
 test('zoom after a ticker search still requests integer price timestamps', async ({ page }) => {
   const badQueries: string[] = [];
   page.on('request', (request) => {

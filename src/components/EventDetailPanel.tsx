@@ -35,6 +35,7 @@ import {
 import { formatSydneyClock } from '../lib/time-format';
 import { moverLongText, moverShortText, moverShortTooltip } from '../lib/mover-text';
 import { showsExpectedBadge } from '../lib/v3-dataset-map';
+import { chartCatalystMove } from '../lib/chart-catalyst';
 import { EventCommentForm } from './EventCommentForm';
 import { CommentaryBadge } from './CommentaryBadge';
 import { ExpectedBadge } from './ExpectedBadge';
@@ -607,6 +608,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
     (check) => check.id !== selectedEvent.latestVerification?.id
   );
   const cat = categoryMeta(selectedEvent.category);
+  const selectedMove = chartCatalystMove(selectedEvent, 'BTC-USD', edges, allEvents);
   const openedTitle = moverShortText(selectedEvent);
   const openedLong = moverLongText(selectedEvent);
   const isCompared = compareEventIds.includes(selectedEvent.id);
@@ -695,14 +697,15 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
       </div>
 
       <div className="p-4 space-y-4 overflow-y-auto max-h-[680px]">
-        {/* Market Reaction Snapshot */}
-        <div className="grid grid-cols-3 gap-2 p-3 rounded-lg bg-inset border border-line font-mono tabular-nums">
+        {/* Market Reaction Snapshot: BTC print only when this event is about Bitcoin or edged to it. */}
+        {selectedMove ? (
+          <div className="grid grid-cols-3 gap-2 p-3 rounded-lg bg-inset border border-line font-mono tabular-nums">
           <div>
             <span className="block text-[10px] font-sans uppercase tracking-wider text-muted">
               BTC Spot
             </span>
             <span className="text-sm font-bold text-ink">
-              {formatBtcPrice(selectedEvent.btcPriceAtTime)}
+              {formatBtcPrice(selectedMove.price)}
             </span>
           </div>
           {selectedEvent.btcMove1hPct !== null && (
@@ -723,25 +726,26 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
               </span>
             </div>
           )}
-          {selectedEvent.btcMove24hPct !== null && (
+          {selectedMove.pct !== null && (
             <div>
               <span className="block text-[10px] font-sans uppercase tracking-wider text-muted">
                 24h Move
               </span>
               <span
                 className={`text-sm font-bold ${
-                  selectedEvent.btcMove24hPct < 0
+                  selectedMove.pct < 0
                     ? 'move-loss'
-                    : selectedEvent.btcMove24hPct > 0
+                    : selectedMove.pct > 0
                       ? 'text-link'
                       : 'text-muted'
                 }`}
               >
-                {formatPct(selectedEvent.btcMove24hPct)}
+                {formatPct(selectedMove.pct)}
               </span>
             </div>
           )}
-        </div>
+          </div>
+        ) : null}
 
         {/* Local ±4d Trajectory */}
         <div className="flex items-center justify-between gap-2 px-1">

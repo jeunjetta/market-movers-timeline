@@ -417,6 +417,9 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     const id = hoveredEventId ?? scrubInfo?.nearest?.event.id ?? selectedEventId;
     return id ? (events.find((e) => e.id === id) ?? null) : null;
   }, [hoveredEventId, scrubInfo, selectedEventId, events]);
+  const focusedMove = focusedEvent
+    ? chartCatalystMove(focusedEvent, chartTicker, edges, events)
+    : null;
 
   useEffect(() => {
     setReadoutExpanded(false);
@@ -657,33 +660,42 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                   {categoryMeta(focusedEvent.category).shortLabel}
                 </span>
               </div>
-              <div className="flex items-center gap-3 font-mono text-[11px] tabular-nums">
-                <span className="text-ink">
-                  BTC {formatBtcPrice(focusedEvent.btcPriceAtTime)}
-                </span>
-                <span
-                  className={
-                    (focusedEvent.btcMove1hPct ?? 0) < 0
-                      ? 'move-loss'
-                      : (focusedEvent.btcMove1hPct ?? 0) > 0
-                        ? 'text-link'
-                        : 'text-muted'
-                  }
-                >
-                  {focusedEvent.btcMove1hPct === null ? '' : `1h ${formatPct(focusedEvent.btcMove1hPct)}`}
-                </span>
-                <span
-                  className={`font-semibold ${
-                    (focusedEvent.btcMove24hPct ?? 0) < 0
-                      ? 'move-loss'
-                      : (focusedEvent.btcMove24hPct ?? 0) > 0
-                        ? 'text-link'
-                        : 'text-muted'
-                  }`}
-                >
-                  {focusedEvent.btcMove24hPct === null ? '' : `24h ${formatPct(focusedEvent.btcMove24hPct)}`}
-                </span>
-              </div>
+              {focusedMove ? (
+                <div className="flex items-center gap-3 font-mono text-[11px] tabular-nums">
+                  {focusedMove.price != null && (
+                    <span className="text-ink">
+                      {chartTicker === DEFAULT_CHART_TICKER ? 'BTC ' : `${chartTicker} `}
+                      {formatBtcPrice(focusedMove.price)}
+                    </span>
+                  )}
+                  {chartTicker === DEFAULT_CHART_TICKER && (
+                    <span
+                      className={
+                        (focusedEvent.btcMove1hPct ?? 0) < 0
+                          ? 'move-loss'
+                          : (focusedEvent.btcMove1hPct ?? 0) > 0
+                            ? 'text-link'
+                            : 'text-muted'
+                      }
+                    >
+                      {focusedEvent.btcMove1hPct === null ? '' : `1h ${formatPct(focusedEvent.btcMove1hPct)}`}
+                    </span>
+                  )}
+                  {focusedMove.pct != null && (
+                    <span
+                      className={`font-semibold ${
+                        focusedMove.pct < 0
+                          ? 'move-loss'
+                          : focusedMove.pct > 0
+                            ? 'text-link'
+                            : 'text-muted'
+                      }`}
+                    >
+                      {`24h ${formatPct(focusedMove.pct)}`}
+                    </span>
+                  )}
+                </div>
+              ) : null}
             </div>
             {moverTextCanExpand(focusedEvent) ? (
               <div
@@ -884,6 +896,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                   const outgoing = edges.filter((e) => e.source === ev.id);
                   const canExpand = moverTextCanExpand(ev);
                   const expanded = expandedEventIds.has(ev.id);
+                  const assetMove = chartCatalystMove(ev, chartTicker, edges, events);
                   const activate = () => {
                     onSelectEvent(ev.id);
                     if (canExpand) toggleExpanded(ev.id);
@@ -932,21 +945,21 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                           )}
                         </div>
                         <div className="flex items-center gap-2 font-mono tabular-nums">
-                          {ev.btcPriceAtTime && (
-                            <span className="text-ink">{formatBtcPrice(ev.btcPriceAtTime)}</span>
+                          {assetMove?.price != null && (
+                            <span className="text-ink">{formatBtcPrice(assetMove.price)}</span>
                           )}
-                          {ev.btcMove24hPct !== null && (
+                          {assetMove?.pct != null && (
                             <span
                               className={`inline-flex items-center gap-0.5 font-medium ${
-                                ev.btcMove24hPct < 0 ? 'move-loss' : 'text-link'
+                                assetMove.pct < 0 ? 'move-loss' : 'text-link'
                               }`}
                             >
-                              {ev.btcMove24hPct < 0 ? (
+                              {assetMove.pct < 0 ? (
                                 <ArrowDownRight className="w-3 h-3" />
                               ) : (
                                 <ArrowUpRight className="w-3 h-3" />
                               )}
-                              {formatPct(ev.btcMove24hPct)} (24h)
+                              {formatPct(assetMove.pct)} (24h)
                             </span>
                           )}
                           <button

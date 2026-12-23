@@ -66,6 +66,7 @@ describe('chart catalyst price pills', () => {
   it('does not treat a HUBG stock event as a BTC catalyst move', () => {
     assert.equal(eventAboutChartedAsset(hubg, 'BTC-USD'), false);
     assert.equal(chartCatalystMove(hubg, 'BTC-USD', [], [hubg, btcEtf]), null);
+    assert.equal(chartCatalystMove(hubg, 'BTC-USD', [], [hubg]), null);
   });
 
   it('shows BTC price and 24h change for an event about Bitcoin', () => {

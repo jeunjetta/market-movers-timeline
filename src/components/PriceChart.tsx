@@ -23,12 +23,15 @@ import {
   chartSeriesTitle,
   integerPriceQueryMs,
 } from '../lib/chart-ticker';
+import { simpleMovingAverage, SMA_200_PERIOD } from '../lib/chart-sma';
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 const MAX_HOURLY_SPAN_MS = 180 * DAY_MS;
 const TEAL = '#2DD4BF';
 const LINE = '#60A5FA';
+const SMA_LINE = '#9BB4F0';
+const SMA_LOOKBACK_MS = 420 * DAY_MS;
 const MARKER = '#5EEAD4';
 const BAND_FILL = 'rgba(45, 212, 191, 0.18)';
 
@@ -56,6 +59,10 @@ export interface PriceChartProps {
   overlays?: readonly OverlaySeries[];
   /** Price-feed ticker for the main series. Defaults to BTC-USD. */
   ticker?: string;
+  /** Draw a 200-day SMA from the loaded daily bars when enough closes exist. */
+  showSma200?: boolean;
+  /** Daily bars loaded for the SMA, including history before the visible window. */
+  onDailyBarCount?: (count: number) => void;
 }
 
 interface PlacedMarker {
@@ -138,11 +145,14 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   focusTimestampMs = null,
   overlays = [],
   ticker = DEFAULT_CHART_TICKER,
+  showSma200 = false,
+  onDailyBarCount,
 }) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<LightweightChartApi | null>(null);
   const seriesRef = useRef<LightweightSeriesApi | null>(null);
+  const smaSeriesRef = useRef<LightweightSeriesApi | null>(null);
   const overlaySeriesRef = useRef<LightweightSeriesApi[]>([]);
   const markersRef = useRef<LightweightMarkersApi | null>(null);
   const userAdjustedRef = useRef(false);
@@ -151,6 +161,8 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   windowRef.current = { minMs: windowMinMs, maxMs: windowMaxMs };
   const onSelectRef = useRef(onSelectEvent);
   onSelectRef.current = onSelectEvent;
+  const onDailyCountRef = useRef(onDailyBarCount);
+  onDailyCountRef.current = onDailyBarCount;
   const labelId = useId();
 
   const [hourly, setHourly] = useState<ChartBar[] | null>(null);
@@ -184,7 +196,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     void (async () => {
       const [hourBars, dayBars] = await Promise.all([
         fetchTickerBars(ticker, '1h', hourlyFrom, toMs),
-        fetchTickerBars(ticker, '1d', windowMinMs - DAY_MS, toMs),
+        fetchTickerBars(ticker, '1d', Math.min(windowMinMs - DAY_MS, toMs - SMA_LOOKBACK_MS), toMs),
       ]);
       if (cancelled) return;
       setHourly(hourBars);
@@ -206,6 +218,14 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     return selectChartBars([], barsFromPricePoints(fallbackPrices), windowMinMs, windowMaxMs);
   }, [hourly, daily, fallbackPrices, windowMinMs, windowMaxMs, allowBtcFallback]);
   const showEmpty = barsReady && selected.bars.length === 0;
+  const smaPoints = useMemo(() => {
+    if (!showSma200 || !daily) return [];
+    return simpleMovingAverage(daily, SMA_200_PERIOD);
+  }, [showSma200, daily]);
+
+  useEffect(() => {
+    onDailyCountRef.current?.(daily?.length ?? 0);
+  }, [daily]);
 
   const indexed = shouldIndexOverlay(1 + overlays.length);
   const mainPoints = useMemo(() => {
@@ -342,6 +362,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       markersRef.current?.detach();
       markersRef.current = null;
       seriesRef.current = null;
+      smaSeriesRef.current = null;
       overlaySeriesRef.current = [];
       chart?.remove();
       chartRef.current = null;
@@ -409,6 +430,32 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       cancelled = true;
     };
   }, [ready, indexed, overlays, windowMinMs, windowMaxMs]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart || !ready) return;
+    let cancelled = false;
+    void loadLightweightCharts().then((lib) => {
+      if (cancelled || chartRef.current !== chart) return;
+      if (smaSeriesRef.current) {
+        chart.removeSeries(smaSeriesRef.current);
+        smaSeriesRef.current = null;
+      }
+      if (smaPoints.length === 0) return;
+      const line = chart.addSeries(lib.LineSeries, {
+        color: SMA_LINE,
+        lineWidth: 1,
+        priceLineVisible: false,
+        lastValueVisible: false,
+        title: 'SMA 200',
+      });
+      line.setData(smaPoints.map((point) => ({ time: toUnix(point.tsMs), value: point.value })));
+      smaSeriesRef.current = line;
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [ready, smaPoints]);
 
   useEffect(() => {
     const markersApi = markersRef.current;
@@ -613,6 +660,8 @@ export const PriceChart: React.FC<PriceChartProps> = ({
         data-bar-count={selected.bars.length}
         data-indexed={indexed ? 'true' : 'false'}
         data-ticker={ticker}
+        data-sma={smaPoints.length > 0 ? '200' : 'off'}
+        data-daily-bars={daily?.length ?? 0}
         data-testid="price-chart-canvas"
       >
         <div

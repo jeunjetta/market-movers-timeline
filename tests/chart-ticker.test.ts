@@ -46,11 +46,17 @@ describe('chart ticker resolution', () => {
     assert.equal(resolveChartTicker('Cloudflare', 'NVDA'), 'NVDA');
   });
 
-  it('lets a ticker search override the Asset filter and restores it on clear', () => {
+  it('lets a ticker search switch the default BTC asset and restores BTC on clear', () => {
     assert.equal(resolveChartTicker('NVDA', 'BTC/USD'), 'NVDA');
-    assert.equal(resolveChartTicker('ETH-USD', 'NVDA'), 'ETH-USD');
-    assert.equal(resolveChartTicker('', 'NVDA'), 'NVDA');
+    assert.equal(resolveChartTicker('ETH-USD', 'BTC/USD'), 'ETH-USD');
     assert.equal(resolveChartTicker('', 'BTC/USD'), 'BTC-USD');
+  });
+
+  it('keeps a non-default Asset even when the search box holds another ticker', () => {
+    assert.equal(resolveChartTicker('ETH', 'NVDA'), 'NVDA');
+    assert.equal(resolveChartTicker('SOL', 'NVDA'), 'NVDA');
+    assert.equal(resolveChartTicker('', 'NVDA'), 'NVDA');
+    assert.equal(resolveChartTicker('NVDA', 'ETH-USD'), 'ETH-USD');
   });
 
   it('rounds fractional zoom timestamps for the prices query', () => {

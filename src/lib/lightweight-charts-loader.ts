@@ -22,6 +22,7 @@ export interface LightweightChartsModule {
 
 export interface LightweightChartApi {
   addSeries: (definition: unknown, options?: Record<string, unknown>) => LightweightSeriesApi;
+  removeSeries: (series: LightweightSeriesApi) => void;
   applyOptions: (options: Record<string, unknown>) => void;
   remove: () => void;
   timeScale: () => LightweightTimeScaleApi;

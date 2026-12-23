@@ -50,6 +50,7 @@ import {
   chartHeading,
   chartHoverHint,
 } from '../lib/chart-ticker';
+import { SMA_200_PERIOD } from '../lib/chart-sma';
 
 export type TimelineOrientation = 'horizontal' | 'vertical';
 
@@ -145,6 +146,9 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   chartTicker = DEFAULT_CHART_TICKER,
 }) => {
   const [mountedClockMs] = useState(() => Date.now());
+  const [showSma200, setShowSma200] = useState(false);
+  const [dailyBarCount, setDailyBarCount] = useState(0);
+  const smaAvailable = dailyBarCount >= SMA_200_PERIOD;
   const pageClockMs = clockMs ?? mountedClockMs;
   const [expandedEventIds, setExpandedEventIds] = useState<ReadonlySet<string>>(() => new Set());
   const [readoutExpanded, setReadoutExpanded] = useState(false);
@@ -431,6 +435,35 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
 
   const eventMap = useMemo(() => new Map(events.map((e) => [e.id, e])), [events]);
 
+  useEffect(() => {
+    setShowSma200(false);
+    setDailyBarCount(0);
+  }, [chartTicker]);
+
+  const chartSearchField = (
+    <div className="relative flex-1">
+      <Search className="w-3.5 h-3.5 text-muted absolute left-2.5 top-1/2 -translate-y-1/2" />
+      <input
+        type="text"
+        value={searchQuery}
+        onChange={(e) => onChangeSearchQuery(e.target.value)}
+        placeholder="Filter chart: cryptography, RSA, AI, Fed..."
+        aria-label="Filter chart"
+        className="w-full pl-8 pr-7 py-1 text-xs bg-inset border border-line rounded-md text-ink placeholder:text-muted focus:outline-none focus:bg-surface focus:border-brand-border"
+      />
+      {searchQuery && (
+        <button
+          type="button"
+          aria-label="Clear chart search"
+          onClick={() => onChangeSearchQuery('')}
+          className="absolute right-2 top-1/2 -translate-y-1/2 text-muted hover:text-ink"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      )}
+    </div>
+  );
+
   return (
     <section
       className="flex flex-col bg-surface border border-line rounded-xl overflow-hidden"
@@ -481,41 +514,25 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
         </div>
       </div>
 
-      {/* Chart search and zoom tools stay with the chart, below the landing title and network. */}
+      {/* Zoom tools stay with the chart. The ticker search lives in the chart header below. */}
       <div className="px-4 py-2 border-b border-line bg-surface">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 flex-1 min-w-[210px] max-w-xs">
-            <div className="relative flex-1">
-              <Search className="w-3.5 h-3.5 text-muted absolute left-2.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => onChangeSearchQuery(e.target.value)}
-                placeholder="Filter chart: cryptography, RSA, AI, Fed..."
-                aria-label="Filter chart"
-                className="w-full pl-8 pr-7 py-1 text-xs bg-inset border border-line rounded-md text-ink placeholder:text-muted focus:outline-none focus:bg-surface focus:border-brand-border"
-              />
-              {searchQuery && (
+          {orientation === 'vertical' ? (
+            <div className="flex items-center gap-1.5 flex-1 min-w-[210px] max-w-xs">
+              {chartSearchField}
+              {searchQuery.trim() && events.length > 0 && (
                 <button
                   type="button"
-                  aria-label="Clear chart search"
-                  onClick={() => onChangeSearchQuery('')}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted hover:text-ink"
+                  onClick={fitToFilteredEvents}
+                  className="px-2 py-1 text-[11px] font-medium rounded-md bg-brand text-white border border-brand-border hover:bg-brand-hover whitespace-nowrap"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  Zoom ({events.length})
                 </button>
               )}
             </div>
-            {searchQuery.trim() && events.length > 0 && (
-              <button
-                type="button"
-                onClick={fitToFilteredEvents}
-                className="px-2 py-1 text-[11px] font-medium rounded-md bg-brand text-white border border-brand-border hover:bg-brand-hover whitespace-nowrap"
-              >
-                Zoom ({events.length})
-              </button>
-            )}
-          </div>
+          ) : (
+            <div className="flex-1" />
+          )}
 
           {orientation === 'horizontal' && (
             <div className="flex flex-wrap items-center gap-1.5">
@@ -694,6 +711,42 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
 
       {orientation === 'horizontal' ? (
         <div ref={containerRef} className="relative w-full select-none bg-surface">
+          <div
+            className="flex flex-wrap items-center gap-2 border-b border-line bg-inset px-4 py-2"
+            data-testid="chart-header"
+          >
+            <div className="flex min-w-[210px] flex-1 items-center gap-1.5">
+              {chartSearchField}
+              {searchQuery.trim() && events.length > 0 && (
+                <button
+                  type="button"
+                  onClick={fitToFilteredEvents}
+                  className="whitespace-nowrap rounded-md border border-brand-border bg-brand px-2 py-1 text-[11px] font-medium text-white hover:bg-brand-hover"
+                >
+                  Zoom ({events.length})
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              aria-pressed={showSma200 && smaAvailable}
+              aria-disabled={!smaAvailable}
+              disabled={!smaAvailable}
+              title={
+                smaAvailable
+                  ? 'Toggle the 200-day simple moving average'
+                  : `Needs ${SMA_200_PERIOD} daily bars (${dailyBarCount} loaded)`
+              }
+              onClick={() => setShowSma200((on) => !on)}
+              className={`whitespace-nowrap rounded-md border px-2 py-1 text-[11px] font-medium ${
+                showSma200 && smaAvailable
+                  ? 'border-brand-border bg-brand text-white'
+                  : 'border-line bg-surface text-muted disabled:opacity-60'
+              }`}
+            >
+              SMA 200
+            </button>
+          </div>
           <PriceChart
             events={events}
             fallbackPrices={prices}
@@ -703,6 +756,8 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
             windowMaxMs={maxMs}
             focusTimestampMs={focusTimestampMs}
             ticker={chartTicker}
+            showSma200={showSma200 && smaAvailable}
+            onDailyBarCount={setDailyBarCount}
           />
 
 

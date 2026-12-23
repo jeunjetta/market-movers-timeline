@@ -71,9 +71,15 @@ export function tickerFromSearchQuery(query: string): string | null {
   return BY_TICKER.has(upper) ? upper : null;
 }
 
-/** Chart series for the current search and Asset filter. */
+/**
+ * Chart series for the current search and Asset filter.
+ * A non-default Asset locks the series (Metsuke #171: search after Asset NVDA
+ * stays on NVDA). On the default BTC Asset, a whole-query ticker search wins.
+ */
 export function resolveChartTicker(searchQuery: string, assetFilter: string): string {
-  return tickerFromSearchQuery(searchQuery) ?? chartTickerFromAssetFilter(assetFilter);
+  const fromAsset = chartTickerFromAssetFilter(assetFilter);
+  if (fromAsset !== DEFAULT_CHART_TICKER) return fromAsset;
+  return tickerFromSearchQuery(searchQuery) ?? DEFAULT_CHART_TICKER;
 }
 
 /** Epoch milliseconds as an integer query value. Fractional zooms must not 400 the prices API. */

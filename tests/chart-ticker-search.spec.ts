@@ -91,7 +91,7 @@ test('Filters Asset NVDA updates the chart and clearing search does not freeze i
   await expectTicker(page, 'NVDA');
 
   await chartSearch(page).fill('ETH');
-  await expectTicker(page, 'ETH-USD');
+  await expectTicker(page, 'NVDA');
 
   await page.getByRole('button', { name: 'Clear chart search' }).click();
   await expectTicker(page, 'NVDA');
@@ -139,6 +139,86 @@ test('an asset with no price data shows an empty state instead of a dead chart',
   await expect(page.getByTestId('price-chart-empty')).toBeVisible();
   await expect(page.getByTestId('price-chart-empty')).toContainText('No price data for SOL-USD');
   await expect(chartCanvas(page)).toHaveAttribute('data-bar-count', '0');
+});
+
+function dailySeries(ticker: string, count: number) {
+  const day = 86_400_000;
+  const end = Date.now();
+  const t: number[] = [];
+  const c: number[] = [];
+  for (let i = 0; i < count; i += 1) {
+    t.push(end - (count - i) * day);
+    c.push(100 + i);
+  }
+  return {
+    ticker,
+    label: ticker,
+    unit: 'usd',
+    session: '24x7',
+    normalize: 'percent',
+    axis: 'primary',
+    interval: '1d',
+    source: 'fixture',
+    fetchedAt: new Date().toISOString(),
+    stale: false,
+    t,
+    c,
+  };
+}
+
+test('chart header holds the ticker search and a 200-day SMA toggle', async ({ page }) => {
+  await page.route('**/api/market/prices?**', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.get('interval') !== '1d') {
+      await route.continue();
+      return;
+    }
+    const ticker = url.searchParams.get('tickers') ?? 'BTC-USD';
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        generatedAt: new Date().toISOString(),
+        interval: '1d',
+        from: new Date().toISOString(),
+        to: new Date().toISOString(),
+        series: [dailySeries(ticker, 199)],
+        errors: [],
+      }),
+    });
+  });
+  await openChart(page);
+  const header = page.getByTestId('chart-header');
+  await expect(header.getByRole('textbox', { name: 'Filter chart' })).toBeVisible();
+  const toggle = header.getByRole('button', { name: 'SMA 200' });
+  await expect(toggle).toBeDisabled();
+
+  await page.unroute('**/api/market/prices?**');
+  await page.route('**/api/market/prices?**', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.get('interval') !== '1d') {
+      await route.continue();
+      return;
+    }
+    const ticker = url.searchParams.get('tickers') ?? 'BTC-USD';
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        generatedAt: new Date().toISOString(),
+        interval: '1d',
+        from: new Date().toISOString(),
+        to: new Date().toISOString(),
+        series: [dailySeries(ticker, 200)],
+        errors: [],
+      }),
+    });
+  });
+  await chartSearch(page).fill('NVDA');
+  await expectTicker(page, 'NVDA');
+  await expect(toggle).toBeEnabled();
+  await toggle.click();
+  await expect(chartCanvas(page)).toHaveAttribute('data-sma', '200');
 });
 
 test('zoom after a ticker search still requests integer price timestamps', async ({ page }) => {

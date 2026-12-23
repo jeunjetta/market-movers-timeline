@@ -44,6 +44,12 @@ import { CommentaryBadge } from './CommentaryBadge';
 import { ExpectedBadge } from './ExpectedBadge';
 import { ExpandableMoverText, moverExpandKeyDown } from './ExpandableMoverText';
 import { PriceChart } from './PriceChart';
+import {
+  DEFAULT_CHART_TICKER,
+  chartFeedCaption,
+  chartHeading,
+  chartHoverHint,
+} from '../lib/chart-ticker';
 
 export type TimelineOrientation = 'horizontal' | 'vertical';
 
@@ -92,6 +98,8 @@ export interface MarketTimelineProps {
   filtersMenu?: React.ReactNode;
   /** US Eastern landing window label, shown with the chart rather than above the network. */
   windowLabel?: string;
+  /** Price-feed ticker for the landing chart. Search and the Asset filter set this. */
+  chartTicker?: string;
 }
 
 function nicePriceTicks(minVal: number, maxVal: number): number[] {
@@ -134,6 +142,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   clockMs,
   filtersMenu,
   windowLabel,
+  chartTicker = DEFAULT_CHART_TICKER,
 }) => {
   const [mountedClockMs] = useState(() => Date.now());
   const pageClockMs = clockMs ?? mountedClockMs;
@@ -220,6 +229,10 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
 
     if (events.length === 0) {
       if (selectedEventIdRef.current) onClearSelectionRef.current?.();
+      // A ticker-only query (NVDA) can match no rows. Keep the landing window
+      // instead of leaving a previous search span on screen.
+      const saved = savedSearchView.current;
+      if (saved !== undefined) setCustomWindow(saved.window);
       return;
     }
     const earliest = events.reduce((best, event) =>
@@ -365,12 +378,15 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     const minSpan = 2 * 86400 * 1000;
     const maxSpan = 520 * 86400 * 1000;
     const clampedHalf = Math.max(minSpan / 2, Math.min(maxSpan / 2, half));
-    setCustomWindow({ minMs: center - clampedHalf, maxMs: center + clampedHalf });
+    setCustomWindow({
+      minMs: Math.round(center - clampedHalf),
+      maxMs: Math.round(center + clampedHalf),
+    });
   };
 
   const panBy = (fraction: number) => {
     const shift = (maxMs - minMs) * fraction;
-    setCustomWindow({ minMs: minMs + shift, maxMs: maxMs + shift });
+    setCustomWindow({ minMs: Math.round(minMs + shift), maxMs: Math.round(maxMs + shift) });
   };
 
   const scrubInfo = useMemo(() => {
@@ -424,11 +440,11 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 border-b border-line bg-inset">
         <div className="min-w-0">
           <h2 className="text-sm font-semibold text-ink tracking-tight">
-            Coinbase BTC/USD Trend & Market Movers
+            {chartHeading(chartTicker)}
           </h2>
           <p className="text-xs text-muted tabular-nums min-h-8" data-testid="landing-window">
             {windowLabel ? `${windowLabel} · ` : ''}
-            Real Coinbase candles ({visiblePrices.length} pts) · showing {visibleEvents.length} of{' '}
+            {chartFeedCaption(chartTicker, visiblePrices.length)} · showing {visibleEvents.length} of{' '}
             {totalUnfilteredCount} rows ({signalMode === 'all' ? 'unfiltered' : 'quiet rows hidden'})
           </p>
         </div>
@@ -600,7 +616,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
 
       {/* Full-Sentence Live Readout Card (zero 3-word truncation on tablet/mobile!) */}
       <div className="px-4 py-2.5 bg-inset border-b border-line text-xs space-y-1">
-        {scrubInfo && !scrubInfo.nearest && scrubInfo.btc !== null ? (
+        {chartTicker === DEFAULT_CHART_TICKER && scrubInfo && !scrubInfo.nearest && scrubInfo.btc !== null ? (
           <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] tabular-nums">
             <span className="text-muted">{formatEasternClock(scrubInfo.ms)}</span>
             <span className="font-semibold text-link">
@@ -671,7 +687,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
           </>
         ) : (
           <span className="text-muted">
-            Hover or tap along the Coinbase BTC curve or any numbered pin below to read the full event details.
+            {chartHoverHint(chartTicker)}
           </span>
         )}
       </div>
@@ -686,6 +702,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
             windowMinMs={minMs}
             windowMaxMs={maxMs}
             focusTimestampMs={focusTimestampMs}
+            ticker={chartTicker}
           />
 
 

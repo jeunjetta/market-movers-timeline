@@ -17,6 +17,12 @@ import {
 } from '../lib/lightweight-charts-loader';
 import { formatEasternClock } from '../lib/time-format';
 import { CHROME_PALETTE } from '../lib/chrome-palette';
+import {
+  DEFAULT_CHART_TICKER,
+  chartAriaLabel,
+  chartSeriesTitle,
+  integerPriceQueryMs,
+} from '../lib/chart-ticker';
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -48,6 +54,8 @@ export interface PriceChartProps {
    * at the window start. A single series keeps its own price.
    */
   overlays?: readonly OverlaySeries[];
+  /** Price-feed ticker for the main series. Defaults to BTC-USD. */
+  ticker?: string;
 }
 
 interface PlacedMarker {
@@ -108,8 +116,8 @@ async function fetchTickerBars(
   if (!(toMs > fromMs)) return [];
   const params = new URLSearchParams({
     tickers: ticker,
-    from: String(fromMs),
-    to: String(toMs),
+    from: integerPriceQueryMs(fromMs),
+    to: integerPriceQueryMs(toMs),
     interval,
   });
   const res = await fetch(`/api/market/prices?${params.toString()}`);
@@ -129,6 +137,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   windowMaxMs,
   focusTimestampMs = null,
   overlays = [],
+  ticker = DEFAULT_CHART_TICKER,
 }) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
@@ -168,12 +177,14 @@ export const PriceChart: React.FC<PriceChartProps> = ({
 
   useEffect(() => {
     let cancelled = false;
+    setHourly(null);
+    setDaily(null);
     const toMs = Math.max(windowMaxMs, windowMinMs + HOUR_MS);
     const hourlyFrom = Math.max(windowMinMs, toMs - MAX_HOURLY_SPAN_MS);
     void (async () => {
       const [hourBars, dayBars] = await Promise.all([
-        fetchTickerBars('BTC-USD', '1h', hourlyFrom, toMs),
-        fetchTickerBars('BTC-USD', '1d', windowMinMs - DAY_MS, toMs),
+        fetchTickerBars(ticker, '1h', hourlyFrom, toMs),
+        fetchTickerBars(ticker, '1d', windowMinMs - DAY_MS, toMs),
       ]);
       if (cancelled) return;
       setHourly(hourBars);
@@ -182,15 +193,19 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [windowMinMs, windowMaxMs]);
+  }, [ticker, windowMinMs, windowMaxMs]);
 
+  const barsReady = hourly !== null && daily !== null;
+  const allowBtcFallback = ticker === DEFAULT_CHART_TICKER;
   const selected = useMemo(() => {
     const fetched = selectChartBars(hourly ?? [], daily ?? [], windowMinMs, windowMaxMs);
     if (fetched.bars.length > 0) return fetched;
+    if (!allowBtcFallback) return fetched;
     const fallback = selectChartBars(barsFromPricePoints(fallbackPrices), [], windowMinMs, windowMaxMs);
     if (fallback.bars.length > 0) return fallback;
     return selectChartBars([], barsFromPricePoints(fallbackPrices), windowMinMs, windowMaxMs);
-  }, [hourly, daily, fallbackPrices, windowMinMs, windowMaxMs]);
+  }, [hourly, daily, fallbackPrices, windowMinMs, windowMaxMs, allowBtcFallback]);
+  const showEmpty = barsReady && selected.bars.length === 0;
 
   const indexed = shouldIndexOverlay(1 + overlays.length);
   const mainPoints = useMemo(() => {
@@ -308,7 +323,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           lastValueVisible: true,
           crosshairMarkerVisible: true,
           crosshairMarkerRadius: 4,
-          title: indexed ? 'BTC' : 'BTC-USD',
+          title: chartSeriesTitle(ticker, indexed),
         });
         chartRef.current = chart;
         seriesRef.current = series;
@@ -332,7 +347,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       chartRef.current = null;
       setReady(false);
     };
-  }, [indexed]);
+  }, [indexed, ticker]);
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -557,9 +572,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
 
   const zone = zoneLabelForRange(visible.minMs, visible.maxMs);
   const rangeLabel = `${formatEtDay(visible.minMs)} – ${formatEtDay(visible.maxMs)} ${zone}`;
-  const ariaLabel = indexed
-    ? `Price chart, series rebased to 100 at the window start. ${rangeLabel}. Drag to pan, scroll or pinch to zoom.`
-    : `Coinbase BTC/USD price chart. ${rangeLabel}. Drag to pan, scroll or pinch to zoom.`;
+  const ariaLabel = chartAriaLabel(ticker, rangeLabel, indexed);
 
   return (
     <div ref={hostRef} id="price-chart" className="bg-surface" data-testid="price-chart">
@@ -574,6 +587,12 @@ export const PriceChart: React.FC<PriceChartProps> = ({
             ·
           </span>
           <span className="tabular-nums">{selected.bars.length} bars</span>
+          <span className="mx-1.5 text-muted" aria-hidden="true">
+            ·
+          </span>
+          <span className="tabular-nums" data-testid="price-chart-ticker">
+            {ticker}
+          </span>
           {indexed ? <span> · indexed to 100</span> : null}
         </p>
         <a
@@ -593,6 +612,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
         data-interval={selected.interval}
         data-bar-count={selected.bars.length}
         data-indexed={indexed ? 'true' : 'false'}
+        data-ticker={ticker}
         data-testid="price-chart-canvas"
       >
         <div
@@ -658,6 +678,15 @@ export const PriceChart: React.FC<PriceChartProps> = ({
               </div>
             );
           })}
+        {showEmpty ? (
+          <div
+            role="status"
+            data-testid="price-chart-empty"
+            className="absolute inset-0 z-20 flex items-center justify-center bg-surface/90 px-4 text-center text-sm text-muted"
+          >
+            No price data for {ticker} in this window.
+          </div>
+        ) : null}
         {tooltip ? (
           <div
             role="status"

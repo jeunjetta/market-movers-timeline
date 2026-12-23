@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { TICKER_REGISTRY } from '../server/ticker-registry.js';
+import {
+  CHART_TICKERS,
+  chartAriaLabel,
+  chartFeedCaption,
+  chartHeading,
+  chartHoverHint,
+  chartSeriesTitle,
+  chartTickerFromAssetFilter,
+  integerPriceQueryMs,
+  resolveChartTicker,
+  tickerFromSearchQuery,
+} from '../src/lib/chart-ticker.js';
+
+describe('chart ticker resolution', () => {
+  it('covers every curated registry ticker', () => {
+    assert.deepEqual(
+      CHART_TICKERS.map((item) => item.ticker),
+      TICKER_REGISTRY.map((item) => item.ticker)
+    );
+  });
+
+  it('maps Asset filter values onto price-feed tickers', () => {
+    assert.equal(chartTickerFromAssetFilter('BTC/USD'), 'BTC-USD');
+    assert.equal(chartTickerFromAssetFilter('ETH-USD'), 'ETH-USD');
+    assert.equal(chartTickerFromAssetFilter('nvda'), 'NVDA');
+    assert.equal(chartTickerFromAssetFilter(''), 'BTC-USD');
+  });
+
+  it('reads a ticker or short alias from the whole search query', () => {
+    assert.equal(tickerFromSearchQuery('NVDA'), 'NVDA');
+    assert.equal(tickerFromSearchQuery(' eth-usd '), 'ETH-USD');
+    assert.equal(tickerFromSearchQuery('ETH'), 'ETH-USD');
+    assert.equal(tickerFromSearchQuery('BTC/USD'), 'BTC-USD');
+    assert.equal(tickerFromSearchQuery('SOL'), 'SOL-USD');
+  });
+
+  it('leaves event-name searches on the selected asset', () => {
+    assert.equal(tickerFromSearchQuery('Cloudflare'), null);
+    assert.equal(tickerFromSearchQuery('Oracle'), null);
+    assert.equal(tickerFromSearchQuery('NVIDIA'), null);
+    assert.equal(tickerFromSearchQuery(''), null);
+    assert.equal(resolveChartTicker('Oracle', 'BTC/USD'), 'BTC-USD');
+    assert.equal(resolveChartTicker('Cloudflare', 'NVDA'), 'NVDA');
+  });
+
+  it('lets a ticker search override the Asset filter and restores it on clear', () => {
+    assert.equal(resolveChartTicker('NVDA', 'BTC/USD'), 'NVDA');
+    assert.equal(resolveChartTicker('ETH-USD', 'NVDA'), 'ETH-USD');
+    assert.equal(resolveChartTicker('', 'NVDA'), 'NVDA');
+    assert.equal(resolveChartTicker('', 'BTC/USD'), 'BTC-USD');
+  });
+
+  it('rounds fractional zoom timestamps for the prices query', () => {
+    assert.equal(integerPriceQueryMs(1_700_000_000_000.4), '1700000000000');
+    assert.equal(integerPriceQueryMs(1_700_000_000_000.6), '1700000000001');
+  });
+
+  it('updates heading, aria-label, series title, and feed caption with the ticker', () => {
+    assert.equal(chartHeading('BTC-USD'), 'Coinbase BTC/USD Trend & Market Movers');
+    assert.equal(chartHeading('NVDA'), 'NVIDIA (NVDA) Trend & Market Movers');
+    assert.match(chartAriaLabel('BTC-USD', '15 Dec – 29 Dec 2026 ET', false), /BTC\/USD price chart/);
+    assert.match(chartAriaLabel('ETH-USD', '15 Dec – 29 Dec 2026 ET', false), /Ethereum \(ETH-USD\) price chart/);
+    assert.match(chartAriaLabel('BTC-USD', '15 Dec – 29 Dec 2026 ET', true), /rebased to 100/);
+    assert.equal(chartSeriesTitle('BTC-USD', false), 'BTC-USD');
+    assert.equal(chartSeriesTitle('NVDA', false), 'NVDA');
+    assert.equal(chartSeriesTitle('BTC-USD', true), 'BTC');
+    assert.equal(chartFeedCaption('BTC-USD', 42), 'Real Coinbase candles (42 pts)');
+    assert.equal(chartFeedCaption('NVDA', 10), 'Real NVDA prices');
+    assert.match(chartHoverHint('BTC-USD'), /Coinbase BTC curve/);
+    assert.match(chartHoverHint('NVDA'), /NVDA series/);
+  });
+});

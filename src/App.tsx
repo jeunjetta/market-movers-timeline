@@ -40,6 +40,7 @@ import {
 import { readSelectedEventId, withEventSearch } from './lib/comment-draft';
 import { connectDatasetStream } from './lib/dataset-stream';
 import { isChartV2Search } from './lib/chart-v2-flag';
+import { CHART_TICKERS, resolveChartTicker } from './lib/chart-ticker';
 
 // ECharts 6 spike (#39): only fetched when the page is opened with ?chart=v2
 const MarketTimelineV2Spike = lazy(() => import('./components/MarketTimelineV2Spike'));
@@ -321,6 +322,9 @@ export default function App() {
   }, [dataset, networkEventIdSet]);
   const assetOptions = useMemo(() => {
     const tickers = new Set<string>(['BTC/USD']);
+    for (const item of CHART_TICKERS) {
+      if (item.ticker !== 'BTC-USD') tickers.add(item.ticker);
+    }
     for (const event of dataset?.events ?? []) {
       for (const move of event.priceMoves ?? []) {
         if (move.ticker) tickers.add(move.ticker === 'BTC-USD' ? 'BTC/USD' : move.ticker);
@@ -328,6 +332,10 @@ export default function App() {
     }
     return [...tickers];
   }, [dataset]);
+  const chartTicker = useMemo(
+    () => resolveChartTicker(searchQuery, assetFilter),
+    [searchQuery, assetFilter]
+  );
   const showUpcomingRange = useMemo(
     () => (dataset?.events ?? []).some((event) => isUpcomingStatus(event.status)),
     [dataset]
@@ -718,6 +726,7 @@ export default function App() {
                       clockMs={clockMs}
                       filtersMenu={filtersMenu}
                       windowLabel={landingWindowLabel}
+                      chartTicker={chartTicker}
                     />
                   )}
                 </div>
@@ -791,6 +800,7 @@ export default function App() {
                       clockMs={clockMs}
                       filtersMenu={filtersMenu}
                       windowLabel={landingWindowLabel}
+                      chartTicker={chartTicker}
                     />
                   )}
                 </div>

@@ -211,6 +211,23 @@ export async function seedE2eDatabase(file: string): Promise<void> {
          ON CONFLICT DO NOTHING`
       );
     }
+    // Distinct fixture closes so a ticker switch cannot be mistaken for the BTC series.
+    let nvdaClose = 140;
+    let ethClose = 3_400;
+    for (let ts = nowMs - 7 * 24 * hourMs; ts <= nowMs; ts += hourMs) {
+      nvdaClose += 0.15;
+      ethClose += 2;
+      await setup.run(
+        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, source, fetched_at)
+         VALUES ('NVDA', '1h', ${ts}, ${nvdaClose}, 'fixture', ${ts})
+         ON CONFLICT DO NOTHING`
+      );
+      await setup.run(
+        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, source, fetched_at)
+         VALUES ('ETH-USD', '1h', ${ts}, ${ethClose}, 'fixture', ${ts})
+         ON CONFLICT DO NOTHING`
+      );
+    }
   } finally {
     setup.closeSync();
     instance.closeSync();

@@ -1,0 +1,116 @@
+/**
+ * Resolve the landing chart ticker from the search box and the Asset filter.
+ * Search wins when the query is a curated ticker or a short crypto alias.
+ * Company names stay event searches so "Cloudflare" does not switch the series.
+ */
+
+export const DEFAULT_CHART_TICKER = 'BTC-USD';
+export const DEFAULT_ASSET_FILTER = 'BTC/USD';
+
+export interface ChartTickerInfo {
+  ticker: string;
+  label: string;
+}
+
+/** Curated allowlist mirrored from `GET /api/market/tickers`. */
+export const CHART_TICKERS: readonly ChartTickerInfo[] = Object.freeze([
+  { ticker: 'BTC-USD', label: 'Bitcoin' },
+  { ticker: 'ETH-USD', label: 'Ethereum' },
+  { ticker: 'SOL-USD', label: 'Solana' },
+  { ticker: 'SPY', label: 'S&P 500 (SPY)' },
+  { ticker: 'QQQ', label: 'Nasdaq-100 (QQQ)' },
+  { ticker: 'SOXX', label: 'Semiconductors (SOXX)' },
+  { ticker: 'NVDA', label: 'NVIDIA' },
+  { ticker: 'GOOGL', label: 'Alphabet' },
+  { ticker: 'MSFT', label: 'Microsoft' },
+  { ticker: 'TSLA', label: 'Tesla' },
+  { ticker: 'NET', label: 'Cloudflare' },
+  { ticker: 'GLD', label: 'Gold (GLD)' },
+  { ticker: '^TNX', label: 'US 10-year Treasury yield' },
+  { ticker: 'DXY', label: 'US Dollar Index' },
+  { ticker: '^VIX', label: 'CBOE Volatility Index' },
+]);
+
+const BY_TICKER = new Map(CHART_TICKERS.map((item) => [item.ticker, item]));
+
+const SEARCH_ALIASES: Readonly<Record<string, string>> = Object.freeze({
+  BTC: 'BTC-USD',
+  'BTC/USD': 'BTC-USD',
+  BITCOIN: 'BTC-USD',
+  ETH: 'ETH-USD',
+  'ETH/USD': 'ETH-USD',
+  SOL: 'SOL-USD',
+  'SOL/USD': 'SOL-USD',
+});
+
+export function chartTickerInfo(ticker: string): ChartTickerInfo {
+  return BY_TICKER.get(ticker) ?? { ticker, label: ticker };
+}
+
+/** Map the Filters Asset value (`BTC/USD`, `ETH-USD`, `NVDA`) onto a price-feed ticker. */
+export function chartTickerFromAssetFilter(asset: string): string {
+  const raw = asset.trim();
+  if (!raw) return DEFAULT_CHART_TICKER;
+  const upper = raw.toUpperCase();
+  if (upper === 'BTC/USD' || upper === 'BTC-USD' || upper === 'BTC') return DEFAULT_CHART_TICKER;
+  const alias = SEARCH_ALIASES[upper];
+  if (alias) return alias;
+  return BY_TICKER.has(upper) ? upper : raw;
+}
+
+/**
+ * When the whole search query is a ticker or short alias, return that ticker.
+ * Other queries return null so the Asset filter (or BTC default) stays in charge.
+ */
+export function tickerFromSearchQuery(query: string): string | null {
+  const raw = query.trim();
+  if (!raw) return null;
+  const upper = raw.toUpperCase();
+  const alias = SEARCH_ALIASES[upper];
+  if (alias) return alias;
+  return BY_TICKER.has(upper) ? upper : null;
+}
+
+/** Chart series for the current search and Asset filter. */
+export function resolveChartTicker(searchQuery: string, assetFilter: string): string {
+  return tickerFromSearchQuery(searchQuery) ?? chartTickerFromAssetFilter(assetFilter);
+}
+
+/** Epoch milliseconds as an integer query value. Fractional zooms must not 400 the prices API. */
+export function integerPriceQueryMs(ms: number): string {
+  return String(Math.round(ms));
+}
+
+export function chartHeading(ticker: string): string {
+  if (ticker === DEFAULT_CHART_TICKER) return 'Coinbase BTC/USD Trend & Market Movers';
+  const info = chartTickerInfo(ticker);
+  return `${info.label} (${info.ticker}) Trend & Market Movers`;
+}
+
+export function chartAriaLabel(ticker: string, rangeLabel: string, indexed: boolean): string {
+  if (indexed) {
+    return `Price chart, series rebased to 100 at the window start. ${rangeLabel}. Drag to pan, scroll or pinch to zoom.`;
+  }
+  if (ticker === DEFAULT_CHART_TICKER) {
+    return `Coinbase BTC/USD price chart. ${rangeLabel}. Drag to pan, scroll or pinch to zoom.`;
+  }
+  const info = chartTickerInfo(ticker);
+  return `${info.label} (${info.ticker}) price chart. ${rangeLabel}. Drag to pan, scroll or pinch to zoom.`;
+}
+
+export function chartSeriesTitle(ticker: string, indexed: boolean): string {
+  if (indexed) return ticker === DEFAULT_CHART_TICKER ? 'BTC' : ticker;
+  return ticker === DEFAULT_CHART_TICKER ? 'BTC-USD' : ticker;
+}
+
+export function chartFeedCaption(ticker: string, pointCount: number): string {
+  if (ticker === DEFAULT_CHART_TICKER) return `Real Coinbase candles (${pointCount} pts)`;
+  return `Real ${ticker} prices`;
+}
+
+export function chartHoverHint(ticker: string): string {
+  if (ticker === DEFAULT_CHART_TICKER) {
+    return 'Hover or tap along the Coinbase BTC curve or any numbered pin below to read the full event details.';
+  }
+  return `Hover or tap along the ${ticker} series or any numbered pin below to read the full event details.`;
+}

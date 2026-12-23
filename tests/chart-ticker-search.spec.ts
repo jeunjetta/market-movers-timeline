@@ -1,0 +1,160 @@
+/**
+ * Chart follows search, Asset filter, and clear (#171).
+ * Metsuke QC: PriceChart must take a ticker; repeated searches must not stick on BTC.
+ */
+
+import { expect, test as base, type Page } from '@playwright/test';
+import { defaultChartWindow } from '../src/lib/chart-default-window';
+
+const test = base.extend<{ diagnostics: void }>({
+  diagnostics: [
+    async ({ page }, use) => {
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+      await use();
+      expect(pageErrors, `uncaught pageerror:\n${pageErrors.join('\n')}`).toEqual([]);
+    },
+    { auto: true },
+  ],
+});
+
+function chartCanvas(page: Page) {
+  return page.getByTestId('price-chart-canvas');
+}
+
+function chartSearch(page: Page) {
+  return page.getByRole('textbox', { name: 'Filter chart' });
+}
+
+async function openChart(page: Page) {
+  await page.goto('/');
+  await expect(page.getByTestId('price-chart')).toBeVisible();
+  await expect(page.locator('canvas').first()).toBeVisible();
+  await expect(chartCanvas(page)).toHaveAttribute('data-ticker', 'BTC-USD');
+  await expect(page.getByTestId('price-chart-ticker')).toHaveText('BTC-USD');
+}
+
+async function expectTicker(page: Page, ticker: string) {
+  await expect(chartCanvas(page)).toHaveAttribute('data-ticker', ticker);
+  await expect(page.getByTestId('price-chart-ticker')).toHaveText(ticker);
+  await expect(page.getByTestId('price-chart-empty')).toHaveCount(0);
+  await expect
+    .poll(async () => Number(await chartCanvas(page).getAttribute('data-bar-count')))
+    .toBeGreaterThan(0);
+  await expect(page.locator('canvas').first()).toBeVisible();
+}
+
+async function openFilters(page: Page) {
+  const toggle = page.getByRole('button', { name: 'Filters ▾', exact: true });
+  await expect(toggle).toBeVisible();
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  await expect(page.getByRole('dialog', { name: 'Filters' })).toBeVisible();
+}
+
+test('search, ticker switch, and clear keep the chart on the chosen series', async ({ page }) => {
+  await openChart(page);
+  await expect(page.getByRole('heading', { name: 'Coinbase BTC/USD Trend & Market Movers' })).toBeVisible();
+
+  const landingMin = Number(await chartCanvas(page).getAttribute('data-min-ms'));
+  const landingMax = Number(await chartCanvas(page).getAttribute('data-max-ms'));
+  await chartSearch(page).fill('NVDA');
+  await expectTicker(page, 'NVDA');
+  await expect(page.getByRole('heading', { name: 'NVIDIA (NVDA) Trend & Market Movers' })).toBeVisible();
+  await expect(page.getByText('Hover or tap along the NVDA series')).toBeVisible();
+  expect(Math.abs(Number(await chartCanvas(page).getAttribute('data-min-ms')) - landingMin)).toBeLessThan(5_000);
+  expect(Math.abs(Number(await chartCanvas(page).getAttribute('data-max-ms')) - landingMax)).toBeLessThan(5_000);
+  await expect(page.getByRole('application')).toHaveAttribute('aria-label', /NVDA\) price chart/);
+
+  await chartSearch(page).fill('ETH-USD');
+  await expectTicker(page, 'ETH-USD');
+  await expect(page.getByRole('heading', { name: 'Ethereum (ETH-USD) Trend & Market Movers' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Clear chart search' }).click();
+  await expect(chartSearch(page)).toHaveValue('');
+  await expectTicker(page, 'BTC-USD');
+  await expect(page.getByRole('heading', { name: 'Coinbase BTC/USD Trend & Market Movers' })).toBeVisible();
+  const expected = defaultChartWindow(Date.now());
+  expect(Math.abs(Number(await chartCanvas(page).getAttribute('data-min-ms')) - expected.minMs)).toBeLessThan(
+    5_000
+  );
+  expect(Math.abs(Number(await chartCanvas(page).getAttribute('data-max-ms')) - expected.maxMs)).toBeLessThan(
+    5_000
+  );
+});
+
+test('Filters Asset NVDA updates the chart and clearing search does not freeze it', async ({ page }) => {
+  await openChart(page);
+  await openFilters(page);
+  await page.getByRole('combobox', { name: 'Asset' }).selectOption('NVDA');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Filters' })).toHaveCount(0);
+  await expectTicker(page, 'NVDA');
+
+  await chartSearch(page).fill('ETH');
+  await expectTicker(page, 'ETH-USD');
+
+  await page.getByRole('button', { name: 'Clear chart search' }).click();
+  await expectTicker(page, 'NVDA');
+});
+
+test('an asset with no price data shows an empty state instead of a dead chart', async ({ page }) => {
+  await page.route('**/api/market/prices?**', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.get('tickers') !== 'SOL-USD') {
+      await route.continue();
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        generatedAt: new Date().toISOString(),
+        interval: url.searchParams.get('interval') ?? '1h',
+        from: new Date().toISOString(),
+        to: new Date().toISOString(),
+        series: [
+          {
+            ticker: 'SOL-USD',
+            label: 'Solana',
+            unit: 'usd',
+            session: '24x7',
+            normalize: 'percent',
+            axis: 'primary',
+            interval: '1h',
+            source: 'fixture',
+            fetchedAt: new Date().toISOString(),
+            stale: false,
+            t: [],
+            c: [],
+          },
+        ],
+        errors: [],
+      }),
+    });
+  });
+
+  await openChart(page);
+  await chartSearch(page).fill('SOL-USD');
+  await expect(chartCanvas(page)).toHaveAttribute('data-ticker', 'SOL-USD');
+  await expect(page.getByTestId('price-chart-empty')).toBeVisible();
+  await expect(page.getByTestId('price-chart-empty')).toContainText('No price data for SOL-USD');
+  await expect(chartCanvas(page)).toHaveAttribute('data-bar-count', '0');
+});
+
+test('zoom after a ticker search still requests integer price timestamps', async ({ page }) => {
+  const badQueries: string[] = [];
+  page.on('request', (request) => {
+    if (!request.url().includes('/api/market/prices')) return;
+    const url = new URL(request.url());
+    const from = url.searchParams.get('from') ?? '';
+    const to = url.searchParams.get('to') ?? '';
+    if (!/^\d+$/.test(from) || !/^\d+$/.test(to)) badQueries.push(request.url());
+  });
+
+  await openChart(page);
+  await chartSearch(page).fill('NVDA');
+  await expectTicker(page, 'NVDA');
+  await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  await expectTicker(page, 'NVDA');
+  expect(badQueries).toEqual([]);
+});

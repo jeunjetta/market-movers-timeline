@@ -102,6 +102,32 @@ describe('privacy guard block rules', () => {
       evaluatePrivacyContent('see https://example.com/iban GB82WEST12345698765432').block?.rule,
       'iban'
     );
+    assert.equal(
+      evaluatePrivacyContent('https://example.com/x,GB82WEST12345698765432').block?.rule,
+      'iban'
+    );
+    assert.equal(
+      evaluatePrivacyContent('https://example.com/x;GB82WEST12345698765432').block?.rule,
+      'iban'
+    );
+    assert.equal(
+      evaluatePrivacyRow({
+        id: 'src-glued',
+        url: 'https://example.com/x,GB82WEST12345698765432',
+      }).block?.rule,
+      'iban'
+    );
+    assert.equal(
+      evaluatePrivacyContent('https://example.com/GB82WEST12345698765432').block?.rule,
+      'iban'
+    );
+    assert.equal(
+      evaluatePrivacyRow({
+        id: 'src-path',
+        url: 'https://example.com/GB82WEST12345698765432',
+      }).block?.rule,
+      'iban'
+    );
     const seed12 =
       'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
     const seed24 = `${'abandon '.repeat(23)}art`;

@@ -57,7 +57,9 @@ const BLOCK_PRIVATE_KEY_HEX =
   /\b(?:private[- ]?keys?|privkeys?|secret[- ]?keys?)\b.{0,48}\b(?:0x)?[0-9a-fA-F]{64}\b|\b(?:0x)?[0-9a-fA-F]{64}\b.{0,48}\b(?:private[- ]?keys?|privkeys?|secret[- ]?keys?)\b/i;
 const CARD_CANDIDATE = /(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)/g;
 const IBAN_CANDIDATE = /\b[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]){11,30}\b/gi;
-const URL_IN_TEXT = /\bhttps?:\/\/[^\s<>"']+/gi;
+/** URL token: stop at whitespace and list/sentence delimiters so a glued IBAN stays visible. */
+const URL_IN_TEXT = /\bhttps?:\/\/[^\s<>"'`,;)\]]+/gi;
+const SEC_EDGAR_URL = /(?:^|[/.])sec\.gov\/Archives\/edgar\//i;
 const SEED_PHRASE_LENGTHS = new Set([12, 15, 18, 21, 24]);
 /** ISO 3166-1 alpha-2 codes. IBAN country prefixes must be in this set. */
 const ISO_3166_ALPHA2 = new Set(
@@ -188,13 +190,13 @@ function ibanChecksumValid(compact: string): boolean {
   return remainder === 1;
 }
 
-function textWithoutUrls(text: string): string {
+function textWithoutSecEdgarUrls(text: string): string {
   URL_IN_TEXT.lastIndex = 0;
-  return text.replace(URL_IN_TEXT, ' ');
+  return text.replace(URL_IN_TEXT, (url) => (SEC_EDGAR_URL.test(url) ? ' ' : url));
 }
 
 function hasIban(text: string): boolean {
-  const scanned = textWithoutUrls(text);
+  const scanned = textWithoutSecEdgarUrls(text);
   IBAN_CANDIDATE.lastIndex = 0;
   for (const match of scanned.matchAll(IBAN_CANDIDATE)) {
     const compact = match[0].replace(/[ -]/g, '').toUpperCase();

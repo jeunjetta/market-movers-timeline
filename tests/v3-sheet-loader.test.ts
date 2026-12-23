@@ -19,6 +19,7 @@ import {
   validateLoadedV3Database,
   V3_TAB_NAMES,
   type V3LoadError,
+  type V3SqlConnection,
   type V3TabData,
 } from '../server/v3-sheet-loader.js';
 import { V2SheetInputError } from '../server/v2-sheet-importer.js';
@@ -265,6 +266,39 @@ describe('v3 loader happy path', () => {
 });
 
 describe('v3 referential validation', () => {
+  it('validates edge ends with set-based queries', async () => {
+    const { conn } = await openMemoryDb();
+    const loaded = await loadV3Tabs(conn, baseTabs());
+    assert.equal(loaded.success, true, errorText(loaded.errors));
+    let reads = 0;
+    const counting = {
+      run: (sql: string, values?: unknown[]) => conn.run(sql, values as never),
+      runAndReadAll: async (sql: string, values?: unknown[]) => {
+        reads += 1;
+        return conn.runAndReadAll(sql, values as never);
+      },
+    };
+    const errors = await validateLoadedV3Database(counting as unknown as V3SqlConnection);
+    assert.deepEqual(errors, []);
+    assert.ok(reads < 20, `expected set-based validation, got ${reads} reads`);
+  });
+
+  it('loads a sources row whose URL is an SEC EDGAR filing link', async () => {
+    const { conn } = await openMemoryDb();
+    const tabs = baseTabs();
+    tabs.sources = [{
+      id: 'src-523',
+      target_id: 'm1',
+      target_type: 'mover',
+      url: 'https://www.sec.gov/Archives/edgar/data/90168/000162828026080771/ex991jointpressrelease.htm',
+      source_type: 'filing',
+      title: 'SIFCO Industries Form 8-K exhibit',
+      published_at: '2026-12-22T12:58:00Z',
+    }];
+    const result = await loadV3Tabs(conn, tabs);
+    assert.equal(result.success, true, errorText(result.errors));
+  });
+
   it('fails the load on an orphan edge', async () => {
     const { conn } = await openMemoryDb();
     const tabs = baseTabs();

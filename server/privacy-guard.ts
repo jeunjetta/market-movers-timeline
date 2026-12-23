@@ -57,7 +57,20 @@ const BLOCK_PRIVATE_KEY_HEX =
   /\b(?:private[- ]?keys?|privkeys?|secret[- ]?keys?)\b.{0,48}\b(?:0x)?[0-9a-fA-F]{64}\b|\b(?:0x)?[0-9a-fA-F]{64}\b.{0,48}\b(?:private[- ]?keys?|privkeys?|secret[- ]?keys?)\b/i;
 const CARD_CANDIDATE = /(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)/g;
 const IBAN_CANDIDATE = /\b[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]){11,30}\b/gi;
+const URL_IN_TEXT = /\bhttps?:\/\/[^\s<>"']+/gi;
 const SEED_PHRASE_LENGTHS = new Set([12, 15, 18, 21, 24]);
+/** ISO 3166-1 alpha-2 codes. IBAN country prefixes must be in this set. */
+const ISO_3166_ALPHA2 = new Set(
+  (
+    'AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ ' +
+    'CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR ' +
+    'GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP ' +
+    'KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ ' +
+    'NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW ' +
+    'SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ ' +
+    'UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW'
+  ).split(' ')
+);
 
 const BROKERAGE_FILLER = String.raw`(?:(?:ibkr|broker|brokerage|coinbase|interactive\s+brokers?)\s+)?`;
 const TRADE_VERBS = String.raw`(?:hold|holds|held|holding|bought|sold|own|owns|owned|buying|selling)`;
@@ -163,6 +176,7 @@ function hasCardNumber(text: string): boolean {
 function ibanChecksumValid(compact: string): boolean {
   if (compact.length < 15 || compact.length > 34) return false;
   if (!/^[A-Z]{2}\d{2}[A-Z0-9]+$/.test(compact)) return false;
+  if (!ISO_3166_ALPHA2.has(compact.slice(0, 2))) return false;
   const rearranged = compact.slice(4) + compact.slice(0, 4);
   let remainder = 0;
   for (const char of rearranged) {
@@ -174,9 +188,15 @@ function ibanChecksumValid(compact: string): boolean {
   return remainder === 1;
 }
 
+function textWithoutUrls(text: string): string {
+  URL_IN_TEXT.lastIndex = 0;
+  return text.replace(URL_IN_TEXT, ' ');
+}
+
 function hasIban(text: string): boolean {
+  const scanned = textWithoutUrls(text);
   IBAN_CANDIDATE.lastIndex = 0;
-  for (const match of text.matchAll(IBAN_CANDIDATE)) {
+  for (const match of scanned.matchAll(IBAN_CANDIDATE)) {
     const compact = match[0].replace(/[ -]/g, '').toUpperCase();
     if (ibanChecksumValid(compact)) return true;
   }

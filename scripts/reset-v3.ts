@@ -6,6 +6,7 @@
  *
  * Default --db is :memory:. A MotherDuck target is refused unless
  * --i-really-mean-prod is passed. The token comes only from MOTHERDUCK_TOKEN.
+ * MotherDuck rebuilds are built and validated in a local DuckDB file first.
  */
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

@@ -1557,36 +1557,65 @@ export async function validateLoadedV3Database(conn: V3SqlConnection): Promise<V
     });
   }
 
-  const edges = await conn.runAndReadAll(`SELECT id, from_id, from_type, to_id, to_type, staging FROM edges`);
-  for (const edge of edges.getRowObjectsJS()) {
+  const knownTypes = Object.keys(NODE_TABLE)
+    .map((nodeType) => `'${nodeType}'`)
+    .join(', ');
+  const unknownEnds = await conn.runAndReadAll(`
+    SELECT id, 'from' AS end_name, from_type AS node_type
+    FROM edges
+    WHERE from_type NOT IN (${knownTypes})
+    UNION ALL
+    SELECT id, 'to' AS end_name, to_type AS node_type
+    FROM edges
+    WHERE to_type NOT IN (${knownTypes})
+  `);
+  for (const row of unknownEnds.getRowObjectsJS()) {
+    errors.push({
+      tab: 'edges',
+      row: 0,
+      message: `Edge ${String(row.id)} has unknown ${String(row.end_name)}_type "${String(row.node_type)}"`,
+    });
+  }
+
+  const orphanSelects: string[] = [];
+  const liveDeletedSelects: string[] = [];
+  for (const [nodeType, table] of Object.entries(NODE_TABLE)) {
     for (const end of ['from', 'to'] as const) {
-      const nodeType = String(edge[`${end}_type`]) as V3NodeType;
-      const nodeId = String(edge[`${end}_id`]);
-      const table = NODE_TABLE[nodeType];
-      if (!table) {
-        errors.push({ tab: 'edges', row: 0, message: `Edge ${String(edge.id)} has unknown ${end}_type "${nodeType}"` });
-        continue;
-      }
-      const found = await conn.runAndReadAll(`SELECT staging FROM ${table} WHERE id = $1`, [nodeId]);
-      const node = found.getRowObjectsJS()[0];
-      if (!node) {
-        errors.push({
-          tab: 'edges',
-          row: 0,
-          field: `${end}_id`,
-          message: `Orphan edge ${String(edge.id)}: ${nodeType} "${nodeId}" does not exist`,
-        });
-        continue;
-      }
-      if ((edge.staging ?? null) === null && node.staging === 'delete') {
-        errors.push({
-          tab: 'edges',
-          row: 0,
-          field: `${end}_id`,
-          message: `Live edge ${String(edge.id)} points at ${nodeType} "${nodeId}" marked staging='delete'`,
-        });
-      }
+      orphanSelects.push(`
+        SELECT e.id AS edge_id, '${end}' AS end_name, e.${end}_type AS node_type, e.${end}_id AS node_id
+        FROM edges e
+        LEFT JOIN ${table} n ON n.id = e.${end}_id
+        WHERE e.${end}_type = '${nodeType}' AND n.id IS NULL
+      `);
+      liveDeletedSelects.push(`
+        SELECT e.id AS edge_id, '${end}' AS end_name, e.${end}_type AS node_type, e.${end}_id AS node_id
+        FROM edges e
+        JOIN ${table} n ON n.id = e.${end}_id
+        WHERE e.${end}_type = '${nodeType}'
+          AND e.staging IS NULL
+          AND n.staging = 'delete'
+      `);
     }
+  }
+
+  const orphans = await conn.runAndReadAll(orphanSelects.join(' UNION ALL '));
+  for (const row of orphans.getRowObjectsJS()) {
+    errors.push({
+      tab: 'edges',
+      row: 0,
+      field: `${String(row.end_name)}_id`,
+      message: `Orphan edge ${String(row.edge_id)}: ${String(row.node_type)} "${String(row.node_id)}" does not exist`,
+    });
+  }
+
+  const liveDeleted = await conn.runAndReadAll(liveDeletedSelects.join(' UNION ALL '));
+  for (const row of liveDeleted.getRowObjectsJS()) {
+    errors.push({
+      tab: 'edges',
+      row: 0,
+      field: `${String(row.end_name)}_id`,
+      message: `Live edge ${String(row.edge_id)} points at ${String(row.node_type)} "${String(row.node_id)}" marked staging='delete'`,
+    });
   }
   return errors;
 }

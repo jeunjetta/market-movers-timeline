@@ -16,6 +16,7 @@ import {
 import {
   assertResetTargetAllowed,
   cloneMotherDuckDatabase,
+  copyLocalDatabaseToMotherDuck,
   formatResetSummary,
   hardDeleteWithCascade,
   isMotherDuckTarget,
@@ -573,6 +574,10 @@ describe('MotherDuck rebuild path without contacting MotherDuck', () => {
       assert.ok(mock.statements.some((sql) => sql.includes(`CREATE DATABASE "market-movers-db" FROM "${build}"`)));
       const movers = await mock.query('market-movers-db', 'SELECT count(*) AS n FROM movers');
       assert.equal(Number(movers[0]?.n), 1);
+      const bars = await mock.query('market-movers-db', 'SELECT count(*) AS n FROM price_bars');
+      assert.equal(Number(bars[0]?.n), 1);
+      assert.ok(mock.statements.some((sql) => /ATTACH .+ AS reset_local_build \(READ_ONLY\)/.test(sql)));
+      assert.ok(mock.statements.some((sql) => sql.includes('INSERT INTO "actors" SELECT * FROM reset_local_build."actors"')));
       const kept = await mock.query(backup, 'SELECT id FROM legacy_keep');
       assert.equal(kept[0]?.id, 'keep-me');
       const text = formatResetSummary(summary);
@@ -719,6 +724,107 @@ describe('MotherDuck rebuild path without contacting MotherDuck', () => {
     }
   });
 
+  it('rebuilds MotherDuck without copying price_bars when --no-price-bars is set', async () => {
+    const dir = tempDir('mmt-reset-md-nobars-');
+    writeTabs(dir);
+    const mock = await createMockMotherDuck();
+    try {
+      await mock.opened.conn.run(`CREATE TABLE price_bars (
+        ticker VARCHAR NOT NULL, "interval" VARCHAR NOT NULL, ts_ms BIGINT NOT NULL,
+        close DOUBLE NOT NULL, source VARCHAR NOT NULL, fetched_at BIGINT NOT NULL,
+        PRIMARY KEY (ticker, "interval", ts_ms))`);
+      await mock.opened.conn.run(
+        `INSERT INTO price_bars VALUES ('BTC-USD', '1d', 1700000000000, 51000, 'coinbase', 1700000001000)`
+      );
+      const summary = await runResetRebuild(
+        {
+          db: 'md:market-movers-db',
+          dir,
+          noPriceBars: true,
+          dryRun: false,
+          iReallyMeanProd: true,
+        },
+        {
+          env: { MOTHERDUCK_TOKEN: 'test-token-not-a-real-secret' },
+          loadedAt,
+          openMotherDuck: async () => mock.opened,
+        }
+      );
+      assert.equal(summary.success, true, summary.errors.join(' | '));
+      assert.equal(summary.counts.price_bars, null);
+      assert.equal(summary.restoredPriceBars, 0);
+    } finally {
+      mock.close();
+    }
+  });
+
+  it('restores prod when the local build cannot be copied to MotherDuck', async () => {
+    const dir = tempDir('mmt-reset-md-copy-fail-');
+    writeTabs(dir);
+    const mock = await createMockMotherDuck({
+      failOn: (sql) => /^\s*ATTACH /.test(sql),
+    });
+    try {
+      await mock.opened.conn.run(`CREATE TABLE legacy_keep (id VARCHAR)`);
+      await mock.opened.conn.run(`INSERT INTO legacy_keep VALUES ('keep-me')`);
+      await assert.rejects(
+        () => runResetRebuild(
+          {
+            db: 'md:market-movers-db',
+            dir,
+            noPriceBars: false,
+            dryRun: false,
+            iReallyMeanProd: true,
+          },
+          {
+            env: { MOTHERDUCK_TOKEN: 'test-token-not-a-real-secret' },
+            loadedAt,
+            openMotherDuck: async () => mock.opened,
+          }
+        ),
+        /MotherDuck copy from local build failed/
+      );
+      const kept = await mock.query('market-movers-db', 'SELECT id FROM legacy_keep');
+      assert.equal(kept[0]?.id, 'keep-me');
+    } finally {
+      mock.close();
+    }
+  });
+
+  it('restores prod when the local MotherDuck build throws', async () => {
+    const dir = tempDir('mmt-reset-md-local-throw-');
+    writeTabs(dir);
+    const mock = await createMockMotherDuck();
+    try {
+      await mock.opened.conn.run(`CREATE TABLE legacy_keep (id VARCHAR)`);
+      await mock.opened.conn.run(`INSERT INTO legacy_keep VALUES ('keep-me')`);
+      await assert.rejects(
+        () => runResetRebuild(
+          {
+            db: 'md:market-movers-db',
+            dir,
+            noPriceBars: false,
+            dryRun: false,
+            iReallyMeanProd: true,
+          },
+          {
+            env: { MOTHERDUCK_TOKEN: 'test-token-not-a-real-secret' },
+            loadedAt,
+            openMotherDuck: async () => mock.opened,
+            openLocal: async () => {
+              throw new Error('injected local MotherDuck build failure');
+            },
+          }
+        ),
+        /injected local MotherDuck build failure/
+      );
+      const kept = await mock.query('market-movers-db', 'SELECT id FROM legacy_keep');
+      assert.equal(kept[0]?.id, 'keep-me');
+    } finally {
+      mock.close();
+    }
+  });
+
   it('restores prod when the temp build database cannot be created', async () => {
     const dir = tempDir('mmt-reset-md-build-fail-');
     writeTabs(dir);
@@ -778,6 +884,34 @@ describe('MotherDuck rebuild path without contacting MotherDuck', () => {
       assert.equal(mock.has(motherDuckBackupName('market-movers-db', loadedAt)), false);
       const kept = await mock.query('market-movers-db', 'SELECT id FROM legacy_keep');
       assert.equal(kept[0]?.id, 'keep-me');
+    } finally {
+      mock.close();
+    }
+  });
+
+  it('copies a local file that has no price_bars table', async () => {
+    const dir = tempDir('mmt-reset-md-copy-nobars-');
+    writeTabs(dir);
+    const localPath = path.join(dir, 'local-build.duckdb');
+    const local = await DuckDBInstance.create(localPath);
+    const localConn = await local.connect();
+    await applyV3Schema(localConn);
+    const { loadV3Sheet } = await import('../server/v3-sheet-loader.js');
+    const loaded = await loadV3Sheet(localConn, { tabs: readV3TabDirectory(dir) });
+    assert.equal(loaded.success, true);
+    localConn.closeSync();
+    local.closeSync();
+
+    const mock = await createMockMotherDuck();
+    try {
+      await copyLocalDatabaseToMotherDuck(
+        mock.opened.conn,
+        'market-movers-db_build_copy',
+        localPath,
+        { includePriceBars: true }
+      );
+      const movers = await mock.query('market-movers-db_build_copy', 'SELECT count(*) AS n FROM movers');
+      assert.equal(Number(movers[0]?.n), 1);
     } finally {
       mock.close();
     }

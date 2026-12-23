@@ -128,6 +128,37 @@ describe('privacy guard block rules', () => {
       }).block?.rule,
       'iban'
     );
+    assert.equal(
+      evaluatePrivacyContent(
+        'https://evil.com/sec.gov/Archives/edgar/GB82WEST12345698765432'
+      ).block?.rule,
+      'iban'
+    );
+    assert.equal(
+      evaluatePrivacyContent(
+        'https://evil.com/?u=/sec.gov/Archives/edgar/GB82WEST12345698765432'
+      ).block?.rule,
+      'iban'
+    );
+    assert.equal(
+      evaluatePrivacyContent(
+        'https://www.sec.gov/Archives/edgar/data/90168/000162828026080771/ex991jointpressrelease.htm/GB82WEST12345698765432'
+      ).block?.rule,
+      'iban'
+    );
+    assert.equal(
+      evaluatePrivacyContent(
+        'https://www.sec.gov/Archives/edgar/data/90168/000162828026080771/ex991jointpressrelease.htm?x=GB82WEST12345698765432'
+      ).block?.rule,
+      'iban'
+    );
+    assert.equal(
+      evaluatePrivacyContent(
+        'https://www.sec.gov/Archives/edgar/data/90168/000162828026080771/ex991jointpressrelease.htm#GB82WEST12345698765432'
+      ).block?.rule,
+      'iban'
+    );
+    assert.equal(evaluatePrivacyContent('https://[').block, null);
     const seed12 =
       'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
     const seed24 = `${'abandon '.repeat(23)}art`;

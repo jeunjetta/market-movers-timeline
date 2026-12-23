@@ -59,7 +59,7 @@ const CARD_CANDIDATE = /(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)/g;
 const IBAN_CANDIDATE = /\b[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]){11,30}\b/gi;
 /** URL token: stop at whitespace and list/sentence delimiters so a glued IBAN stays visible. */
 const URL_IN_TEXT = /\bhttps?:\/\/[^\s<>"'`,;)\]]+/gi;
-const SEC_EDGAR_URL = /(?:^|[/.])sec\.gov\/Archives\/edgar\//i;
+const SEC_EDGAR_PATH = /^\/Archives\/edgar\/data\/\d+(?:\/\d+)?(?:\/[\w.-]+)?\/?$/;
 const SEED_PHRASE_LENGTHS = new Set([12, 15, 18, 21, 24]);
 /** ISO 3166-1 alpha-2 codes. IBAN country prefixes must be in this set. */
 const ISO_3166_ALPHA2 = new Set(
@@ -190,19 +190,35 @@ function ibanChecksumValid(compact: string): boolean {
   return remainder === 1;
 }
 
-function textWithoutSecEdgarUrls(text: string): string {
-  URL_IN_TEXT.lastIndex = 0;
-  return text.replace(URL_IN_TEXT, (url) => (SEC_EDGAR_URL.test(url) ? ' ' : url));
-}
-
-function hasIban(text: string): boolean {
-  const scanned = textWithoutSecEdgarUrls(text);
+function scanHasIban(text: string): boolean {
   IBAN_CANDIDATE.lastIndex = 0;
-  for (const match of scanned.matchAll(IBAN_CANDIDATE)) {
+  for (const match of text.matchAll(IBAN_CANDIDATE)) {
     const compact = match[0].replace(/[ -]/g, '').toUpperCase();
     if (ibanChecksumValid(compact)) return true;
   }
   return false;
+}
+
+function isExemptSecEdgarUrl(raw: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return false;
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (host !== 'sec.gov' && !host.endsWith('.sec.gov')) return false;
+  if (scanHasIban(parsed.search) || scanHasIban(parsed.hash)) return false;
+  return SEC_EDGAR_PATH.test(parsed.pathname);
+}
+
+function textWithoutSecEdgarUrls(text: string): string {
+  URL_IN_TEXT.lastIndex = 0;
+  return text.replace(URL_IN_TEXT, (url) => (isExemptSecEdgarUrl(url) ? ' ' : url));
+}
+
+function hasIban(text: string): boolean {
+  return scanHasIban(textWithoutSecEdgarUrls(text));
 }
 
 /**

@@ -358,6 +358,39 @@ test('ledger and catalyst clicks switch the chart to the event ticker', async ({
   await expect(chartCanvas(page)).toHaveAttribute('data-indexed', 'false');
 });
 
+test('BTC overlay plots HUBG and BTC in percent units without flattening HUBG', async ({ page }) => {
+  await openHubgChart(page);
+  await page.goto('/?event=m-hubg');
+  await expect(page.getByTestId('price-chart')).toBeVisible();
+  await expectHubgOverlay(page);
+
+  await expect(chartCanvas(page)).toHaveAttribute('data-index-mode', 'percent');
+  await expect(page.getByText('% change from window start')).toBeVisible();
+  await expect(page.getByRole('application')).toHaveAttribute(
+    'aria-label',
+    /percent change from the window start/
+  );
+
+  const mainOpen = Number(await chartCanvas(page).getAttribute('data-main-pct-open'));
+  const overlayOpen = Number(await chartCanvas(page).getAttribute('data-overlay-pct-open'));
+  const mainPct = Number(await chartCanvas(page).getAttribute('data-main-pct'));
+  const overlayPct = Number(await chartCanvas(page).getAttribute('data-overlay-pct'));
+  const mainSpan = Number(await chartCanvas(page).getAttribute('data-main-span'));
+  const overlaySpan = Number(await chartCanvas(page).getAttribute('data-overlay-span'));
+
+  // Window-start rebase is 0%. A raw HUBG close sits near 20 and a raw BTC close near 90,000.
+  expect(Math.abs(mainOpen)).toBeLessThan(0.05);
+  expect(Math.abs(overlayOpen)).toBeLessThan(0.05);
+  expect(Math.abs(mainPct)).toBeLessThan(50);
+  expect(Math.abs(overlayPct)).toBeLessThan(50);
+  expect(Math.abs(mainPct - 20)).toBeGreaterThan(5);
+  expect(overlayPct).toBeLessThan(1_000);
+
+  // Shared raw prices would flatten HUBG next to BTC. The percent span stays visible.
+  expect(mainSpan).toBeGreaterThan(1);
+  expect(overlaySpan).toBeGreaterThan(0.2);
+});
+
 test('BTC overlay toggle turns the HUBG overlay off and on', async ({ page }) => {
   await openHubgChart(page);
   await page.goto('/');

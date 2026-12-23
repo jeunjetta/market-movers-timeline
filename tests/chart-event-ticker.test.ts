@@ -75,4 +75,43 @@ describe('percent overlay rebase', () => {
       Math.min(...hubg.points.map((point) => point.value));
     assert.ok(hubgSpan > 5);
   });
+
+  it('keeps both overlay series in percent units so HUBG is not flattened', () => {
+    const hubgCloses = [20, 18, 22];
+    const btcCloses = [90_000, 88_200, 91_800];
+    const hubg = rebaseSeriesToPercentChange(
+      { t: [T0, T0 + DAY, T0 + 2 * DAY], c: hubgCloses },
+      T0,
+      T0 + 2 * DAY
+    );
+    const btc = rebaseSeriesToPercentChange(
+      { t: [T0, T0 + DAY, T0 + 2 * DAY], c: btcCloses },
+      T0,
+      T0 + 2 * DAY
+    );
+    const hubgValues = hubg.points.map((point) => point.value);
+    const btcValues = btc.points.map((point) => point.value);
+    // Percent change from the window start, not the raw closes.
+    assert.equal(hubgValues[0], 0);
+    assert.ok(Math.abs(hubgValues[1]! - -10) < 1e-9);
+    assert.ok(Math.abs(hubgValues[2]! - 10) < 1e-9);
+    assert.equal(btcValues[0], 0);
+    assert.ok(Math.abs(btcValues[1]! - -2) < 1e-9);
+    assert.ok(Math.abs(btcValues[2]! - 2) < 1e-9);
+    assert.equal(
+      hubgValues.some((value, index) => value === hubgCloses[index]),
+      false
+    );
+    assert.equal(
+      btcValues.some((value, index) => value === btcCloses[index]),
+      false
+    );
+    const span = (values: number[]) => Math.max(...values) - Math.min(...values);
+    const rawHubgSpan = span(hubgCloses);
+    const rawBtcSpan = span(btcCloses);
+    // Raw prices on one scale would shrink HUBG to a flat line beside BTC.
+    assert.ok(rawHubgSpan / rawBtcSpan < 0.01);
+    assert.ok(span(hubgValues) > 5);
+    assert.ok(span(hubgValues) > span(btcValues));
+  });
 });

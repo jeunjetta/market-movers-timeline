@@ -5,6 +5,7 @@
 
 import { expect, test as base, type Page } from '@playwright/test';
 import { defaultChartWindow } from '../src/lib/chart-default-window';
+import { E2E_CLOCK_MS } from './e2e-clock';
 
 const test = base.extend<{ diagnostics: void }>({
   diagnostics: [
@@ -264,6 +265,97 @@ test('SMA 200 toggle keeps the catalyst marker dots', async ({ page }) => {
   await toggle.click();
   await expect(chartCanvas(page)).toHaveAttribute('data-sma', 'off');
   await expect.poll(async () => tealMarkerPixels(page)).toBeGreaterThan(20);
+});
+
+async function expectHubgOverlay(page: Page) {
+  await expectTicker(page, 'HUBG');
+  await expect(chartCanvas(page)).toHaveAttribute('data-indexed', 'true');
+  await expect(chartCanvas(page)).toHaveAttribute('data-index-mode', 'percent');
+  await expect(chartCanvas(page)).toHaveAttribute('data-overlay', 'BTC-USD');
+  await expect(page.getByText('% change from window start')).toBeVisible();
+  await expect
+    .poll(async () => Number(await chartCanvas(page).getAttribute('data-main-span')))
+    .toBeGreaterThan(0.2);
+  await expect
+    .poll(async () => Number(await chartCanvas(page).getAttribute('data-overlay-span')))
+    .toBeGreaterThan(0);
+  const mainOpen = Number(await chartCanvas(page).getAttribute('data-main-pct-open'));
+  const overlayOpen = Number(await chartCanvas(page).getAttribute('data-overlay-pct-open'));
+  const mainPct = Number(await chartCanvas(page).getAttribute('data-main-pct'));
+  const overlayPct = Number(await chartCanvas(page).getAttribute('data-overlay-pct'));
+  expect(Number.isFinite(mainOpen)).toBe(true);
+  expect(Number.isFinite(overlayOpen)).toBe(true);
+  expect(Number.isFinite(mainPct)).toBe(true);
+  expect(Number.isFinite(overlayPct)).toBe(true);
+  // Rebase starts at 0%. Raw HUBG closes sit near 20 and BTC near 90,000.
+  expect(Math.abs(mainOpen)).toBeLessThan(1);
+  expect(Math.abs(overlayOpen)).toBeLessThan(1);
+  expect(Math.abs(mainPct)).toBeLessThan(500);
+  expect(Math.abs(overlayPct)).toBeLessThan(500);
+  const spanMs =
+    Number(await chartCanvas(page).getAttribute('data-max-ms')) -
+    Number(await chartCanvas(page).getAttribute('data-min-ms'));
+  // Overlay remounts must keep the chart window, not clamp to the first hour.
+  // A ticker search can narrow that window to a few days around the match.
+  expect(spanMs).toBeGreaterThan(24 * 60 * 60 * 1000);
+}
+
+async function openHubgChart(page: Page) {
+  await page.clock.install({ time: E2E_CLOCK_MS });
+}
+
+test('selecting a HUBG event charts HUBG with a BTC percent overlay', async ({ page }) => {
+  await openHubgChart(page);
+  await page.goto('/?event=m-hubg');
+  await expect(page.getByTestId('price-chart')).toBeVisible();
+  await expectHubgOverlay(page);
+
+  await page.getByRole('button', { name: 'Ledger', exact: true }).click();
+  await page
+    .getByTestId('ledger-scroll')
+    .locator('tr')
+    .filter({ hasText: 'Desk note with no linked ticker' })
+    .click();
+  await page.getByRole('navigation', { name: 'Primary views' }).getByRole('button', { name: 'Compare', exact: true }).click();
+  await expect(page.getByTestId('price-chart')).toBeVisible();
+  await expect(chartCanvas(page)).toHaveAttribute('data-ticker', 'HUBG');
+
+  await chartSearch(page).fill('HUBG');
+  await page.getByRole('button', { name: 'Clear chart search' }).click();
+  await expectTicker(page, 'BTC-USD');
+  await expect(chartCanvas(page)).toHaveAttribute('data-indexed', 'false');
+});
+
+test('ledger and catalyst clicks switch the chart to the event ticker', async ({ page }) => {
+  await openHubgChart(page);
+  await openChart(page);
+  await page.getByRole('button', { name: 'Ledger', exact: true }).click();
+  await page
+    .getByTestId('ledger-scroll')
+    .locator('tr')
+    .filter({ hasText: 'Hub Group (HUBG) auditor exit' })
+    .click();
+  await page.getByRole('navigation', { name: 'Primary views' }).getByRole('button', { name: 'Compare', exact: true }).click();
+  await expectHubgOverlay(page);
+  await page.getByRole('navigation', { name: 'Primary views' }).getByRole('button', { name: 'Timeline', exact: true }).click();
+  await expect(page.getByTestId('price-chart')).toBeVisible();
+  await expectHubgOverlay(page);
+
+  await chartSearch(page).fill('HUBG');
+  await expect(page.getByText('Key Catalysts Marked on Chart')).toBeVisible();
+  await page.getByRole('button', { name: 'Reset', exact: true }).click();
+  await expectTicker(page, 'BTC-USD');
+
+  await chartSearch(page).fill('HUBG');
+  await page.getByText('Key Catalysts Marked on Chart').waitFor();
+  await page
+    .getByRole('button', { name: /Hub Group \(HUBG\) auditor exit/ })
+    .filter({ hasText: 'announcement' })
+    .click();
+  await expectHubgOverlay(page);
+  await page.getByRole('button', { name: 'Clear chart search' }).click();
+  await expectTicker(page, 'BTC-USD');
+  await expect(chartCanvas(page)).toHaveAttribute('data-indexed', 'false');
 });
 
 test('zoom after a ticker search still requests integer price timestamps', async ({ page }) => {

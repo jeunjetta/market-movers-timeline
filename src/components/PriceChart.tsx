@@ -2,7 +2,7 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { MarketEventNode, PricePoint } from '../types/market-graph';
 import type { MarketPricesResponse, PriceSeries } from '../types/price-series';
 import { barsFromColumnar, barsFromPricePoints, selectChartBars, type ChartBar } from '../lib/chart-bars';
-import { rebaseSeriesToIndex100, shouldIndexOverlay } from '../lib/chart-index';
+import { rebaseSeriesToPercentChange, shouldIndexOverlay } from '../lib/chart-index';
 import {
   eventChartLabel,
   mapEventsToChartGraphics,
@@ -53,10 +53,12 @@ export interface PriceChartProps {
   /** Present when a `?event=` deep link should scroll the chart into view. */
   focusTimestampMs?: number | null;
   /**
-   * Extra series plotted with BTC. Two or more series are rebased to 100
-   * at the window start. A single series keeps its own price.
+   * Extra series plotted with the main ticker. Two or more series are rebased
+   * to percent change from the window start. A single series keeps its own price.
    */
   overlays?: readonly OverlaySeries[];
+  /** Fetch BTC-USD and plot it with the main series as percent change. */
+  overlayBtc?: boolean;
   /** Price-feed ticker for the main series. Defaults to BTC-USD. */
   ticker?: string;
   /** Draw a 200-day SMA from the loaded daily bars when enough closes exist. */
@@ -144,6 +146,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   windowMaxMs,
   focusTimestampMs = null,
   overlays = [],
+  overlayBtc = false,
   ticker = DEFAULT_CHART_TICKER,
   showSma200 = false,
   onDailyBarCount,
@@ -157,6 +160,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   const markersRef = useRef<LightweightMarkersApi | null>(null);
   const markerPayloadRef = useRef<readonly Record<string, unknown>[]>([]);
   const userAdjustedRef = useRef(false);
+  const fittingWindowRef = useRef(false);
   const spanRef = useRef(Math.max(HOUR_MS, windowMaxMs - windowMinMs));
   const windowRef = useRef({ minMs: windowMinMs, maxMs: windowMaxMs });
   windowRef.current = { minMs: windowMinMs, maxMs: windowMaxMs };
@@ -168,6 +172,8 @@ export const PriceChart: React.FC<PriceChartProps> = ({
 
   const [hourly, setHourly] = useState<ChartBar[] | null>(null);
   const [daily, setDaily] = useState<ChartBar[] | null>(null);
+  const [btcHourly, setBtcHourly] = useState<ChartBar[] | null>(null);
+  const [btcDaily, setBtcDaily] = useState<ChartBar[] | null>(null);
   const [ready, setReady] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [tooltip, setTooltip] = useState<{ label: string; time: string; x: number } | null>(null);
@@ -208,6 +214,32 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     };
   }, [ticker, windowMinMs, windowMaxMs]);
 
+  const overlayWanted = overlayBtc && ticker !== DEFAULT_CHART_TICKER;
+  useEffect(() => {
+    if (!overlayWanted) {
+      setBtcHourly(null);
+      setBtcDaily(null);
+      return;
+    }
+    let cancelled = false;
+    setBtcHourly(null);
+    setBtcDaily(null);
+    const toMs = Math.max(windowMaxMs, windowMinMs + HOUR_MS);
+    const hourlyFrom = Math.max(windowMinMs, toMs - MAX_HOURLY_SPAN_MS);
+    void (async () => {
+      const [hourBars, dayBars] = await Promise.all([
+        fetchTickerBars(DEFAULT_CHART_TICKER, '1h', hourlyFrom, toMs),
+        fetchTickerBars(DEFAULT_CHART_TICKER, '1d', Math.min(windowMinMs - DAY_MS, toMs - SMA_LOOKBACK_MS), toMs),
+      ]);
+      if (cancelled) return;
+      setBtcHourly(hourBars);
+      setBtcDaily(dayBars);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [overlayWanted, windowMinMs, windowMaxMs]);
+
   const barsReady = hourly !== null && daily !== null;
   const allowBtcFallback = ticker === DEFAULT_CHART_TICKER;
   const selected = useMemo(() => {
@@ -219,23 +251,49 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     return selectChartBars([], barsFromPricePoints(fallbackPrices), windowMinMs, windowMaxMs);
   }, [hourly, daily, fallbackPrices, windowMinMs, windowMaxMs, allowBtcFallback]);
   const showEmpty = barsReady && selected.bars.length === 0;
+  const btcOverlayBars = useMemo(() => {
+    if (!overlayWanted || btcHourly === null || btcDaily === null) return [];
+    const fetched = selectChartBars(btcHourly, btcDaily, windowMinMs, windowMaxMs);
+    if (fetched.bars.length > 0) return fetched.bars;
+    return selectChartBars(barsFromPricePoints(fallbackPrices), [], windowMinMs, windowMaxMs).bars;
+  }, [overlayWanted, btcHourly, btcDaily, fallbackPrices, windowMinMs, windowMaxMs]);
+  const plottedOverlays = useMemo(() => {
+    const extra = [...overlays];
+    if (overlayWanted && btcOverlayBars.length > 0) {
+      extra.unshift({ ticker: DEFAULT_CHART_TICKER, label: 'BTC', bars: btcOverlayBars });
+    }
+    return extra;
+  }, [overlays, overlayWanted, btcOverlayBars]);
   const smaPoints = useMemo(() => {
-    if (!showSma200 || !daily) return [];
+    if (!showSma200 || !daily || plottedOverlays.length > 0) return [];
     return simpleMovingAverage(daily, SMA_200_PERIOD);
-  }, [showSma200, daily]);
+  }, [showSma200, daily, plottedOverlays.length]);
 
   useEffect(() => {
     onDailyCountRef.current?.(daily?.length ?? 0);
   }, [daily]);
 
-  const indexed = shouldIndexOverlay(1 + overlays.length);
+  const indexed = shouldIndexOverlay(1 + plottedOverlays.length);
+  const mainPercent = useMemo(() => {
+    if (!indexed) return [];
+    return rebaseSeriesToPercentChange(
+      { t: selected.bars.map((bar) => bar.tsMs), c: selected.bars.map((bar) => bar.close) },
+      windowMinMs,
+      windowMaxMs
+    ).points;
+  }, [indexed, selected.bars, windowMinMs, windowMaxMs]);
+  const overlayPercent = useMemo(() => {
+    const first = plottedOverlays[0];
+    if (!indexed || !first) return [];
+    return rebaseSeriesToPercentChange(
+      { t: first.bars.map((bar) => bar.tsMs), c: first.bars.map((bar) => bar.close) },
+      windowMinMs,
+      windowMaxMs
+    ).points;
+  }, [indexed, plottedOverlays, windowMinMs, windowMaxMs]);
   const mainPoints = useMemo(() => {
     const priced = indexed
-      ? rebaseSeriesToIndex100(
-          { t: selected.bars.map((bar) => bar.tsMs), c: selected.bars.map((bar) => bar.close) },
-          windowMinMs,
-          windowMaxMs
-        ).points.map((point) => ({ time: toUnix(point.tsMs), value: point.value }))
+      ? mainPercent.map((point) => ({ time: toUnix(point.tsMs), value: point.value }))
       : selected.bars.map((bar) => ({ time: toUnix(bar.tsMs), value: bar.close }));
     // Whitespace keeps the ±7 day window on the scale when later bars do not exist yet.
     const byTime = new Map<number, { time: number; value?: number }>();
@@ -258,7 +316,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       }
     }
     return [...byTime.values()].sort((a, b) => a.time - b.time);
-  }, [indexed, selected.bars, windowMinMs, windowMaxMs, events]);
+  }, [indexed, mainPercent, selected.bars, windowMinMs, windowMaxMs, events]);
 
   const graphics = useMemo(
     () => mapEventsToChartGraphics(events, windowMinMs, windowMaxMs),
@@ -317,7 +375,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
             timeFormatter: (time: number) => formatEasternClock(Number(time) * 1000),
             priceFormatter: (price: number) =>
               indexed
-                ? price.toFixed(1)
+                ? `${price > 0 ? '+' : ''}${price.toFixed(1)}%`
                 : `$${Math.round(price).toLocaleString('en-US')}`,
           },
           crosshair: {
@@ -375,14 +433,19 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     const chart = chartRef.current;
     const series = seriesRef.current;
     if (!chart || !series || !ready) return;
-    series.setData(mainPoints);
-    // Re-fit after bars arrive. Lightweight Charts clamps an early range to
-    // whatever points existed then, which hid a deep-linked December window.
-    if (!userAdjustedRef.current) {
-      chart.timeScale().setVisibleRange({
-        from: toUnix(windowMinMs),
-        to: toUnix(windowMaxMs),
-      });
+    if (chartRef.current !== chart || seriesRef.current !== series) return;
+    try {
+      series.setData(mainPoints);
+      // Re-fit after bars arrive. Lightweight Charts clamps an early range to
+      // whatever points existed then, which hid a deep-linked December window.
+      if (!userAdjustedRef.current) {
+        chart.timeScale().setVisibleRange({
+          from: toUnix(windowMinMs),
+          to: toUnix(windowMaxMs),
+        });
+      }
+    } catch {
+      // A ticker switch remounts the chart while this update is in flight.
     }
   }, [ready, mainPoints, windowMinMs, windowMaxMs]);
 
@@ -391,11 +454,17 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     if (!node || !ready) return;
     const fit = () => {
       if (userAdjustedRef.current) return;
+      const chart = chartRef.current;
+      if (!chart) return;
       const bounds = windowRef.current;
-      chartRef.current?.timeScale().setVisibleRange({
-        from: toUnix(bounds.minMs),
-        to: toUnix(bounds.maxMs),
-      });
+      try {
+        chart.timeScale().setVisibleRange({
+          from: toUnix(bounds.minMs),
+          to: toUnix(bounds.maxMs),
+        });
+      } catch {
+        // A remount can remove the chart before a queued resize callback runs.
+      }
     };
     const observer = new ResizeObserver(fit);
     observer.observe(node);
@@ -406,36 +475,80 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     const chart = chartRef.current;
     if (!chart || !ready) return;
     let cancelled = false;
+    const clearOverlaySeries = () => {
+      if (chartRef.current !== chart) {
+        overlaySeriesRef.current = [];
+        return;
+      }
+      for (const line of overlaySeriesRef.current) {
+        try {
+          chart.removeSeries(line);
+        } catch {
+          // The chart may already have dropped the series during a remount.
+        }
+      }
+      overlaySeriesRef.current = [];
+    };
     void loadLightweightCharts().then((lib) => {
       if (cancelled || chartRef.current !== chart) return;
-      overlaySeriesRef.current = [];
-      if (!indexed) return;
-      overlays.forEach((overlay, index) => {
-        const rebased = rebaseSeriesToIndex100(
-          { t: overlay.bars.map((bar) => bar.tsMs), c: overlay.bars.map((bar) => bar.close) },
-          windowMinMs,
-          windowMaxMs
-        );
-        const line = chart.addSeries(lib.LineSeries, {
-          color: index === 0 ? TEAL : CHROME_PALETTE.muted,
-          lineWidth: 2,
-          priceLineVisible: false,
-          lastValueVisible: false,
-          title: overlay.label,
+      try {
+        clearOverlaySeries();
+        if (!indexed) {
+          applySeriesMarkers();
+          return;
+        }
+        plottedOverlays.forEach((overlay, index) => {
+          if (cancelled || chartRef.current !== chart) return;
+          const rebased = rebaseSeriesToPercentChange(
+            { t: overlay.bars.map((bar) => bar.tsMs), c: overlay.bars.map((bar) => bar.close) },
+            windowMinMs,
+            windowMaxMs
+          );
+          const line = chart.addSeries(lib.LineSeries, {
+            color: index === 0 ? TEAL : CHROME_PALETTE.muted,
+            lineWidth: 2,
+            priceLineVisible: false,
+            lastValueVisible: false,
+            title: overlay.label,
+          });
+          line.setData(rebased.points.map((point) => ({ time: toUnix(point.tsMs), value: point.value })));
+          overlaySeriesRef.current.push(line);
         });
-        line.setData(rebased.points.map((point) => ({ time: toUnix(point.tsMs), value: point.value })));
-        overlaySeriesRef.current.push(line);
-      });
+        // Adding the BTC overlay drops the catalyst dots and can clamp the
+        // visible window, which also leaves the main percent line off the scale.
+        if (!cancelled && chartRef.current === chart) {
+          const series = seriesRef.current;
+          if (series) series.setData(mainPoints);
+          applySeriesMarkers();
+          if (!userAdjustedRef.current) {
+            try {
+              chart.timeScale().setVisibleRange({
+                from: toUnix(windowMinMs),
+                to: toUnix(windowMaxMs),
+              });
+            } catch {
+              // Overlay data can land while the chart is remounting.
+            }
+          }
+        }
+      } catch {
+        // The chart can be removed between the ticker switch and this callback.
+      }
     });
     return () => {
       cancelled = true;
+      clearOverlaySeries();
     };
-  }, [ready, indexed, overlays, windowMinMs, windowMaxMs]);
+  }, [ready, indexed, plottedOverlays, mainPoints, windowMinMs, windowMaxMs]);
 
   const applySeriesMarkers = () => {
     const markersApi = markersRef.current;
     if (!markersApi) return;
-    markersApi.setMarkers(markerPayloadRef.current);
+    try {
+      markersApi.setMarkers(markerPayloadRef.current);
+    } catch {
+      return;
+    }
     const canvas = canvasRef.current?.parentElement;
     if (canvas) canvas.dataset.seriesMarkers = String(markerPayloadRef.current.length);
   };
@@ -527,10 +640,32 @@ export const PriceChart: React.FC<PriceChartProps> = ({
 
     const onRange = () => {
       const range = chart.timeScale().getVisibleRange();
+      const bounds = windowRef.current;
+      const windowSpan = Math.max(HOUR_MS, bounds.maxMs - bounds.minMs);
+      const rangeSpan = range ? (Number(range.to) - Number(range.from)) * 1000 : 0;
+      // A remount or overlay add can report the first hour before the window fit sticks.
+      if (!userAdjustedRef.current && (!range || rangeSpan < windowSpan * 0.5)) {
+        if (!fittingWindowRef.current) {
+          fittingWindowRef.current = true;
+          try {
+            chart.timeScale().setVisibleRange({
+              from: toUnix(bounds.minMs),
+              to: toUnix(bounds.maxMs),
+            });
+          } catch {
+            // The chart can be removed while the range callback is running.
+          } finally {
+            fittingWindowRef.current = false;
+          }
+        }
+        setVisible({ minMs: bounds.minMs, maxMs: bounds.maxMs });
+        place();
+        return;
+      }
       if (range) {
         setVisible({ minMs: Number(range.from) * 1000, maxMs: Number(range.to) * 1000 });
       } else {
-        setVisible({ minMs: windowMinMs, maxMs: windowMaxMs });
+        setVisible({ minMs: bounds.minMs, maxMs: bounds.maxMs });
       }
       place();
     };
@@ -650,7 +785,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           <span className="tabular-nums" data-testid="price-chart-ticker">
             {ticker}
           </span>
-          {indexed ? <span> · indexed to 100</span> : null}
+          {indexed ? <span> · % change from window start</span> : null}
         </p>
         <a
           href="https://www.tradingview.com/"
@@ -669,6 +804,25 @@ export const PriceChart: React.FC<PriceChartProps> = ({
         data-interval={selected.interval}
         data-bar-count={selected.bars.length}
         data-indexed={indexed ? 'true' : 'false'}
+        data-index-mode={indexed ? 'percent' : 'price'}
+        data-overlay={plottedOverlays[0]?.ticker ?? ''}
+        data-main-pct={mainPercent.length > 0 ? String(mainPercent[mainPercent.length - 1]!.value) : ''}
+        data-overlay-pct={overlayPercent.length > 0 ? String(overlayPercent[overlayPercent.length - 1]!.value) : ''}
+        data-main-pct-open={mainPercent.length > 0 ? String(mainPercent[0]!.value) : ''}
+        data-overlay-pct-open={overlayPercent.length > 0 ? String(overlayPercent[0]!.value) : ''}
+        data-main-span={
+          mainPercent.length > 1
+            ? String(Math.max(...mainPercent.map((point) => point.value)) - Math.min(...mainPercent.map((point) => point.value)))
+            : ''
+        }
+        data-overlay-span={
+          overlayPercent.length > 1
+            ? String(
+                Math.max(...overlayPercent.map((point) => point.value)) -
+                  Math.min(...overlayPercent.map((point) => point.value))
+              )
+            : ''
+        }
         data-ticker={ticker}
         data-sma={smaPoints.length > 0 ? '200' : 'off'}
         data-series-markers={graphics.markers.length}

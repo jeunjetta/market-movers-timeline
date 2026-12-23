@@ -77,7 +77,13 @@ export function tickerFromSearchQuery(query: string): string | null {
  * A non-default Asset locks the series (Metsuke #171: search after Asset NVDA
  * stays on NVDA). On the default BTC Asset, a whole-query ticker search wins.
  */
-export function resolveChartTicker(searchQuery: string, assetFilter: string): string {
+export function resolveChartTicker(
+  searchQuery: string,
+  assetFilter: string,
+  eventTicker?: string | null
+): string {
+  const followed = eventTicker?.trim();
+  if (followed) return chartTickerFromAssetFilter(followed);
   const fromAsset = chartTickerFromAssetFilter(assetFilter);
   if (fromAsset !== DEFAULT_CHART_TICKER) return fromAsset;
   return tickerFromSearchQuery(searchQuery) ?? DEFAULT_CHART_TICKER;
@@ -90,6 +96,7 @@ export function integerPriceQueryMs(ms: number): string {
 
 function chartTickerCaption(ticker: string): string {
   const info = chartTickerInfo(ticker);
+  if (info.label === info.ticker) return info.ticker;
   return info.label.includes(`(${info.ticker})`) ? info.label : `${info.label} (${info.ticker})`;
 }
 
@@ -100,7 +107,7 @@ export function chartHeading(ticker: string): string {
 
 export function chartAriaLabel(ticker: string, rangeLabel: string, indexed: boolean): string {
   if (indexed) {
-    return `Price chart, series rebased to 100 at the window start. ${rangeLabel}. Drag to pan, scroll or pinch to zoom.`;
+    return `Price chart, series as percent change from the window start. ${rangeLabel}. Drag to pan, scroll or pinch to zoom.`;
   }
   if (ticker === DEFAULT_CHART_TICKER) {
     return `Coinbase BTC/USD price chart. ${rangeLabel}. Drag to pan, scroll or pinch to zoom.`;

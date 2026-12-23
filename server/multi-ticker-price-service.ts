@@ -24,7 +24,11 @@ import {
   type PriceBars,
   type PriceProvider,
 } from './price-providers.js';
-import { parseTickerList, type TickerDefinition } from './ticker-registry.js';
+import {
+  definitionForPublicEventTicker,
+  parseTickerList,
+  type TickerDefinition,
+} from './ticker-registry.js';
 import { getDefaultDuckDbStore, withTimeout, type PriceBarStore, type StoredBars } from './duckdb-store.js';
 
 const MINUTE_MS = 60_000;
@@ -607,9 +611,37 @@ function parseTime(raw: string | null): number | null | undefined {
   return Number.isFinite(ms) ? ms : null;
 }
 
+function resolveRequestedTickers(
+  raw: string | null,
+  eventTickers: ReadonlySet<string>
+): { tickers: TickerDefinition[]; unknown: string[] } {
+  const parsed = parseTickerList(raw);
+  if (eventTickers.size === 0 || parsed.unknown.length === 0) return parsed;
+  const tickers = [...parsed.tickers];
+  const unknown: string[] = [];
+  const seen = new Set(tickers.map((item) => item.ticker));
+  for (const symbol of parsed.unknown) {
+    const def = eventTickers.has(symbol.trim().toUpperCase())
+      ? definitionForPublicEventTicker(symbol)
+      : undefined;
+    if (!def) {
+      unknown.push(symbol);
+      continue;
+    }
+    if (seen.has(def.ticker)) continue;
+    seen.add(def.ticker);
+    tickers.push(def);
+  }
+  return { tickers, unknown };
+}
+
 /** Validate `GET /api/market/prices` query parameters against the allowlist and sane date ranges. */
-export function parsePricesQuery(params: URLSearchParams, nowMs: number): ParsePricesQueryResult {
-  const { tickers, unknown } = parseTickerList(params.get('tickers'));
+export function parsePricesQuery(
+  params: URLSearchParams,
+  nowMs: number,
+  eventTickers: ReadonlySet<string> = new Set()
+): ParsePricesQueryResult {
+  const { tickers, unknown } = resolveRequestedTickers(params.get('tickers'), eventTickers);
   if (unknown.length > 0) {
     return {
       ok: false,

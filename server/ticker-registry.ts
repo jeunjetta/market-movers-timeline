@@ -114,6 +114,22 @@ export function getTickerDefinition(ticker: string): TickerDefinition | undefine
   return BY_TICKER.get(ticker.trim().toUpperCase());
 }
 
+const EVENT_TICKER_RE = /^(?:\^[A-Z0-9]{1,10}|[A-Z0-9][A-Z0-9.-]{0,14})$/;
+
+/**
+ * Price definition for a ticker that already appears on a public event.
+ * Curated symbols keep their registry row. Other public event tickers use
+ * Yahoo, or Coinbase when the symbol is a `-USD` pair.
+ */
+export function definitionForPublicEventTicker(ticker: string): TickerDefinition | undefined {
+  const symbol = ticker.trim().toUpperCase();
+  const known = BY_TICKER.get(symbol);
+  if (known) return known;
+  if (!EVENT_TICKER_RE.test(symbol)) return undefined;
+  if (symbol.endsWith('-USD')) return crypto(symbol, symbol);
+  return usListed(symbol, symbol, symbol.startsWith('^') ? 'macro' : 'equity');
+}
+
 /** Public, provider-symbol-free view of the registry. */
 export function listTickers(): TickerInfo[] {
   return TICKER_REGISTRY.map((d) => {

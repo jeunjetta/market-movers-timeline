@@ -327,9 +327,9 @@ test('plain / selects the earliest upcoming event when the window has no past ev
     page.getByRole('heading', { name: 'Coinbase BTC/USD Trend & Market Movers' })
   ).toBeVisible();
   await expect(
-    page.getByRole('heading', { level: 2, name: /Desk note inside the default chart window/ })
+    page.getByRole('heading', { level: 2, name: /Desk note with no linked ticker/ })
   ).toBeVisible();
-  await expect(page).toHaveURL(/[?&]event=m-now-past(?:&|$)/);
+  await expect(page).toHaveURL(/[?&]event=m-desk-note(?:&|$)/);
   await expect(page.getByRole('heading', { level: 2, name: /Latest session print/ })).toHaveCount(0);
   await expect(page.getByRole('heading', { level: 2, name: /Quiet ETF outflow print/ })).toHaveCount(0);
 });
@@ -655,6 +655,7 @@ test('shows the full event title on hover and when the event is open', async ({ 
   await expect(heading).toBeVisible();
   await expect(heading).toHaveText('NSA/CISA/ONCD joint statement');
   await expect(page.getByText(/superintelligence safeguards/)).toBeVisible();
+  await expect(page.getByTestId('price-chart-marker').first()).toBeVisible();
 
   const markerLabels = await page.getByTestId('price-chart-marker').evaluateAll((nodes) =>
     nodes.map((node) => (node.getAttribute('aria-label') ?? '').trim())

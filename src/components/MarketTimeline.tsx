@@ -102,6 +102,8 @@ export interface MarketTimelineProps {
   windowLabel?: string;
   /** Price-feed ticker for the landing chart. Search and the Asset filter set this. */
   chartTicker?: string;
+  /** When a selected non-BTC event is charted, overlay BTC as a percent-change line. */
+  overlayBtc?: boolean;
 }
 
 function nicePriceTicks(minVal: number, maxVal: number): number[] {
@@ -145,6 +147,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   filtersMenu,
   windowLabel,
   chartTicker = DEFAULT_CHART_TICKER,
+  overlayBtc = false,
 }) => {
   const [mountedClockMs] = useState(() => Date.now());
   const [showSma200, setShowSma200] = useState(false);
@@ -769,6 +772,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
             windowMaxMs={maxMs}
             focusTimestampMs={focusTimestampMs}
             ticker={chartTicker}
+            overlayBtc={overlayBtc}
             showSma200={showSma200 && smaAvailable}
             onDailyBarCount={setDailyBarCount}
           />

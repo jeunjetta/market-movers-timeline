@@ -59,6 +59,12 @@ describe('chart ticker resolution', () => {
     assert.equal(resolveChartTicker('NVDA', 'ETH-USD'), 'ETH-USD');
   });
 
+  it('lets a selected event ticker switch the chart, including HUBG', () => {
+    assert.equal(resolveChartTicker('', 'BTC/USD', 'HUBG'), 'HUBG');
+    assert.equal(resolveChartTicker('ETH', 'NVDA', 'HUBG'), 'HUBG');
+    assert.equal(resolveChartTicker('', 'BTC/USD', null), 'BTC-USD');
+  });
+
   it('rounds fractional zoom timestamps for the prices query', () => {
     assert.equal(integerPriceQueryMs(1_700_000_000_000.4), '1700000000000');
     assert.equal(integerPriceQueryMs(1_700_000_000_000.6), '1700000000001');
@@ -67,13 +73,14 @@ describe('chart ticker resolution', () => {
   it('updates heading, aria-label, series title, and feed caption with the ticker', () => {
     assert.equal(chartHeading('BTC-USD'), 'Coinbase BTC/USD Trend & Market Movers');
     assert.equal(chartHeading('NVDA'), 'NVIDIA (NVDA) Trend & Market Movers');
+    assert.equal(chartHeading('HUBG'), 'HUBG Trend & Market Movers');
     assert.equal(chartHeading('SPY'), 'S&P 500 (SPY) Trend & Market Movers');
     assert.equal(chartHeading('GLD'), 'Gold (GLD) Trend & Market Movers');
     assert.match(chartAriaLabel('QQQ', '15 Dec – 29 Dec 2026 ET', false), /^Nasdaq-100 \(QQQ\) price chart/);
     assert.doesNotMatch(chartAriaLabel('SOXX', '15 Dec – 29 Dec 2026 ET', false), /\(SOXX\) \(SOXX\)/);
     assert.match(chartAriaLabel('BTC-USD', '15 Dec – 29 Dec 2026 ET', false), /BTC\/USD price chart/);
     assert.match(chartAriaLabel('ETH-USD', '15 Dec – 29 Dec 2026 ET', false), /Ethereum \(ETH-USD\) price chart/);
-    assert.match(chartAriaLabel('BTC-USD', '15 Dec – 29 Dec 2026 ET', true), /rebased to 100/);
+    assert.match(chartAriaLabel('BTC-USD', '15 Dec – 29 Dec 2026 ET', true), /percent change from the window start/);
     assert.equal(chartSeriesTitle('BTC-USD', false), 'BTC-USD');
     assert.equal(chartSeriesTitle('NVDA', false), 'NVDA');
     assert.equal(chartSeriesTitle('BTC-USD', true), 'BTC');

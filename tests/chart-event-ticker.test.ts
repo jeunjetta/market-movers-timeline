@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { heldChartTicker, shouldOverlayBtc, tickerFromEvent } from '../src/lib/chart-event-ticker.js';
+import { resolveChartTicker } from '../src/lib/chart-ticker.js';
+import { rebaseSeriesToPercentChange } from '../src/lib/chart-index.js';
+
+const DAY = 86_400_000;
+const T0 = Date.UTC(2026, 11, 15, 0, 0, 0);
+
+describe('event ticker for the landing chart', () => {
+  it('reads HUBG from the Hub Group price move and overlays BTC', () => {
+    const hubg = {
+      priceMoves: [{ ticker: 'HUBG' }],
+    };
+    assert.equal(tickerFromEvent(hubg), 'HUBG');
+    assert.equal(shouldOverlayBtc('HUBG'), true);
+    assert.equal(resolveChartTicker('', 'BTC/USD', tickerFromEvent(hubg)), 'HUBG');
+  });
+
+  it('keeps the current chart when the event has no ticker', () => {
+    assert.equal(tickerFromEvent({ priceMoves: [] }), null);
+    assert.equal(tickerFromEvent(null), null);
+    assert.equal(shouldOverlayBtc(null), false);
+    assert.equal(resolveChartTicker('', 'BTC/USD', null), 'BTC-USD');
+    assert.equal(heldChartTicker(true, null, 'HUBG'), 'HUBG');
+    assert.equal(heldChartTicker(true, 'NVDA', 'HUBG'), 'NVDA');
+    assert.equal(heldChartTicker(false, null, 'HUBG'), null);
+  });
+
+  it('charts BTC for a Bitcoin event and does not overlay a second BTC line', () => {
+    assert.equal(tickerFromEvent({ priceMoves: [{ ticker: 'BTC-USD' }] }), 'BTC-USD');
+    assert.equal(shouldOverlayBtc('BTC-USD'), false);
+  });
+
+  it('prefers the stock ticker when an event also lists BTC', () => {
+    assert.equal(
+      tickerFromEvent({ priceMoves: [{ ticker: 'BTC-USD' }, { ticker: 'NVDA' }] }),
+      'NVDA'
+    );
+  });
+});
+
+describe('percent overlay rebase', () => {
+  it('starts at 0% and keeps a stock move visible next to BTC', () => {
+    const hubg = rebaseSeriesToPercentChange(
+      { t: [T0, T0 + DAY, T0 + 2 * DAY], c: [20, 18, 22] },
+      T0,
+      T0 + 2 * DAY
+    );
+    const btc = rebaseSeriesToPercentChange(
+      { t: [T0, T0 + DAY, T0 + 2 * DAY], c: [90_000, 88_200, 91_800] },
+      T0,
+      T0 + 2 * DAY
+    );
+    assert.equal(hubg.points[0]!.value, 0);
+    assert.equal(btc.points[0]!.value, 0);
+    assert.ok(Math.abs(hubg.points[1]!.value - -10) < 1e-9);
+    assert.ok(Math.abs(btc.points[1]!.value - -2) < 1e-9);
+    const hubgSpan =
+      Math.max(...hubg.points.map((point) => point.value)) -
+      Math.min(...hubg.points.map((point) => point.value));
+    assert.ok(hubgSpan > 5);
+  });
+});

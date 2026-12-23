@@ -67,6 +67,10 @@ describe('chart ticker resolution', () => {
   it('updates heading, aria-label, series title, and feed caption with the ticker', () => {
     assert.equal(chartHeading('BTC-USD'), 'Coinbase BTC/USD Trend & Market Movers');
     assert.equal(chartHeading('NVDA'), 'NVIDIA (NVDA) Trend & Market Movers');
+    assert.equal(chartHeading('SPY'), 'S&P 500 (SPY) Trend & Market Movers');
+    assert.equal(chartHeading('GLD'), 'Gold (GLD) Trend & Market Movers');
+    assert.match(chartAriaLabel('QQQ', '15 Dec – 29 Dec 2026 ET', false), /^Nasdaq-100 \(QQQ\) price chart/);
+    assert.doesNotMatch(chartAriaLabel('SOXX', '15 Dec – 29 Dec 2026 ET', false), /\(SOXX\) \(SOXX\)/);
     assert.match(chartAriaLabel('BTC-USD', '15 Dec – 29 Dec 2026 ET', false), /BTC\/USD price chart/);
     assert.match(chartAriaLabel('ETH-USD', '15 Dec – 29 Dec 2026 ET', false), /Ethereum \(ETH-USD\) price chart/);
     assert.match(chartAriaLabel('BTC-USD', '15 Dec – 29 Dec 2026 ET', true), /rebased to 100/);

@@ -1,7 +1,8 @@
 /**
  * Resolve the landing chart ticker from the search box and the Asset filter.
- * Search wins when the query is a curated ticker or a short crypto alias.
- * Company names stay event searches so "Cloudflare" does not switch the series.
+ * On the default BTC Asset, a whole-query ticker or short crypto alias switches the series.
+ * A non-default Asset locks the series. Company names stay event searches so "Cloudflare"
+ * does not switch the series.
  */
 
 export const DEFAULT_CHART_TICKER = 'BTC-USD';
@@ -87,10 +88,14 @@ export function integerPriceQueryMs(ms: number): string {
   return String(Math.round(ms));
 }
 
+function chartTickerCaption(ticker: string): string {
+  const info = chartTickerInfo(ticker);
+  return info.label.includes(`(${info.ticker})`) ? info.label : `${info.label} (${info.ticker})`;
+}
+
 export function chartHeading(ticker: string): string {
   if (ticker === DEFAULT_CHART_TICKER) return 'Coinbase BTC/USD Trend & Market Movers';
-  const info = chartTickerInfo(ticker);
-  return `${info.label} (${info.ticker}) Trend & Market Movers`;
+  return `${chartTickerCaption(ticker)} Trend & Market Movers`;
 }
 
 export function chartAriaLabel(ticker: string, rangeLabel: string, indexed: boolean): string {
@@ -100,8 +105,7 @@ export function chartAriaLabel(ticker: string, rangeLabel: string, indexed: bool
   if (ticker === DEFAULT_CHART_TICKER) {
     return `Coinbase BTC/USD price chart. ${rangeLabel}. Drag to pan, scroll or pinch to zoom.`;
   }
-  const info = chartTickerInfo(ticker);
-  return `${info.label} (${info.ticker}) price chart. ${rangeLabel}. Drag to pan, scroll or pinch to zoom.`;
+  return `${chartTickerCaption(ticker)} price chart. ${rangeLabel}. Drag to pan, scroll or pinch to zoom.`;
 }
 
 export function chartSeriesTitle(ticker: string, indexed: boolean): string {

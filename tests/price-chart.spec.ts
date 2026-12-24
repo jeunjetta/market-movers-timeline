@@ -80,11 +80,23 @@ test('clicking a marker selects that event', async ({ page }) => {
   expect(eventId).toBeTruthy();
   expect(label.length).toBeGreaterThan(0);
   expect(label.endsWith('…')).toBe(false);
-  const canvas = await timelineSection(page).getByTestId('price-chart-canvas').boundingBox();
-  expect(canvas).not.toBeNull();
+  await marker.scrollIntoViewIfNeeded();
+  const canvas = timelineSection(page).getByTestId('price-chart-canvas');
+  await expect(canvas).toHaveAttribute('data-load-state', 'ready');
+  let previous = '';
+  await expect
+    .poll(async () => {
+      const next = `${await marker.getAttribute('data-marker-x')}|${await marker.getAttribute('data-marker-y')}`;
+      const stable = next === previous && !next.includes('null');
+      previous = next;
+      return stable;
+    }, { intervals: [200, 200, 200] })
+    .toBe(true);
+  const box = await canvas.boundingBox();
+  expect(box).not.toBeNull();
   const x = Number(await marker.getAttribute('data-marker-x'));
   const y = Number(await marker.getAttribute('data-marker-y'));
-  await page.mouse.click(canvas!.x + x, canvas!.y + y);
+  await page.mouse.click(box!.x + x, box!.y + y);
   await expect(page).toHaveURL(new RegExp(`[?&]event=${eventId}(?:&|$)`));
   await expect(page.locator('aside').getByRole('heading', { level: 2 })).toBeVisible();
 });

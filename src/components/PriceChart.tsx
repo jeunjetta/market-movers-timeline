@@ -81,6 +81,9 @@ export interface PriceChartProps {
   onDailyBarCount?: (count: number) => void;
 }
 
+/** Stable default so an omitted overlays prop does not rebuild the BTC overlay every render. */
+const NO_OVERLAYS: readonly OverlaySeries[] = [];
+
 interface PlacedMarker {
   eventId: string;
   label: string;
@@ -159,7 +162,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   windowMinMs,
   windowMaxMs,
   focusTimestampMs = null,
-  overlays = [],
+  overlays = NO_OVERLAYS,
   overlayBtc = false,
   ticker = DEFAULT_CHART_TICKER,
   showSma200 = false,
@@ -201,9 +204,13 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   const [visible, setVisible] = useState({ minMs: windowMinMs, maxMs: windowMaxMs });
   spanRef.current = Math.max(HOUR_MS, visible.maxMs - visible.minMs);
 
+  const rememberVisible = (minMs: number, maxMs: number) => {
+    setVisible((prev) => (prev.minMs === minMs && prev.maxMs === maxMs ? prev : { minMs, maxMs }));
+  };
+
   useEffect(() => {
     userAdjustedRef.current = false;
-    setVisible({ minMs: windowMinMs, maxMs: windowMaxMs });
+    rememberVisible(windowMinMs, windowMaxMs);
   }, [windowMinMs, windowMaxMs]);
 
   useEffect(() => {
@@ -698,14 +705,14 @@ export const PriceChart: React.FC<PriceChartProps> = ({
             fittingWindowRef.current = false;
           }
         }
-        setVisible({ minMs: bounds.minMs, maxMs: bounds.maxMs });
+        rememberVisible(bounds.minMs, bounds.maxMs);
         place();
         return;
       }
       if (range) {
-        setVisible({ minMs: Number(range.from) * 1000, maxMs: Number(range.to) * 1000 });
+        rememberVisible(Number(range.from) * 1000, Number(range.to) * 1000);
       } else {
-        setVisible({ minMs: bounds.minMs, maxMs: bounds.maxMs });
+        rememberVisible(bounds.minMs, bounds.maxMs);
       }
       place();
     };

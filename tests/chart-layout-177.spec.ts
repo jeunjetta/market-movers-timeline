@@ -70,7 +70,7 @@ test('tapping the left-most chart dot selects that event', async ({ page }) => {
 
   const eventId = await leftMost.getAttribute('data-event-id');
   expect(eventId).toBeTruthy();
-  await tapMarkerCentre(page, leftMost);
+  await tapMarkerCentre(page, eventId!);
   await expect(page).toHaveURL(new RegExp(`[?&]event=${eventId}(?:&|$)`));
 });
 
@@ -93,20 +93,43 @@ test('tapping later chart dots selects those events, not the first dot', async (
 
   for (const rank of [1, 2, 3, 4]) {
     const target = ordered[rank]!;
-    await tapMarkerCentre(page, markers.nth(target.index));
+    await tapMarkerCentre(page, target.eventId);
     await expect(page).toHaveURL(new RegExp(`[?&]event=${target.eventId}(?:&|$)`));
   }
 });
 
-async function tapMarkerCentre(page: Page, marker: ReturnType<Page['getByTestId']>) {
+async function tapMarkerCentre(page: Page, eventId: string) {
+  const canvas = timelineSection(page).getByTestId('price-chart-canvas');
+  const marker = timelineSection(page).locator(
+    `[data-testid="price-chart-marker"][data-event-id="${eventId}"]`
+  );
+  await expect(canvas).toHaveAttribute('data-load-state', 'ready');
+  await expect(marker).toBeVisible();
   await marker.scrollIntoViewIfNeeded();
-  const canvas = await timelineSection(page).getByTestId('price-chart-canvas').boundingBox();
-  expect(canvas).not.toBeNull();
+  let previous = '';
+  await expect
+    .poll(async () => {
+      const ready = await canvas.getAttribute('data-load-state');
+      const next = [
+        ready,
+        await canvas.getAttribute('data-ticker'),
+        await canvas.getAttribute('data-min-ms'),
+        await canvas.getAttribute('data-max-ms'),
+        await marker.getAttribute('data-marker-x'),
+        await marker.getAttribute('data-marker-y'),
+      ].join('|');
+      const stable = ready === 'ready' && next === previous && !next.includes('null');
+      previous = next;
+      return stable;
+    }, { intervals: [200, 200, 200, 200] })
+    .toBe(true);
+  const box = await canvas.boundingBox();
+  expect(box).not.toBeNull();
   const x = Number(await marker.getAttribute('data-marker-x'));
   const y = Number(await marker.getAttribute('data-marker-y'));
   expect(Number.isFinite(x)).toBe(true);
   expect(Number.isFinite(y)).toBe(true);
-  await page.mouse.click(canvas!.x + x, canvas!.y + y);
+  await page.mouse.click(box!.x + x, box!.y + y);
 }
 
 test('the event list scrolls and a later row can be selected', async ({ page }) => {

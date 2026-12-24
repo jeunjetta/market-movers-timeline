@@ -75,8 +75,12 @@ Applies `db/schema-v3.sql`, loads the seven v2 tabs with the v3 loader, restores
 
 ```bash
 npm run reset:v3 -- --dir <folder> --dry-run
+npm run reset:v3 -- --sheet-id <SHEET_ID> --dry-run
 npm run reset:v3 -- --dir <folder> --db ./data/market_movers.duckdb
 npm run reset:v3 -- --dir <folder> --pending-csv pending.csv --no-price-bars
+
+# Production MotherDuck. Only after Karin says go. MOTHERDUCK_TOKEN must already be in the environment.
+env -u DUCKDB_PATH npm run reset:v3 -- --sheet-id <SHEET_ID> --db md:market-movers-db --i-really-mean-prod
 ```
 
 ### Option A6 — stored daily BTC-USD bar backfill (`npm run backfill:bars`)

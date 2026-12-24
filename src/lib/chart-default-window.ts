@@ -50,19 +50,53 @@ export function chartWindowIncludingEvent(
   return defaultChartWindow(eventMs);
 }
 
+const CAUSE_WINDOW_PAD_MS = 12 * 3_600_000;
+
+/**
+ * Stretch `window` so every timestamp sits inside it. A 12-hour pad keeps an
+ * edge marker off the plot boundary. Unchanged when every timestamp is already inside.
+ */
+export function expandChartWindowToInclude(
+  window: ChartTimeWindow,
+  timestamps: readonly number[]
+): ChartTimeWindow {
+  let minMs = window.minMs;
+  let maxMs = window.maxMs;
+  let stretched = false;
+  for (const ts of timestamps) {
+    if (!Number.isFinite(ts)) continue;
+    if (ts < minMs) {
+      minMs = ts;
+      stretched = true;
+    }
+    if (ts > maxMs) {
+      maxMs = ts;
+      stretched = true;
+    }
+  }
+  if (!stretched) return window;
+  return {
+    minMs: minMs < window.minMs ? minMs - CAUSE_WINDOW_PAD_MS : minMs,
+    maxMs: maxMs > window.maxMs ? maxMs + CAUSE_WINDOW_PAD_MS : maxMs,
+  };
+}
+
 /**
  * Shared chart and network window for the current selection.
  * Uses the page-load today ±7 ET span, or that same span centred on a selected
  * event that sits outside it. A later Ledger, network, or chart click uses this
  * same rule so both views move together without a reload.
+ * `linkedTimestamps` then stretches that window to cover linked earlier causes.
  */
 export function selectionChartWindow(
   nowMs: number,
-  selectedTimestampMs: number | null
+  selectedTimestampMs: number | null,
+  linkedTimestamps: readonly number[] = []
 ): ChartTimeWindow {
   const base = defaultChartWindow(nowMs);
-  if (selectedTimestampMs == null) return base;
-  return chartWindowIncludingEvent(base, selectedTimestampMs);
+  const selected =
+    selectedTimestampMs == null ? base : chartWindowIncludingEvent(base, selectedTimestampMs);
+  return expandChartWindowToInclude(selected, linkedTimestamps);
 }
 
 /**

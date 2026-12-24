@@ -35,6 +35,7 @@ const LINE = '#60A5FA';
 const SMA_LINE = '#9BB4F0';
 const SMA_LOOKBACK_MS = 420 * DAY_MS;
 const MARKER = '#5EEAD4';
+const CAUSE_MARKER = '#93C5FD';
 const BAND_FILL = 'rgba(45, 212, 191, 0.18)';
 
 function chartPriceFormatter(indexed: boolean): (price: number) => string {
@@ -79,6 +80,8 @@ export interface PriceChartProps {
   showSma200?: boolean;
   /** Daily bars loaded for the SMA, including history before the visible window. */
   onDailyBarCount?: (count: number) => void;
+  /** Earlier causes of the selected event, drawn in a distinct data colour. */
+  linkedCauseIds?: ReadonlySet<string>;
 }
 
 /** Stable default so an omitted overlays prop does not rebuild the BTC overlay every render. */
@@ -167,6 +170,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   ticker = DEFAULT_CHART_TICKER,
   showSma200 = false,
   onDailyBarCount,
+  linkedCauseIds,
 }) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
@@ -643,14 +647,19 @@ export const PriceChart: React.FC<PriceChartProps> = ({
         time: toUnix(timeMs),
         position: 'aboveBar',
         shape: 'circle',
-        color: marker.eventId === selectedEventId ? CHROME_PALETTE.ink : MARKER,
+        color:
+          marker.eventId === selectedEventId
+            ? CHROME_PALETTE.ink
+            : linkedCauseIds?.has(marker.eventId)
+              ? CAUSE_MARKER
+              : MARKER,
         // Short text only, and only on the selected marker, so labels cannot overlap.
         // The selected short label is drawn in HTML so it can stay inside a narrow plot.
         text: '',
       };
     });
     applySeriesMarkers();
-  }, [ready, chartEpoch, graphics.markers, barTimes, selectedEventId]);
+  }, [ready, chartEpoch, graphics.markers, barTimes, selectedEventId, linkedCauseIds]);
 
   useEffect(() => {
     const chart = chartRef.current;

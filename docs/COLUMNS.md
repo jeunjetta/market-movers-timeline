@@ -126,15 +126,15 @@ Plus staging and the six audit columns.
 
 ## `sources`
 
-One row per distinct URL. Sources are nodes. A citation is a `cites` edge, not columns on this table. The loader keeps the lowest old source id per URL and fills `publisher` from the URL host.
+One row per sheet source id. Sources are nodes. A citation is a `cites` edge, not columns on this table. Duplicate URLs are allowed, so two sheet rows that share a URL keep their own ids and labels (#175). The loader fills `publisher` from the URL host.
 
 | Column | Intent | Allowed values | Required? |
 | --- | --- | --- | --- |
-| `id` | Stable source id. | Unique text | Yes |
-| `url` | The source URL. One row per URL. | Unique; must start with `http://` or `https://` | Yes |
+| `id` | Stable source id from the sheet. | Unique text | Yes |
+| `url` | The source URL. Several rows may share one URL. | Must start with `http://` or `https://` | Yes |
 | `publisher` | Site domain, e.g. `coindesk.com`. | Text, or blank | No |
 | `source_type` | Kind of source. | `article` / `tweet` / `filing` / `video` / `press_release` / `report` / `blog` / `forum` / `data_feed`, or blank | No |
-| `title` | Canonical title for this URL, taken from the lowest old source id that shares the URL. Per-citation titles live on the `cites` edge as `context_title`. The site shows `context_title` for that event, and falls back to this URL-shared title only when the citation has none. | Free text | No |
+| `title` | Title from this sheet source row. Per-citation titles live on the `cites` edge as `context_title`. The site shows `context_title` for that event, and falls back to this row's title only when the citation has none. | Free text | No |
 | `published_at` | Canonical publish time (UTC). Per-citation times live on the `cites` edge as `context_at`. | Timestamp, or blank | No |
 
 Plus staging and the six audit columns.
@@ -172,7 +172,7 @@ Every connection, including citations. Replaces the v2 `links` table. `from_id` 
 | `from_type` | Kind of start node. | `mover` / `price_move` / `event_group` / `actor` / `verified` / `source` | Yes |
 | `to_id` | Id of the end node. | Existing id in the table named by `to_type` | Yes |
 | `to_type` | Kind of end node. | `mover` / `price_move` / `event_group` / `actor` / `verified` / `source` | Yes |
-| `type` | Relationship. See allowed shapes below. | `triggered_by` / `in_response_to` / `in_anticipation_of` / `member_of` / `involves` / `friend_of` / `motivated_by` / `cites` / `other` | Yes |
+| `type` | Relationship. See allowed shapes below. | `triggered_by` / `contributes_to` / `in_response_to` / `in_anticipation_of` / `member_of` / `involves` / `friend_of` / `motivated_by` / `cites` / `other` | Yes |
 | `skew` | Direction of the claimed effect. UI `whoBenefits` uses `skew` on `involves` edges, with `movers.perceived_impact_pathway` (#103). | `positive` / `negative` / `neutral` / `mixed`, or blank | No |
 | `confidence` | How sure the author is of this edge. | Integer `0`–`100`, or blank | No |
 | `context_title` | Per-citation title. Only on `cites`. | Free text, or blank | No |
@@ -187,7 +187,8 @@ Plus staging and the six audit columns.
 | `cites` | any `from_type` → `source`. `context_title` / `context_at` allowed only here. |
 | `member_of` | `mover` or `price_move` → `event_group` |
 | `involves` | `mover` or `event_group` → `actor` |
-| `triggered_by` | `price_move` → `mover` |
+| `triggered_by` | `price_move` → `mover`, or `mover` → `mover` |
+| `contributes_to` | `mover` → `mover` |
 | `in_anticipation_of` | `mover` or `price_move` → `mover` |
 | `in_response_to` | any allowed `from_type` → any allowed `to_type` |
 | `friend_of` | same as `in_response_to` |
@@ -271,7 +272,7 @@ Compared with the v2 sheet / v2 tables in `docs/SCHEMA.md`:
 **Added**
 
 - `edges`, including type `cites` and node kinds `verified` / `source`.
-- `sources.publisher`; one `sources` row per URL.
+- `sources.publisher`; one `sources` row per sheet source id. Duplicate URLs are allowed (#175).
 - `actors.tags`, `actors.clerk_user_id`; `entity_type` value `system`.
 - `actors.ticker` (optional bare ticker; ADR-012).
 - `staging` and `staging_note` on every table except `price_bars`.

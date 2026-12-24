@@ -1,0 +1,128 @@
+# Handoff — Market Movers Timeline
+
+Snapshot for the next agent or reviewer. GitHub `main` is the source of truth. This file describes the live site plus the work on the PR that closes #176 and #175.
+
+## Live site and data
+
+- Public site: https://marketmoverstimeline.com/
+- Health: https://marketmoverstimeline.com/api/health
+- Dataset: `datasetSource` is `v3`. MotherDuck database `market-movers-db`.
+- Counts from `/api/health` on 24 Dec 2026: 267 movers, 267 verified, 255 price moves, 22 event groups, 228 actors, 435 sources, 1547 edges. `price_bars` held 7112 closed bars.
+- Public reads keep only `staging IS NULL` and hide an edge whose other end is not live.
+- Times in the API stay UTC ISO. Charts, axes, event times, and timestamps shown to readers use US Eastern, with `ET` next to the time.
+- Privacy (P0, #1): Karin's trades, holdings, stop levels, and personal coin positions must never appear on the public site, in published sheets, or in any file served from it.
+
+The live 16 Dec 2026 BTC dip (`mov-20261216-btc-dips-42450-lowest-since-5-dec`) is a member of `grp-dec-btc-slide-42450` with the ETF outflow `mov-20261217-us-spot-btc-etf-outflow-streak`. Live `triggered_by` edges today run from `price_move` to `mover`. Live data has no `contributes_to` edges yet. Until the sheet adds those causal links, selecting that dip reaches its member drivers through event-group membership.
+
+## Architecture
+
+- Client: React 19, Vite, Tailwind CSS v4, TypeScript. Landing chart is vendored Lightweight Charts 5.4.0.
+- Server: Node HTTP + SSE (`server.ts`). Public dataset: `server/site-dataset.ts` maps live v3 rows with `mapV3ToDataset`.
+- Store: DuckDB locally / in CI, MotherDuck in production (`server/duckdb-store.ts`). Schema: `db/schema-v3.sql`. Loader: `server/v3-sheet-loader.ts`.
+- Chart window: today ±7 US Eastern days, or that span centred on a deep-linked event outside it. A reader selection also stretches the window to linked earlier causes (#176).
+- Chart header on `main`: ticker search, BTC overlay toggle, 200-day SMA toggle. SMA 50, EMA 20, volume, and URL persistence stay in #172.
+- Event detail: right-hand `EventDetailPanel` on the current `main` layout. PR #178 (open, closes #177) moves the event list into a resizable side panel and a mobile bottom sheet.
+- Public routes: `GET /api/market/graph`, `GET /api/market/stream`, `GET /api/health`, `GET /api/v3/movers`, `/api/v3/event-groups`, `/api/v3/edges`, `/api/v3/sources`, `/api/v3/price-moves`, `/api/v3/verified`, `/api/v3/movers/:id/verification`, `GET /api/market/prices`, `GET /api/market/tickers`.
+- `GET /api/v2/movers` returns HTTP 404. Operator JSON writes and `POST /api/v2/import` remain until #123.
+
+Sources are keyed by sheet id. Duplicate URLs are allowed (#175). `db/schema-v3.sql` no longer marks `sources.url` UNIQUE. Production still has the previous unique-URL rows until the next `reset:v3`. This handoff does not reload production.
+
+## Sheet to MotherDuck reload
+
+Do not run a production rebuild until Karin says go. Token values stay in the environment. Names only below.
+
+`V2_SHEET_ID` must be a **separate** spreadsheet that holds only the public tabs (`movers`, `verified`, `price_move`, `event_groups`, `actors`, `links`, `sources`) and no personal rows. A public Google share exposes every tab (#1).
+
+Export those seven tabs as CSV named `movers.csv`, `verified.csv`, `price_move.csv`, `event_groups.csv`, `actors.csv`, `links.csv`, and `sources.csv`, or pass the sheet id.
+
+```bash
+# Preview parsing and checks. Writes nothing.
+npm run reset:v3 -- --dir <folder> --dry-run
+npm run reset:v3 -- --sheet-id <SHEET_ID> --dry-run
+
+# Local file. Rebuilds into a temp file and replaces the original only after checks pass.
+npm run reset:v3 -- --dir <folder> --db ./data/market_movers.duckdb
+
+# Production MotherDuck. Requires MOTHERDUCK_TOKEN in the environment.
+# Unset DUCKDB_PATH so a local path cannot be confused with prod.
+env -u DUCKDB_PATH npm run reset:v3 -- --sheet-id <SHEET_ID> --db md:market-movers-db --i-really-mean-prod
+```
+
+`--sheet-id` may be omitted when `V2_SHEET_ID` is set. MotherDuck targets (`md:…` or `motherduck:…`) are refused unless `--i-really-mean-prod` is passed. The token is read only from `MOTHERDUCK_TOKEN` and is never printed. The MotherDuck path clones prod to a timestamped backup, builds and validates a local DuckDB file, copies that file into a temp MotherDuck database, swaps only after checks pass, and restores prod from the backup if any step fails. `price_bars` and `pending_submissions` still come from the current prod DB. The backup database is kept; its name is printed. Full runbook: `docs/DEPLOYMENT.md` Option A5.
+
+Daily closed BTC-USD bars: `docs/DEPLOYMENT.md` Option A6 (`npm run backfill:bars`). MotherDuck backfill requires `--prod`.
+
+## Environment variable names
+
+Never commit `.env` files or keys.
+
+`GEMINI_API_KEY` (also `MODEL_API_KEY`, `API_KEY`), `PORT`, `HOST`, `NODE_ENV`, `APP_URL`, `DISABLE_HMR`, `MOTHERDUCK_TOKEN`, `MOTHERDUCK_DB`, `DUCKDB_PATH`, `V2_SHEET_ID`, `V2_IMPORT_ADMIN_TOKEN`, `VITE_CLERK_PUBLISHABLE_KEY`, `CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`.
+
+Current backend selection (`docs/SCHEMA.md`): `MOTHERDUCK_TOKEN` wins over `DUCKDB_PATH`. Issue #135 asks that a local `DUCKDB_PATH` win so a local run never touches prod.
+
+## CI, QC, and merge
+
+- CI (`.github/workflows/ci.yml`): `verify` runs `typecheck`, `lint`, `test:coverage`, and `build`. `e2e` runs Playwright (`npm run test:e2e`) and the Clerk e2e step.
+- Coverage gates: at least 90% lines, 80% branches, 88% functions on `server/**` and `src/lib/**`.
+- Audit Metsuke QCs the PR. Big Boss merges. No agent merges from this handoff's authoring PR unless that process has already changed on `main`.
+- `AGENTS.md` still records the earlier rule that Big Boss reviews and Karin merges. Follow the process Karin has currently assigned.
+
+## Open GitHub issues by priority
+
+Labels on many issues are empty. Priority below follows the labels that exist, then the remaining open work.
+
+### P0
+
+- #1 Keep Karin's personal trades, holdings and stop levels off the public site.
+
+### P1
+
+- #2 Show future events on the plot, flagged as scheduled or predicted.
+- #9 Research Online fails: Gemini API key quota exhausted.
+
+### Chart, UAT, and public site
+
+- #172 Chart header remainder: SMA 50, EMA 20, volume, and URL persistence. Ticker search and the 200-day SMA toggle are already on `main`.
+- #173 Wishlist: hidden feedback mode, click any element to leave a note.
+- #177 Chart page layout: side event panel, minimal header, tablet touch/scroll fixes. Open PR #178.
+- #62 UAT: Mobile layout cut off (nav tabs, Network graph, Ledger table).
+- #63 UAT: Search doesn't update the chart until a pin is clicked.
+- #64 UAT: Vague and truncated event titles.
+- #76 e2e: search with no matches.
+- #78 SEO follow-ups after #77.
+
+### Data, privacy, and v3 cleanup
+
+- #107 is closed. The site already reads v3 only. The remainder is #123.
+- #123 Remove `MMT_READ_V3` flag and v2/JSON read path after v3 cutover. Operator JSON writes and `POST /api/v2/import` are the leftover path.
+- #134 Strip email addresses from served verified data (`/api/v3/verified`).
+- #135 Local runs must never touch prod: `DUCKDB_PATH` should win over `MOTHERDUCK_TOKEN`.
+- #147 Later: evaluate TradingView MCP / open-source repo as a finer-grained price source. Parked.
+- #175 Loader merges sources by URL, losing per-event labels. Closed by the current PR once merged. Production reload is a later go.
+- #176 Selected event: show its linked earlier causes even outside the chart window. Closed by the current PR once merged.
+- #86 v2 importer follow-ups from #85 QC.
+- #88 Docs: record 19 Dec rebuild schema decisions (ADR-010). ADR-010 is already in `docs/DESIGN_CHOICES.md`; close or retitle after a docs check.
+
+### Persistence, auth, and older backlog
+
+- #47 DuckDB / MotherDuck persistence layer. Public v3 reads and `price_bars` are live. Remaining notes on the issue include delta fetch of the open tail.
+- #48 Clerk visitor auth. Implementation is on `main`; the issue is still open.
+- #27 Add authentication to mutating `/api/market/*` endpoints. Overlaps #48.
+- #20 Durable storage for in-app events (and later likes/comments).
+- #19 Sync source URL resets on Cloud Run restart: persist it.
+- #17 Admin columns (Added by / Checked by / Added-updated NY time) and a four-eyes gate on data push.
+- #36 Schema v17 and sheet importer. Largely superseded by v3; confirm before closing.
+- #37 Dataset backfill: Short Descriptions, Event Roles, Groups, and Cloudflare CEO rows.
+- #40 Interactive Chart v2: zoom detail, inline expand card, Group spans and future events.
+- #41 Multi-ticker overlay picker, benchmark toggles and ticker-anchored events.
+- #42 Chart v2 cutover, legacy SVG retirement and architecture docs (ADR-008/009).
+- #31 Track P0 test suite (#28/#29) behaviour changes and follow-up guards.
+- #21 Blog section the team can post to.
+- #12 Add a README.md. README exists; close after a docs check.
+- #11 Remove the leftover "Sam's 2025 in money" template. Template leftovers are already removed; close after a repo check.
+
+## Backlog notes
+
+- Chart touch: cluster chip for event dots closer than ~3px (finger can't distinguish them; tap opens a list to pick from). From QC on PR #178.
+- After #175 merges, a later `reset:v3` is required before production stores one source row per sheet id. Do not reload prod as part of the code PR.
+- After #176 merges, add sheet `triggered_by` or `contributes_to` links for the 16 Dec dip drivers if group membership is not the intended public cause list.

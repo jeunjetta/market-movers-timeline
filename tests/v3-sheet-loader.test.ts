@@ -181,7 +181,7 @@ function errorText(errors: V3LoadError[]): string {
 }
 
 describe('v3 loader happy path', () => {
-  it('loads tabs, maps audit names, collapses sources, and stores UTC times', async () => {
+  it('loads tabs, maps audit names, keeps source sheet ids, and stores UTC times', async () => {
     const { conn } = await openMemoryDb();
     const result = await loadV3Tabs(conn, baseTabs(), { loadedAt: new Date('2026-12-19T00:00:00Z') });
     assert.equal(result.success, true, errorText(result.errors));
@@ -537,7 +537,7 @@ describe('verified blank timestamp collision', () => {
     assert.equal(Number((await rows(conn, `SELECT count(*) AS n FROM verified`))[0]?.n), 0);
   });
 
-  it('collapses two movers citing the same URL onto one source row', async () => {
+  it('keeps sheet source ids when two rows share a URL', async () => {
     const { conn } = await openMemoryDb();
     const tabs = baseTabs();
     tabs.movers!.push({
@@ -550,24 +550,81 @@ describe('verified blank timestamp collision', () => {
       staging: '',
       staging_note: '',
     });
-    tabs.sources!.push({
-      id: 'src-003',
-      target_id: 'm2',
-      target_type: 'mover',
-      url: 'https://www.federalreserve.gov/release',
-      source_type: 'article',
-      title: 'Second mover citation',
-      published_at: '2026-12-02T10:00:00Z',
-      created_by: '',
-      staging: '',
-      staging_note: '',
-    });
+    tabs.sources!.push(
+      {
+        id: 'src-003',
+        target_id: 'm2',
+        target_type: 'mover',
+        url: 'https://www.federalreserve.gov/release',
+        source_type: 'article',
+        title: 'Second mover citation',
+        published_at: '2026-12-02T10:00:00Z',
+        created_by: '',
+        staging: '',
+        staging_note: '',
+      },
+      {
+        id: 'src-517',
+        target_id: 'm1',
+        target_type: 'mover',
+        url: 'https://api.exchange.coinbase.com/products/BTC-USD/candles',
+        source_type: 'data_feed',
+        title: 'Coinbase candles for the dip',
+        published_at: '2026-12-16T12:00:00Z',
+        created_by: '',
+        staging: '',
+        staging_note: '',
+      },
+      {
+        id: 'src-501',
+        target_id: 'm2',
+        target_type: 'mover',
+        url: 'https://api.exchange.coinbase.com/products/BTC-USD/candles',
+        source_type: 'data_feed',
+        title: 'Coinbase candles for the rebound',
+        published_at: '2026-12-17T12:00:00Z',
+        created_by: '',
+        staging: '',
+        staging_note: '',
+      }
+    );
     const result = await loadV3Tabs(conn, tabs);
     assert.equal(result.success, true, errorText(result.errors));
-    assert.equal(result.counts.sources, 2);
+    assert.equal(result.counts.sources, 5);
+    const shared = await rows(
+      conn,
+      `SELECT id, title, url FROM sources WHERE url = 'https://api.exchange.coinbase.com/products/BTC-USD/candles' ORDER BY id`
+    );
+    assert.deepEqual(
+      shared.map((row) => [row.id, row.title]),
+      [
+        ['src-501', 'Coinbase candles for the rebound'],
+        ['src-517', 'Coinbase candles for the dip'],
+      ]
+    );
     const cite = (await rows(conn, `SELECT to_id, context_title FROM edges WHERE id = 'cite-src-003'`))[0]!;
-    assert.equal(cite.to_id, 'src-001');
+    assert.equal(cite.to_id, 'src-003');
     assert.equal(cite.context_title, 'Second mover citation');
+    const dipCite = (await rows(conn, `SELECT to_id FROM edges WHERE id = 'cite-src-517'`))[0]!;
+    assert.equal(dipCite.to_id, 'src-517');
+  });
+
+  it('rejects a duplicate source sheet id', async () => {
+    const parsed = parseV3Tabs({
+      ...baseTabs(),
+      sources: [
+        ...(baseTabs().sources ?? []),
+        {
+          id: 'src-001',
+          target_id: 'm1',
+          target_type: 'mover',
+          url: 'https://example.com/other',
+          title: 'Duplicate id',
+        },
+      ],
+    });
+    assert.equal(parsed.batch, null);
+    assert.match(errorText(parsed.errors), /Duplicate source id "src-001"/);
   });
 
   it('allows one blank verified timestamp by filling a deterministic load time', async () => {

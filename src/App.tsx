@@ -42,6 +42,7 @@ import { connectDatasetStream } from './lib/dataset-stream';
 import { isChartV2Search } from './lib/chart-v2-flag';
 import { CHART_TICKERS, resolveChartTicker } from './lib/chart-ticker';
 import { btcOverlayDefaultOn, heldChartTicker, tickerFromEvent } from './lib/chart-event-ticker';
+import { ledUpToEvents as linkedCausesOf } from './lib/chart-led-up-to';
 
 // ECharts 6 spike (#39): only fetched when the page is opened with ?chart=v2
 const MarketTimelineV2Spike = lazy(() => import('./components/MarketTimelineV2Spike'));
@@ -299,6 +300,20 @@ export default function App() {
     return dataset.events.find((e) => e.id === selectedEventId) ?? null;
   }, [dataset, selectedEventId]);
 
+  const ledUpTo = useMemo(() => {
+    if (!dataset || !selectedEventId || !chartFollowsSelection) return [];
+    return linkedCausesOf(
+      selectedEventId,
+      dataset.events,
+      dataset.edges,
+      dataset.eventGroups ?? []
+    );
+  }, [dataset, selectedEventId, chartFollowsSelection]);
+  const linkedCauseTimestamps = useMemo(
+    () => ledUpTo.map((event) => event.timestampMs),
+    [ledUpTo]
+  );
+
   const deepLinkTimestampMs = useMemo(() => {
     if (!dataset || !deepLinkEventId) return null;
     return dataset.events.find((e) => e.id === deepLinkEventId)?.timestampMs ?? null;
@@ -316,8 +331,8 @@ export default function App() {
   }, [dataset, deepLinkTimestampMs]);
   const selectionTimestampMs = windowAnchorMs ?? deepLinkTimestampMs;
   const landingWindow = useMemo(
-    () => selectionChartWindow(clockMs, selectionTimestampMs),
-    [clockMs, selectionTimestampMs]
+    () => selectionChartWindow(clockMs, selectionTimestampMs, linkedCauseTimestamps),
+    [clockMs, selectionTimestampMs, linkedCauseTimestamps]
   );
   const landingWindowLabel = useMemo(() => formatChartWindowEtLabel(landingWindow), [landingWindow]);
   const networkWindow = useMemo(
@@ -777,6 +792,7 @@ export default function App() {
                       windowLabel={landingWindowLabel}
                       chartTicker={chartTicker}
                       overlayBtc={overlayBtc}
+                      ledUpToEvents={ledUpTo}
                     />
                   )}
                 </div>
@@ -787,6 +803,7 @@ export default function App() {
                     canMutate={canMutate}
                     clockMs={clockMs}
                     chartTicker={chartTicker}
+                    ledUpToEvents={ledUpTo}
                     selectedEntityName={selectedEntityName}
                     selectedDate={selectedDate}
                     allEvents={dataset.events}
@@ -854,6 +871,7 @@ export default function App() {
                       windowLabel={landingWindowLabel}
                       chartTicker={chartTicker}
                       overlayBtc={overlayBtc}
+                      ledUpToEvents={ledUpTo}
                     />
                   )}
                 </div>
@@ -863,6 +881,7 @@ export default function App() {
                     canMutate={canMutate}
                     clockMs={clockMs}
                     chartTicker={chartTicker}
+                    ledUpToEvents={ledUpTo}
                     selectedEntityName={selectedEntityName}
                     selectedDate={selectedDate}
                     allEvents={dataset.events}
@@ -918,6 +937,7 @@ export default function App() {
                     canMutate={canMutate}
                     clockMs={clockMs}
                     chartTicker={chartTicker}
+                    ledUpToEvents={ledUpTo}
                     selectedEntityName={selectedEntityName}
                     selectedDate={selectedDate}
                     allEvents={dataset.events}
@@ -968,6 +988,7 @@ export default function App() {
                     canMutate={canMutate}
                     clockMs={clockMs}
                     chartTicker={chartTicker}
+                    ledUpToEvents={ledUpTo}
                     selectedEntityName={selectedEntityName}
                     selectedDate={selectedDate}
                     allEvents={dataset.events}

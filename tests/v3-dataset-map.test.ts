@@ -1079,8 +1079,13 @@ describe('forecast display and per-citation source labels', () => {
     assert.equal(dataset.events.find((event) => event.id === 'm-farside')?.sources[0]?.title, 'Farside BTC ETF flow');
     assert.equal(dataset.events.find((event) => event.id === 'm-candles')?.sources[0]?.title, 'Coinbase BTC candles');
     const sources = await store.getPublicSources();
-    assert.equal(sources.length, 1);
-    assert.equal(sources[0]?.id, 'src-213');
-    assert.equal(sources[0]?.title, 'Farside BTC ETF flow');
+    assert.equal(sources.length, 2);
+    assert.deepEqual(
+      sources.map((row) => [row.id, row.title]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+      [
+        ['src-213', 'Farside BTC ETF flow'],
+        ['src-362', 'Coinbase BTC candles'],
+      ]
+    );
   });
 });

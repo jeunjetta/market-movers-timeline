@@ -134,6 +134,7 @@ function edgeStrokeColor(type: RelationType): string {
     case 'cites':
     case 'member_of':
     case 'triggered_by':
+    case 'contributes_to':
       return '#9AA8B8';
   }
 }

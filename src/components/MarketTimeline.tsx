@@ -49,6 +49,7 @@ import { SMA_200_PERIOD } from '../lib/chart-sma';
 import { chartCatalystMove } from '../lib/chart-catalyst';
 import { btcOverlayToggleVisible } from '../lib/chart-event-ticker';
 import { EventSidePanel } from './EventSidePanel';
+import { LedUpToList } from './LedUpToList';
 
 export type TimelineOrientation = 'horizontal' | 'vertical';
 
@@ -103,6 +104,8 @@ export interface MarketTimelineProps {
   chartTicker?: string;
   /** Default the BTC overlay on when a selected non-BTC event is charted. */
   overlayBtc?: boolean;
+  /** Earlier causes of the selected event, including rows the Key Movers filter hid. */
+  ledUpToEvents?: readonly MarketEventNode[];
 }
 
 export const MarketTimeline: React.FC<MarketTimelineProps> = ({
@@ -134,6 +137,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   windowLabel,
   chartTicker = DEFAULT_CHART_TICKER,
   overlayBtc = false,
+  ledUpToEvents = [],
 }) => {
   const [mountedClockMs] = useState(() => Date.now());
   const [showSma200, setShowSma200] = useState(false);
@@ -152,9 +156,18 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     });
   };
   const panelEvents = listEvents ?? events;
+  const linkedCauseTimestamps = useMemo(
+    () => ledUpToEvents.map((event) => event.timestampMs),
+    [ledUpToEvents]
+  );
   const landingWindow = useMemo(
-    () => selectionChartWindow(pageClockMs, selectionTimestampMs ?? focusTimestampMs),
-    [pageClockMs, selectionTimestampMs, focusTimestampMs]
+    () =>
+      selectionChartWindow(
+        pageClockMs,
+        selectionTimestampMs ?? focusTimestampMs,
+        linkedCauseTimestamps
+      ),
+    [pageClockMs, selectionTimestampMs, focusTimestampMs, linkedCauseTimestamps]
   );
   const landingWindowLabel = useMemo(() => formatChartWindowEtLabel(landingWindow), [landingWindow]);
   const [customWindow, setCustomWindow] = useState<ChartTimeWindow | null>(null);
@@ -256,6 +269,16 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   const visiblePrices = useMemo(
     () => prices.filter((p) => p.timestampMs >= minMs && p.timestampMs <= maxMs),
     [prices, minMs, maxMs]
+  );
+
+  const chartEvents = useMemo(() => {
+    const byId = new Map(events.map((event) => [event.id, event]));
+    for (const cause of ledUpToEvents) byId.set(cause.id, cause);
+    return [...byId.values()];
+  }, [events, ledUpToEvents]);
+  const linkedCauseIds = useMemo(
+    () => new Set(ledUpToEvents.map((event) => event.id)),
+    [ledUpToEvents]
   );
 
   const isFutureOnlyWindow = visiblePrices.length === 0;
@@ -579,7 +602,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
             </button>
           </div>
           <PriceChart
-            events={events}
+            events={chartEvents}
             fallbackPrices={prices}
             selectedEventId={selectedEventId}
             onSelectEvent={onSelectEvent}
@@ -590,6 +613,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
             overlayBtc={overlayToggleVisible && overlayBtcOn}
             showSma200={showSma200 && smaAvailable}
             onDailyBarCount={setDailyBarCount}
+            linkedCauseIds={linkedCauseIds}
           />
 
 
@@ -611,6 +635,11 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
             </div>
           )}
 
+          {ledUpToEvents.length > 0 && (
+            <div className="border-t border-line bg-inset px-4 py-3">
+              <LedUpToList events={ledUpToEvents} timezone={timezone} onSelectEvent={onSelectEvent} />
+            </div>
+          )}
           </div>
         </div>
       ) : (

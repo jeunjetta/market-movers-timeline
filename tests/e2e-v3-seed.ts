@@ -114,6 +114,20 @@ function fixtureMovers(): FixtureMover[] {
       bar: true,
     },
     {
+      id: 'm-led-cause',
+      start: '2026-12-08T15:00:00Z',
+      title: 'Earlier ETF outflow driver',
+      impact: 'high',
+      bar: true,
+    },
+    {
+      id: 'm-led-effect',
+      start: '2026-12-20T15:00:00Z',
+      title: 'BTC dip after the outflow driver',
+      impact: 'high',
+      bar: true,
+    },
+    {
       id: 'm-nsa',
       start: '2026-12-03T16:00:00Z',
       title: NSA_TITLE,
@@ -216,6 +230,10 @@ export function e2eFixtureTabs(): Record<string, string> {
       'id,id_mover,confidence,conclusion,short_text,long_text,verified_by,verified_at,created_by,staging,staging_note',
       'ver-nsa,m-nsa,80,confirmed,Checked,Checked details,Market Hound,2026-12-03T18:00:00Z,Market Hound,,',
     ].join('\n'),
+    event_groups: [
+      'id,short_text,long_text,group_type,start_at,end_at,created_by,staging,staging_note',
+      'g-led,December dip drivers,Drivers of the fixture dip,narrative,2026-12-08T15:00:00Z,2026-12-20T15:00:00Z,Market Hound,,',
+    ].join('\n'),
     price_move: [
       'id,ticker,start_at,end_at,price_delta_pct,bounce_back,created_by,staging,staging_note',
       `pm-hubg,HUBG,${hoursFromClockIso(-96)},${hoursFromClockIso(-96)},-11.59,no,Market Hound,,`,
@@ -230,6 +248,9 @@ export function e2eFixtureTabs(): Record<string, string> {
       'e-networks,pm-networks,price_move,m-networks,mover,triggered_by,,Market Hound,,',
       'e-sold,pm-sold,price_move,m-sold,mover,triggered_by,,Market Hound,,',
       'e-cause,m-dec1,mover,m-nsa,mover,in_response_to,,Market Hound,,',
+      'e-led,m-led-cause,mover,m-led-effect,mover,contributes_to,,Market Hound,,',
+      'e-led-member-cause,m-led-cause,mover,g-led,event_group,member_of,,Market Hound,,',
+      'e-led-member-effect,m-led-effect,mover,g-led,event_group,member_of,,Market Hound,,',
       'e-now,m-now-past,mover,m-now,mover,in_response_to,,Market Hound,,',
       'e-quiet,m-now,mover,m-now-quiet,mover,in_response_to,,Market Hound,,',
       'e-next,m-now,mover,m-now-next,mover,in_response_to,,Market Hound,,',

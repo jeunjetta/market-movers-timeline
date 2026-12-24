@@ -86,6 +86,13 @@ describe('chart ticker resolution', () => {
     assert.equal(resolveChartTicker('SOL', 'BTC/USD'), 'SOL-USD');
   });
 
+  it('restores a shared-link ticker when search and Asset are still default', () => {
+    assert.equal(resolveChartTicker('', 'BTC/USD', null, [], 'NVDA'), 'NVDA');
+    assert.equal(resolveChartTicker('ETH', 'BTC/USD', null, [], 'NVDA'), 'ETH-USD');
+    assert.equal(resolveChartTicker('', 'BTC/USD', 'HUBG', [], 'NVDA'), 'HUBG');
+    assert.equal(resolveChartTicker('', 'NVDA', null, [], 'ETH-USD'), 'NVDA');
+  });
+
   it('rounds fractional zoom timestamps for the prices query', () => {
     assert.equal(integerPriceQueryMs(1_700_000_000_000.4), '1700000000000');
     assert.equal(integerPriceQueryMs(1_700_000_000_000.6), '1700000000001');

@@ -37,12 +37,19 @@ import {
   includeSelectedWindowEvent,
   networkChartWindow,
 } from './lib/graph-window';
-import { readSelectedEventId, withEventSearch } from './lib/comment-draft';
+import { readSelectedEventId } from './lib/comment-draft';
 import { connectDatasetStream } from './lib/dataset-stream';
 import { isChartV2Search } from './lib/chart-v2-flag';
-import { CHART_TICKERS, resolveChartTicker } from './lib/chart-ticker';
-import { btcOverlayDefaultOn, heldChartTicker, tickerFromEvent } from './lib/chart-event-ticker';
+import { CHART_TICKERS, DEFAULT_CHART_TICKER, resolveChartTicker } from './lib/chart-ticker';
+import { btcOverlayDefaultOn, btcOverlayToggleVisible, heldChartTicker, tickerFromEvent } from './lib/chart-event-ticker';
 import { ledUpToEvents as linkedCausesOf } from './lib/chart-led-up-to';
+import {
+  chartFollowsEventOnLoad,
+  readChartUrlState,
+  writeChartUrlState,
+  type ChartIndicatorState,
+  type ChartRangeFilter,
+} from './lib/chart-url-state';
 
 // ECharts 6 spike (#39): only fetched when the page is opened with ?chart=v2
 const MarketTimelineV2Spike = lazy(() => import('./components/MarketTimelineV2Spike'));
@@ -88,10 +95,23 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [categoryGroup, setCategoryGroup] = useState<CategoryGroupKey>('all');
   const [eventGroupId] = useState<string>('all');
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const landingChartUrl = useMemo(
+    () => readChartUrlState(typeof window === 'undefined' ? '' : window.location.search),
+    []
+  );
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>(
+    () => landingChartUrl.range ?? 'all'
+  );
   const [signalMode] = useState<SignalFilterMode>('movers');
   const [hideCommentary] = useState(false);
   const [assetFilter, setAssetFilter] = useState('BTC/USD');
+  const [restoredTicker, setRestoredTicker] = useState<string | null>(landingChartUrl.ticker);
+  const [chartIndicators, setChartIndicators] = useState<ChartIndicatorState>(
+    landingChartUrl.indicators
+  );
+  const [overlayPref, setOverlayPref] = useState<boolean | null>(landingChartUrl.overlay);
+  const historyPushRef = useRef(false);
+  const applyingPopStateRef = useRef(false);
   // Freeze the landing clock once so today ±7 days ET does not drift while the page stays open.
   const [clockMs] = useState(() => Date.now());
 
@@ -105,9 +125,11 @@ export default function App() {
   );
   // Landing auto-select and search auto-select must not move the chart.
   // A reader click, catalyst click, or ?event= deep link does.
-  const [chartFollowsSelection, setChartFollowsSelection] = useState(() =>
-    typeof window === 'undefined' ? false : Boolean(readSelectedEventId(window.location.search))
-  );
+  const [chartFollowsSelection, setChartFollowsSelection] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    const url = readChartUrlState(window.location.search);
+    return chartFollowsEventOnLoad(url.eventId, url.ticker, null);
+  });
   const [selectedEntityName, setSelectedEntityName] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [hoveredEventId, setHoveredEventId] = useState<string | null>(null);
@@ -179,6 +201,8 @@ export default function App() {
 
   const handleSelectEvent = useCallback(
     (id: string) => {
+      historyPushRef.current = true;
+      setRestoredTicker(null);
       setSelectedEventId(id);
       setChartFollowsSelection(true);
       setSelectedEntityName(null);
@@ -198,19 +222,40 @@ export default function App() {
   }, []);
 
   const handleSearchQuery = useCallback((query: string) => {
+    historyPushRef.current = true;
+    setRestoredTicker(null);
     setSearchQuery(query);
     // A typed query, including a whole-query ticker, leaves event-following.
     setChartFollowsSelection(false);
   }, []);
 
   const handleAssetChange = useCallback((asset: string) => {
+    historyPushRef.current = true;
+    setRestoredTicker(null);
     setAssetFilter(asset);
     // An explicit Filters Asset choice overrides a followed ?event= ticker.
     setChartFollowsSelection(false);
   }, []);
 
+  const handleRangeChange = useCallback((range: StatusFilter) => {
+    historyPushRef.current = true;
+    setStatusFilter(range);
+  }, []);
+
+  const handleChartIndicators = useCallback((next: ChartIndicatorState) => {
+    historyPushRef.current = true;
+    setChartIndicators(next);
+  }, []);
+
+  const handleOverlayBtcOn = useCallback((on: boolean) => {
+    historyPushRef.current = true;
+    setOverlayPref(on);
+  }, []);
+
   const handleResetLanding = useCallback(() => {
     if (!dataset) return;
+    historyPushRef.current = true;
+    setRestoredTicker(null);
     const id = pickDefaultEventId(dataset);
     setSelectedEventId(id);
     setChartFollowsSelection(false);
@@ -221,21 +266,10 @@ export default function App() {
   }, [dataset, pickDefaultEventId]);
 
   const handleClearSelection = useCallback(() => {
+    historyPushRef.current = true;
     setSelectedEventId(null);
     setChartFollowsSelection(false);
   }, []);
-
-  // Keep the selected event on the URL so a Clerk OAuth return lands on the same event.
-  useEffect(() => {
-    if (typeof window === 'undefined' || !selectedEventId) return;
-    const nextSearch = withEventSearch(window.location.search, selectedEventId);
-    if (nextSearch === window.location.search) return;
-    window.history.replaceState(
-      window.history.state,
-      '',
-      `${window.location.pathname}${nextSearch}${window.location.hash}`
-    );
-  }, [selectedEventId]);
 
   const handleSelectEntity = useCallback((name: string) => {
     setSelectedEntityName(name);
@@ -386,8 +420,15 @@ export default function App() {
     heldEventTicker
   );
   const chartTicker = useMemo(
-    () => resolveChartTicker(searchQuery, assetFilter, followedEventTicker, assetOptions),
-    [searchQuery, assetFilter, followedEventTicker, assetOptions]
+    () =>
+      resolveChartTicker(
+        searchQuery,
+        assetFilter,
+        followedEventTicker,
+        assetOptions,
+        restoredTicker
+      ),
+    [searchQuery, assetFilter, followedEventTicker, assetOptions, restoredTicker]
   );
   const chartEvents = useMemo(() => {
     if (!dataset) return [];
@@ -398,6 +439,63 @@ export default function App() {
     });
   }, [dataset, signalMode, hideCommentary]);
   const overlayBtc = btcOverlayDefaultOn(chartTicker, followedEventTicker);
+  const overlayBtcOn = overlayPref ?? overlayBtc;
+  const urlFollowHydrated = useRef(false);
+  useEffect(() => {
+    if (!dataset || urlFollowHydrated.current) return;
+    urlFollowHydrated.current = true;
+    if (!deepLinkEventId) return;
+    const eventTicker = tickerFromEvent(dataset.events.find((event) => event.id === deepLinkEventId));
+    setChartFollowsSelection(
+      chartFollowsEventOnLoad(deepLinkEventId, landingChartUrl.ticker, eventTicker)
+    );
+  }, [dataset, deepLinkEventId, landingChartUrl.ticker]);
+
+  // Keep chart header state on the URL so a shared link and back/forward reproduce the view.
+  // Landing auto-select still replaceStates `?event=`; reader changes push a history entry.
+  useEffect(() => {
+    if (typeof window === 'undefined' || applyingPopStateRef.current) return;
+    const overlayParam = btcOverlayToggleVisible(chartTicker) ? overlayBtcOn : null;
+    const nextSearch = writeChartUrlState(window.location.search, {
+      eventId: selectedEventId,
+      ticker: chartTicker === DEFAULT_CHART_TICKER ? null : chartTicker,
+      indicators: chartIndicators,
+      overlay: overlayParam,
+      range: statusFilter as ChartRangeFilter,
+    });
+    const current = window.location.search || '';
+    if (nextSearch === current) {
+      historyPushRef.current = false;
+      return;
+    }
+    const href = `${window.location.pathname}${nextSearch}${window.location.hash}`;
+    if (historyPushRef.current) window.history.pushState(window.history.state, '', href);
+    else window.history.replaceState(window.history.state, '', href);
+    historyPushRef.current = false;
+  }, [selectedEventId, chartTicker, chartIndicators, overlayBtcOn, statusFilter]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPopState = () => {
+      applyingPopStateRef.current = true;
+      const url = readChartUrlState(window.location.search);
+      setSelectedEventId(url.eventId);
+      setRestoredTicker(url.ticker);
+      setChartIndicators(url.indicators);
+      setOverlayPref(url.overlay);
+      setStatusFilter(url.range ?? 'all');
+      setSearchQuery('');
+      setAssetFilter('BTC/USD');
+      const eventTicker = url.eventId
+        ? tickerFromEvent(dataset?.events.find((event) => event.id === url.eventId))
+        : null;
+      setChartFollowsSelection(chartFollowsEventOnLoad(url.eventId, url.ticker, eventTicker));
+      urlFollowHydrated.current = true;
+      applyingPopStateRef.current = false;
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [dataset]);
   const showUpcomingRange = useMemo(
     () => (dataset?.events ?? []).some((event) => isUpcomingStatus(event.status)),
     [dataset]
@@ -408,7 +506,7 @@ export default function App() {
   const filtersMenu = (
     <ChartFiltersMenu
       range={statusFilter}
-      onRangeChange={setStatusFilter}
+      onRangeChange={handleRangeChange}
       eventType={categoryGroup}
       onEventTypeChange={setCategoryGroup}
       asset={assetFilter}
@@ -792,6 +890,10 @@ export default function App() {
                       windowLabel={landingWindowLabel}
                       chartTicker={chartTicker}
                       overlayBtc={overlayBtc}
+                      overlayBtcOn={overlayBtcOn}
+                      onChangeOverlayBtcOn={handleOverlayBtcOn}
+                      indicators={chartIndicators}
+                      onChangeIndicators={handleChartIndicators}
                       ledUpToEvents={ledUpTo}
                     />
                   )}
@@ -871,6 +973,10 @@ export default function App() {
                       windowLabel={landingWindowLabel}
                       chartTicker={chartTicker}
                       overlayBtc={overlayBtc}
+                      overlayBtcOn={overlayBtcOn}
+                      onChangeOverlayBtcOn={handleOverlayBtcOn}
+                      indicators={chartIndicators}
+                      onChangeIndicators={handleChartIndicators}
                       ledUpToEvents={ledUpTo}
                     />
                   )}

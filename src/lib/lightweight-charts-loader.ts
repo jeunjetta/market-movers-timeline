@@ -14,6 +14,7 @@ export interface LightweightChartsModule {
     markers?: readonly Record<string, unknown>[]
   ) => LightweightMarkersApi;
   LineSeries: unknown;
+  HistogramSeries: unknown;
   CrosshairMode: { Normal: number; Magnet: number; Hidden: number };
   LineStyle: { Solid: number; Dotted: number; Dashed: number };
   ColorType: { Solid: string };
@@ -21,11 +22,16 @@ export interface LightweightChartsModule {
 }
 
 export interface LightweightChartApi {
-  addSeries: (definition: unknown, options?: Record<string, unknown>) => LightweightSeriesApi;
+  addSeries: (
+    definition: unknown,
+    options?: Record<string, unknown>,
+    paneIndex?: number
+  ) => LightweightSeriesApi;
   removeSeries: (series: LightweightSeriesApi) => void;
   applyOptions: (options: Record<string, unknown>) => void;
   remove: () => void;
   timeScale: () => LightweightTimeScaleApi;
+  panes?: () => Array<{ setHeight?: (height: number) => void }>;
   subscribeClick: (handler: (param: LightweightClickParam) => void) => void;
   unsubscribeClick: (handler: (param: LightweightClickParam) => void) => void;
   subscribeCrosshairMove: (handler: (param: LightweightClickParam) => void) => void;

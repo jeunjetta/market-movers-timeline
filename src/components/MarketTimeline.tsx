@@ -46,7 +46,12 @@ import {
   chartFeedCaption,
   chartHeading,
 } from '../lib/chart-ticker';
-import { SMA_200_PERIOD } from '../lib/chart-sma';
+import { SMA_200_PERIOD, SMA_50_PERIOD } from '../lib/chart-sma';
+import { EMA_20_PERIOD } from '../lib/chart-indicators';
+import {
+  EMPTY_CHART_INDICATORS,
+  type ChartIndicatorState,
+} from '../lib/chart-url-state';
 import { chartCatalystMove } from '../lib/chart-catalyst';
 import { btcOverlayToggleVisible } from '../lib/chart-event-ticker';
 import { EventSidePanel } from './EventSidePanel';
@@ -105,6 +110,12 @@ export interface MarketTimelineProps {
   chartTicker?: string;
   /** Default the BTC overlay on when a selected non-BTC event is charted. */
   overlayBtc?: boolean;
+  /** Header indicator toggles. When omitted, the timeline keeps local state. */
+  indicators?: ChartIndicatorState;
+  onChangeIndicators?: (next: ChartIndicatorState) => void;
+  /** BTC overlay switch. When omitted, the timeline keeps local state. */
+  overlayBtcOn?: boolean;
+  onChangeOverlayBtcOn?: (on: boolean) => void;
   /** Earlier causes of the selected event, including rows the Key Movers filter hid. */
   ledUpToEvents?: readonly MarketEventNode[];
 }
@@ -138,13 +149,31 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   windowLabel,
   chartTicker = DEFAULT_CHART_TICKER,
   overlayBtc = false,
+  indicators,
+  onChangeIndicators,
+  overlayBtcOn: overlayBtcOnProp,
+  onChangeOverlayBtcOn,
   ledUpToEvents = [],
 }) => {
   const [mountedClockMs] = useState(() => Date.now());
-  const [showSma200, setShowSma200] = useState(false);
+  const [localIndicators, setLocalIndicators] = useState<ChartIndicatorState>(EMPTY_CHART_INDICATORS);
+  const activeIndicators = indicators ?? localIndicators;
+  const setIndicators = (next: ChartIndicatorState) => {
+    if (onChangeIndicators) onChangeIndicators(next);
+    else setLocalIndicators(next);
+  };
   const [dailyBarCount, setDailyBarCount] = useState(0);
+  const [volumeAvailable, setVolumeAvailable] = useState(false);
   const overlayToggleVisible = btcOverlayToggleVisible(chartTicker);
-  const [overlayBtcOn, setOverlayBtcOn] = useState(overlayBtc);
+  const [localOverlayBtcOn, setLocalOverlayBtcOn] = useState(overlayBtc);
+  const overlayBtcOn = overlayBtcOnProp ?? localOverlayBtcOn;
+  const setOverlayBtcOn = (next: boolean | ((on: boolean) => boolean)) => {
+    const value = typeof next === 'function' ? next(overlayBtcOn) : next;
+    if (onChangeOverlayBtcOn) onChangeOverlayBtcOn(value);
+    else setLocalOverlayBtcOn(value);
+  };
+  const sma50Available = dailyBarCount >= SMA_50_PERIOD;
+  const emaAvailable = dailyBarCount >= EMA_20_PERIOD;
   const smaAvailable = dailyBarCount >= SMA_200_PERIOD;
   const pageClockMs = clockMs ?? mountedClockMs;
   const [expandedEventIds, setExpandedEventIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -340,10 +369,12 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   const eventMap = useMemo(() => new Map(panelEvents.map((e) => [e.id, e])), [panelEvents]);
 
   useEffect(() => {
-    setShowSma200(false);
     setDailyBarCount(0);
-    setOverlayBtcOn(overlayBtc && btcOverlayToggleVisible(chartTicker));
-  }, [chartTicker, overlayBtc]);
+    setVolumeAvailable(false);
+    if (overlayBtcOnProp === undefined) {
+      setLocalOverlayBtcOn(overlayBtc && btcOverlayToggleVisible(chartTicker));
+    }
+  }, [chartTicker, overlayBtc, overlayBtcOnProp]);
 
   const chartSearchField = (
     <div className="relative flex-1">
@@ -581,24 +612,74 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                 BTC overlay
               </button>
             ) : null}
+            {(
+              [
+                {
+                  key: 'sma50' as const,
+                  label: 'SMA 50',
+                  available: sma50Available,
+                  period: SMA_50_PERIOD,
+                  title: 'Toggle the 50-day simple moving average',
+                },
+                {
+                  key: 'ema20' as const,
+                  label: 'EMA 20',
+                  available: emaAvailable,
+                  period: EMA_20_PERIOD,
+                  title: 'Toggle the 20-day exponential moving average',
+                },
+                {
+                  key: 'sma200' as const,
+                  label: 'SMA 200',
+                  available: smaAvailable,
+                  period: SMA_200_PERIOD,
+                  title: 'Toggle the 200-day simple moving average',
+                },
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                aria-pressed={activeIndicators[item.key] && item.available}
+                aria-disabled={!item.available}
+                disabled={!item.available}
+                title={
+                  item.available
+                    ? item.title
+                    : `Needs ${item.period} daily bars (${dailyBarCount} loaded)`
+                }
+                onClick={() =>
+                  setIndicators({ ...activeIndicators, [item.key]: !activeIndicators[item.key] })
+                }
+                className={`whitespace-nowrap rounded-md border px-2 py-1 text-[11px] font-medium ${
+                  activeIndicators[item.key] && item.available
+                    ? 'border-brand-border bg-brand text-white'
+                    : 'border-line bg-surface text-muted disabled:opacity-60'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
             <button
               type="button"
-              aria-pressed={showSma200 && smaAvailable}
-              aria-disabled={!smaAvailable}
-              disabled={!smaAvailable}
+              aria-pressed={activeIndicators.volume && volumeAvailable}
+              aria-disabled={!volumeAvailable}
+              disabled={!volumeAvailable}
               title={
-                smaAvailable
-                  ? 'Toggle the 200-day simple moving average'
-                  : `Needs ${SMA_200_PERIOD} daily bars (${dailyBarCount} loaded)`
+                volumeAvailable
+                  ? 'Toggle the volume histogram'
+                  : 'Needs volume on the loaded bars'
               }
-              onClick={() => setShowSma200((on) => !on)}
+              onClick={() =>
+                setIndicators({ ...activeIndicators, volume: !activeIndicators.volume })
+              }
               className={`whitespace-nowrap rounded-md border px-2 py-1 text-[11px] font-medium ${
-                showSma200 && smaAvailable
+                activeIndicators.volume && volumeAvailable
                   ? 'border-brand-border bg-brand text-white'
                   : 'border-line bg-surface text-muted disabled:opacity-60'
               }`}
             >
-              SMA 200
+              Volume
             </button>
           </div>
           <PriceChart
@@ -611,8 +692,12 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
             focusTimestampMs={focusTimestampMs}
             ticker={chartTicker}
             overlayBtc={overlayToggleVisible && overlayBtcOn}
-            showSma200={showSma200 && smaAvailable}
+            showSma200={activeIndicators.sma200 && smaAvailable}
+            showSma50={activeIndicators.sma50 && sma50Available}
+            showEma20={activeIndicators.ema20 && emaAvailable}
+            showVolume={activeIndicators.volume && volumeAvailable}
             onDailyBarCount={setDailyBarCount}
+            onVolumeAvailable={setVolumeAvailable}
             linkedCauseIds={linkedCauseIds}
           />
 

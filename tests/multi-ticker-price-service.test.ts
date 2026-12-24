@@ -146,6 +146,16 @@ describe('price providers', () => {
     assert.deepEqual(r, { t: [H, 7 * H, 20 * H], c: [2, 3, 4] });
   });
 
+  it('keeps Coinbase and Yahoo volume aligned with cleaned closes', () => {
+    const cleaned = cleanBars([2, 1], [20, 10], [200, 100]);
+    assert.deepEqual(cleaned, { t: [1, 2], c: [10, 20], v: [100, 200] });
+    const bucketed = downsampleToBuckets(
+      { t: [0, H, 7 * H], c: [1, 2, 3], v: [10, 15, 7] },
+      6 * H
+    );
+    assert.deepEqual(bucketed, { t: [H, 7 * H], c: [2, 3], v: [25, 7] });
+  });
+
   it('Coinbase: chunks requests at 300 candles and filters bad bars', async () => {
     const { urls, fetchImpl } = recordingFetch((u) => {
       const start = Date.parse(u.searchParams.get('start')!) / 1000;
@@ -178,6 +188,7 @@ describe('price providers', () => {
     }
     assert.equal(bars.t.length, 3);
     assert.ok(bars.c.every((c) => c === 100));
+    assert.ok(bars.v?.every((volume) => volume === 1));
     assert.match(
       p.describe({ symbol: 'ETH-USD', fromMs: 0, toMs: 1, interval: '6h' }),
       /Coinbase Exchange ETH-USD 6h/

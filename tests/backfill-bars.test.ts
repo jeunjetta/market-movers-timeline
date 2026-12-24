@@ -694,7 +694,9 @@ describe('backfill:bars command', () => {
       });
       connections.push(conn);
       await conn.run(PRICE_BARS_DDL);
-      await conn.run("INSERT INTO price_bars VALUES ('BTC-USD', '1h', 10, 1, 'coinbase', 2)");
+      await conn.run(
+        "INSERT INTO price_bars (ticker, \"interval\", ts_ms, close, source, fetched_at) VALUES ('BTC-USD', '1h', 10, 1, 'coinbase', 2)"
+      );
       conn.close();
       const reopened = await openBackfillDatabase({
         backend: 'duckdb-local',

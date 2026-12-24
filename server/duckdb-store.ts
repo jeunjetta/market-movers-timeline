@@ -68,6 +68,7 @@ export interface DbHealth {
 export interface StoredBars {
   t: number[];
   c: number[];
+  v?: number[];
   /** Source label of the most recently fetched stored bar, or null when nothing is stored. */
   source: string | null;
   latestFetchedAtMs: number | null;
@@ -80,7 +81,7 @@ export interface PriceBarStore {
   upsertBars(
     ticker: string,
     interval: string,
-    bars: { t: number[]; c: number[] },
+    bars: { t: number[]; c: number[]; v?: number[] },
     source: string,
     fetchedAtMs: number
   ): Promise<number>;
@@ -266,6 +267,7 @@ export const PRICE_BARS_DDL = `CREATE TABLE IF NOT EXISTS price_bars (
   "interval" VARCHAR NOT NULL,
   ts_ms BIGINT NOT NULL,
   close DOUBLE NOT NULL,
+  volume DOUBLE,
   source VARCHAR NOT NULL,
   fetched_at BIGINT NOT NULL,
   PRIMARY KEY (ticker, "interval", ts_ms)
@@ -956,6 +958,7 @@ export class DuckDbStore implements PriceBarStore {
       await this.#requireCompleteV3();
       this.#schema = 'v3';
       await this.#write.run(PRICE_BARS_DDL);
+      await this.#ensurePriceBarVolumeColumn();
       await this.#ensureMoverCommentaryColumns();
       await this.#ensureActorTickerColumn();
     } else {
@@ -963,6 +966,7 @@ export class DuckDbStore implements PriceBarStore {
       for (const ddl of ALL_DDL) {
         await this.#write.run(ddl);
       }
+      await this.#ensurePriceBarVolumeColumn();
       await this.#write.run(
         'ALTER TABLE movers ADD COLUMN IF NOT EXISTS perceived_impact_pathway VARCHAR'
       );
@@ -995,6 +999,12 @@ export class DuckDbStore implements PriceBarStore {
   async #ensureActorTickerColumn(): Promise<void> {
     const write = this.#write as ConnectionLike;
     await write.run('ALTER TABLE actors ADD COLUMN IF NOT EXISTS ticker VARCHAR');
+  }
+
+  /** Add price_bars.volume on databases created before the chart volume pane (#172). */
+  async #ensurePriceBarVolumeColumn(): Promise<void> {
+    const write = this.#write as ConnectionLike;
+    await write.run('ALTER TABLE price_bars ADD COLUMN IF NOT EXISTS volume DOUBLE');
   }
 
   /** Add #120 / #139 mover columns on databases created before those columns existed. */
@@ -1245,24 +1255,31 @@ export class DuckDbStore implements PriceBarStore {
     const read = this.#requireRead();
     try {
       const result = await read.runAndReadAll(
-        'SELECT ts_ms, close, source, fetched_at FROM price_bars ' +
+        'SELECT ts_ms, close, volume, source, fetched_at FROM price_bars ' +
           'WHERE ticker = $1 AND "interval" = $2 AND ts_ms BETWEEN $3 AND $4 ORDER BY ts_ms',
         [ticker, interval, BigInt(Math.floor(fromMs)), BigInt(Math.ceil(toMs))]
       );
       const t: number[] = [];
       const c: number[] = [];
+      const v: number[] = [];
+      let sawVolume = false;
       let source: string | null = null;
       let latest: number | null = null;
       for (const row of result.getRowObjectsJS()) {
         t.push(toNumber(row.ts_ms));
         c.push(toNumber(row.close));
+        const volume = row.volume === null || row.volume === undefined ? Number.NaN : toNumber(row.volume);
+        v.push(volume);
+        if (Number.isFinite(volume) && volume >= 0) sawVolume = true;
         const fetched = toNumber(row.fetched_at);
         if (latest === null || fetched >= latest) {
           latest = fetched;
           source = String(row.source);
         }
       }
-      return { t, c, source, latestFetchedAtMs: latest };
+      return sawVolume
+        ? { t, c, v: v.map((volume) => (Number.isFinite(volume) && volume >= 0 ? volume : 0)), source, latestFetchedAtMs: latest }
+        : { t, c, source, latestFetchedAtMs: latest };
     } catch (err) {
       throw new Error(this.#clean(err));
     }
@@ -1271,17 +1288,22 @@ export class DuckDbStore implements PriceBarStore {
   async upsertBars(
     ticker: string,
     interval: string,
-    bars: { t: number[]; c: number[] },
+    bars: { t: number[]; c: number[]; v?: number[] },
     source: string,
     fetchedAtMs: number
   ): Promise<number> {
     // De-duplicate by timestamp (last write wins) and drop non-finite values.
-    const byTs = new Map<number, number>();
+    const byTs = new Map<number, { close: number; volume: number | null }>();
     const n = Math.min(bars.t.length, bars.c.length);
+    const hasVolume = Array.isArray(bars.v);
     for (let i = 0; i < n; i++) {
       const ts = bars.t[i]!;
       const close = bars.c[i]!;
-      if (Number.isFinite(ts) && Number.isFinite(close)) byTs.set(Math.trunc(ts), close);
+      if (!Number.isFinite(ts) || !Number.isFinite(close)) continue;
+      const rawVolume = hasVolume ? bars.v![i] : undefined;
+      const volume =
+        rawVolume !== undefined && Number.isFinite(rawVolume) && rawVolume >= 0 ? rawVolume : null;
+      byTs.set(Math.trunc(ts), { close, volume });
     }
     if (byTs.size === 0) return 0;
     this.#requireRead();
@@ -1294,17 +1316,18 @@ export class DuckDbStore implements PriceBarStore {
         for (let i = 0; i < entries.length; i += UPSERT_CHUNK_SIZE) {
           const chunk = entries.slice(i, i + UPSERT_CHUNK_SIZE);
           await write.run(
-            'INSERT OR REPLACE INTO price_bars ' +
-              'SELECT $1, $2, u.ts, u.close, $5, $6 FROM (SELECT UNNEST($3) AS ts, UNNEST($4) AS close) u',
+            'INSERT OR REPLACE INTO price_bars (ticker, "interval", ts_ms, close, volume, source, fetched_at) ' +
+              'SELECT $1, $2, u.ts, u.close, u.volume, $6, $7 FROM (SELECT UNNEST($3) AS ts, UNNEST($4) AS close, UNNEST($5) AS volume) u',
             [
               ticker,
               interval,
               listValue(chunk.map(([ts]) => BigInt(ts))),
-              listValue(chunk.map(([, close]) => close)),
+              listValue(chunk.map(([, row]) => row.close)),
+              listValue(chunk.map(([, row]) => row.volume)),
               source,
               BigInt(Math.trunc(fetchedAtMs)),
             ],
-            [VARCHAR, VARCHAR, LIST(BIGINT), LIST(DOUBLE), VARCHAR, BIGINT]
+            [VARCHAR, VARCHAR, LIST(BIGINT), LIST(DOUBLE), LIST(DOUBLE), VARCHAR, BIGINT]
           );
         }
         await this.#commitIfNeeded(write);

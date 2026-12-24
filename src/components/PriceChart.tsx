@@ -23,7 +23,13 @@ import {
   chartSeriesTitle,
   integerPriceQueryMs,
 } from '../lib/chart-ticker';
-import { simpleMovingAverage, SMA_200_PERIOD } from '../lib/chart-sma';
+import { simpleMovingAverage, SMA_200_PERIOD, SMA_50_PERIOD } from '../lib/chart-sma';
+import {
+  EMA_20_PERIOD,
+  exponentialMovingAverage,
+  hasVolumeBars,
+  volumeHistogram,
+} from '../lib/chart-indicators';
 import { markerHitBoxes, markerIsOnPlot, markerTapPoint, nearestMarkerId } from '../lib/chart-marker-hit';
 import { chartPriceLoadState } from '../lib/chart-price-load';
 
@@ -33,6 +39,10 @@ const MAX_HOURLY_SPAN_MS = 180 * DAY_MS;
 const TEAL = '#2DD4BF';
 const LINE = '#60A5FA';
 const SMA_LINE = '#9BB4F0';
+const SMA_50_LINE = '#C4B5FD';
+const EMA_LINE = '#F3F6FA';
+const VOLUME_UP = '#7A8BA0';
+const VOLUME_DOWN = '#5C6B7C';
 const SMA_LOOKBACK_MS = 420 * DAY_MS;
 const MARKER = '#5EEAD4';
 const CAUSE_MARKER = '#93C5FD';
@@ -78,8 +88,16 @@ export interface PriceChartProps {
   ticker?: string;
   /** Draw a 200-day SMA from the loaded daily bars when enough closes exist. */
   showSma200?: boolean;
+  /** Draw a 50-day SMA from the loaded daily bars when enough closes exist. */
+  showSma50?: boolean;
+  /** Draw a 20-day EMA from the loaded daily bars when enough closes exist. */
+  showEma20?: boolean;
+  /** Draw a volume histogram in a pane below price when bars include volume. */
+  showVolume?: boolean;
   /** Daily bars loaded for the SMA, including history before the visible window. */
   onDailyBarCount?: (count: number) => void;
+  /** True when the plotted bars include real upstream volume. */
+  onVolumeAvailable?: (available: boolean) => void;
   /** Earlier causes of the selected event, drawn in a distinct data colour. */
   linkedCauseIds?: ReadonlySet<string>;
 }
@@ -154,7 +172,7 @@ async function fetchTickerBars(
   const body = (await res.json()) as MarketPricesResponse;
   const series = body.series.find((item: PriceSeries) => item.ticker === ticker);
   if (!series) return [];
-  return barsFromColumnar(series.t, series.c);
+  return barsFromColumnar(series.t, series.c, series.v);
 }
 
 export const PriceChart: React.FC<PriceChartProps> = ({
@@ -169,7 +187,11 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   overlayBtc = false,
   ticker = DEFAULT_CHART_TICKER,
   showSma200 = false,
+  showSma50 = false,
+  showEma20 = false,
+  showVolume = false,
   onDailyBarCount,
+  onVolumeAvailable,
   linkedCauseIds,
 }) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -177,6 +199,9 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   const chartRef = useRef<LightweightChartApi | null>(null);
   const seriesRef = useRef<LightweightSeriesApi | null>(null);
   const smaSeriesRef = useRef<LightweightSeriesApi | null>(null);
+  const sma50SeriesRef = useRef<LightweightSeriesApi | null>(null);
+  const emaSeriesRef = useRef<LightweightSeriesApi | null>(null);
+  const volumeSeriesRef = useRef<LightweightSeriesApi | null>(null);
   const overlaySeriesRef = useRef<LightweightSeriesApi[]>([]);
   const markersRef = useRef<LightweightMarkersApi | null>(null);
   const markerPayloadRef = useRef<readonly Record<string, unknown>[]>([]);
@@ -190,6 +215,8 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   onSelectRef.current = onSelectEvent;
   const onDailyCountRef = useRef(onDailyBarCount);
   onDailyCountRef.current = onDailyBarCount;
+  const onVolumeAvailableRef = useRef(onVolumeAvailable);
+  onVolumeAvailableRef.current = onVolumeAvailable;
   const labelId = useId();
 
   const [hourly, setHourly] = useState<ChartBar[] | null>(null);
@@ -300,14 +327,31 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     }
     return extra;
   }, [overlays, overlayWanted, btcOverlayBars]);
+  const hidePriceIndicators = plottedOverlays.length > 0;
   const smaPoints = useMemo(() => {
-    if (!showSma200 || !daily || plottedOverlays.length > 0) return [];
+    if (!showSma200 || !daily || hidePriceIndicators) return [];
     return simpleMovingAverage(daily, SMA_200_PERIOD);
-  }, [showSma200, daily, plottedOverlays.length]);
+  }, [showSma200, daily, hidePriceIndicators]);
+  const sma50Points = useMemo(() => {
+    if (!showSma50 || !daily || hidePriceIndicators) return [];
+    return simpleMovingAverage(daily, SMA_50_PERIOD);
+  }, [showSma50, daily, hidePriceIndicators]);
+  const emaPoints = useMemo(() => {
+    if (!showEma20 || !daily || hidePriceIndicators) return [];
+    return exponentialMovingAverage(daily, EMA_20_PERIOD);
+  }, [showEma20, daily, hidePriceIndicators]);
+  const volumePoints = useMemo(() => {
+    if (!showVolume) return [];
+    return volumeHistogram(selected.bars);
+  }, [showVolume, selected.bars]);
 
   useEffect(() => {
     onDailyCountRef.current?.(daily?.length ?? 0);
   }, [daily]);
+
+  useEffect(() => {
+    onVolumeAvailableRef.current?.(hasVolumeBars(selected.bars) || hasVolumeBars(daily ?? []) || hasVolumeBars(hourly ?? []));
+  }, [selected.bars, daily, hourly]);
 
   const indexed = shouldIndexOverlay(1 + plottedOverlays.length);
   indexedRef.current = indexed;
@@ -457,6 +501,9 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       markersRef.current = null;
       seriesRef.current = null;
       smaSeriesRef.current = null;
+      sma50SeriesRef.current = null;
+      emaSeriesRef.current = null;
+      volumeSeriesRef.current = null;
       overlaySeriesRef.current = [];
       chart?.remove();
       chartRef.current = null;
@@ -609,30 +656,102 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     const chart = chartRef.current;
     if (!chart || !ready) return;
     let cancelled = false;
+    const drop = (ref: { current: LightweightSeriesApi | null }) => {
+      if (!ref.current) return;
+      try {
+        chart.removeSeries(ref.current);
+      } catch {
+        // The chart may already have dropped the series during a remount.
+      }
+      ref.current = null;
+    };
     void loadLightweightCharts().then((lib) => {
       if (cancelled || chartRef.current !== chart) return;
-      if (smaSeriesRef.current) {
-        chart.removeSeries(smaSeriesRef.current);
-        smaSeriesRef.current = null;
-      }
-      if (smaPoints.length > 0) {
+      drop(smaSeriesRef);
+      drop(sma50SeriesRef);
+      drop(emaSeriesRef);
+      const addLine = (
+        points: readonly { tsMs: number; value: number }[],
+        color: string,
+        title: string,
+        ref: { current: LightweightSeriesApi | null }
+      ) => {
+        if (points.length === 0) return;
         const line = chart.addSeries(lib.LineSeries, {
-          color: SMA_LINE,
+          color,
           lineWidth: 1,
           priceLineVisible: false,
           lastValueVisible: false,
-          title: 'SMA 200',
+          title,
         });
-        line.setData(smaPoints.map((point) => ({ time: toUnix(point.tsMs), value: point.value })));
-        smaSeriesRef.current = line;
-      }
-      // Adding or removing the SMA series drops the catalyst dots unless they are set again.
+        line.setData(points.map((point) => ({ time: toUnix(point.tsMs), value: point.value })));
+        ref.current = line;
+      };
+      addLine(sma50Points, SMA_50_LINE, 'SMA 50', sma50SeriesRef);
+      addLine(emaPoints, EMA_LINE, 'EMA 20', emaSeriesRef);
+      addLine(smaPoints, SMA_LINE, 'SMA 200', smaSeriesRef);
+      // Adding or removing an indicator series drops the catalyst dots unless they are set again.
       applySeriesMarkers();
     });
     return () => {
       cancelled = true;
     };
-  }, [ready, chartEpoch, smaPoints]);
+  }, [ready, chartEpoch, smaPoints, sma50Points, emaPoints]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart || !ready) return;
+    let cancelled = false;
+    void loadLightweightCharts().then((lib) => {
+      if (cancelled || chartRef.current !== chart) return;
+      if (volumeSeriesRef.current) {
+        try {
+          chart.removeSeries(volumeSeriesRef.current);
+        } catch {
+          // Remount can drop the histogram first.
+        }
+        volumeSeriesRef.current = null;
+      }
+      if (volumePoints.length === 0) {
+        applySeriesMarkers();
+        return;
+      }
+      const histogram = chart.addSeries(
+        lib.HistogramSeries,
+        {
+          priceFormat: { type: 'volume' },
+          priceScaleId: 'volume',
+          lastValueVisible: false,
+          priceLineVisible: false,
+          title: 'Volume',
+        },
+        1
+      );
+      const closes = new Map(selected.bars.map((bar) => [bar.tsMs, bar.close]));
+      histogram.setData(
+        volumePoints.map((point, index) => {
+          const prev = index > 0 ? closes.get(volumePoints[index - 1]!.tsMs) : undefined;
+          const close = closes.get(point.tsMs);
+          const up = prev === undefined || close === undefined || close >= prev;
+          return {
+            time: toUnix(point.tsMs),
+            value: point.value,
+            color: up ? VOLUME_UP : VOLUME_DOWN,
+          };
+        })
+      );
+      volumeSeriesRef.current = histogram;
+      try {
+        chart.panes?.()?.[1]?.setHeight?.(72);
+      } catch {
+        // Older chart builds still show the pane at the default stretch.
+      }
+      applySeriesMarkers();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [ready, chartEpoch, volumePoints, selected.bars]);
 
   useEffect(() => {
     if (!ready) return;
@@ -857,7 +976,11 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       </div>
 
       <div
-        className="relative mx-2 mt-1 h-[280px] sm:h-[320px] lg:h-[360px]"
+        className={`relative mx-2 mt-1 ${
+          volumePoints.length > 0
+            ? 'h-[340px] sm:h-[390px] lg:h-[430px]'
+            : 'h-[280px] sm:h-[320px] lg:h-[360px]'
+        }`}
         data-min-ms={Math.round(visible.minMs)}
         data-max-ms={Math.round(visible.maxMs)}
         data-interval={selected.interval}
@@ -885,6 +1008,9 @@ export const PriceChart: React.FC<PriceChartProps> = ({
         }
         data-ticker={ticker}
         data-sma={smaPoints.length > 0 ? '200' : 'off'}
+        data-sma50={sma50Points.length > 0 ? '50' : 'off'}
+        data-ema20={emaPoints.length > 0 ? '20' : 'off'}
+        data-volume={volumePoints.length > 0 ? 'on' : 'off'}
         data-series-markers={graphics.markers.length}
         data-daily-bars={daily?.length ?? 0}
         data-testid="price-chart-canvas"

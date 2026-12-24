@@ -8,6 +8,8 @@ export type ChartBarInterval = '1h' | '1d';
 export interface ChartBar {
   tsMs: number;
   close: number;
+  /** Upstream candle volume when the price feed included it. */
+  volume?: number;
 }
 
 export interface SelectedChartBars {
@@ -41,11 +43,17 @@ export function oneBarPerUtcHour(bars: readonly ChartBar[]): ChartBar[] {
   return [...best.values()].sort((a, b) => a.tsMs - b.tsMs || a.close - b.close);
 }
 
+function finiteVolume(volume: number | undefined): number | undefined {
+  if (volume === undefined || !Number.isFinite(volume) || volume < 0) return undefined;
+  return volume;
+}
+
 function finiteBars(bars: readonly ChartBar[]): ChartBar[] {
   const out: ChartBar[] = [];
   for (const bar of bars) {
     if (!Number.isFinite(bar.tsMs) || !Number.isFinite(bar.close) || bar.close <= 0) continue;
-    out.push({ tsMs: bar.tsMs, close: bar.close });
+    const volume = finiteVolume(bar.volume);
+    out.push(volume === undefined ? { tsMs: bar.tsMs, close: bar.close } : { tsMs: bar.tsMs, close: bar.close, volume });
   }
   out.sort((a, b) => a.tsMs - b.tsMs || a.close - b.close);
   const unique: ChartBar[] = [];
@@ -97,11 +105,18 @@ export function selectChartBars(
 }
 
 /** Columnar `/api/market/prices` series to chart bars. */
-export function barsFromColumnar(t: readonly number[], c: readonly number[]): ChartBar[] {
+export function barsFromColumnar(
+  t: readonly number[],
+  c: readonly number[],
+  v?: readonly number[]
+): ChartBar[] {
   const n = Math.min(t.length, c.length);
   const bars: ChartBar[] = [];
   for (let i = 0; i < n; i++) {
-    bars.push({ tsMs: t[i]!, close: c[i]! });
+    const volume = v && i < v.length ? v[i] : undefined;
+    bars.push(
+      volume === undefined ? { tsMs: t[i]!, close: c[i]! } : { tsMs: t[i]!, close: c[i]!, volume }
+    );
   }
   return finiteBars(bars);
 }

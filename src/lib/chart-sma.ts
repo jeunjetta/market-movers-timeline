@@ -6,6 +6,7 @@
 import type { ChartBar } from './chart-bars';
 
 export const SMA_200_PERIOD = 200;
+export const SMA_50_PERIOD = 50;
 
 export interface SmaPoint {
   tsMs: number;

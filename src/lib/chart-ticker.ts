@@ -100,13 +100,18 @@ export function resolveChartTicker(
   searchQuery: string,
   assetFilter: string,
   eventTicker?: string | null,
-  assetTickers: readonly string[] = []
+  assetTickers: readonly string[] = [],
+  urlTicker?: string | null
 ): string {
   const followed = eventTicker?.trim();
   if (followed) return chartTickerFromAssetFilter(followed);
   const fromAsset = chartTickerFromAssetFilter(assetFilter);
   if (fromAsset !== DEFAULT_CHART_TICKER) return fromAsset;
-  return tickerFromSearchQuery(searchQuery, assetTickers) ?? DEFAULT_CHART_TICKER;
+  const fromSearch = tickerFromSearchQuery(searchQuery, assetTickers);
+  if (fromSearch) return fromSearch;
+  const restored = urlTicker?.trim();
+  if (restored) return chartTickerFromAssetFilter(restored);
+  return DEFAULT_CHART_TICKER;
 }
 
 /** Epoch milliseconds as an integer query value. Fractional zooms must not 400 the prices API. */

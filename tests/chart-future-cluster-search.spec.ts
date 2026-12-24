@@ -81,6 +81,37 @@ test('future events use a hollow marker and a future forecast shows Expected', a
   );
 });
 
+test('a medium-severity future event is plotted', async ({ page }) => {
+  await openChart(page);
+  const futureDot = timelineSection(page).locator(
+    '[data-testid="price-chart-future-dot"][data-event-id="m-future-medium"]'
+  );
+  await expect(futureDot).toBeVisible();
+  const marker = timelineSection(page).locator(
+    '[data-testid="price-chart-marker"][data-event-id="m-future-medium"]'
+  );
+  await expect(marker).toBeVisible();
+  await expect(marker).toHaveAttribute('data-future', 'true');
+});
+
+test('a deep link to a quiet event plots and selects it', async ({ page }) => {
+  await page.clock.install({ time: E2E_CLOCK_MS });
+  await page.goto('/?event=m-now-quiet');
+  const chart = timelineSection(page).getByTestId('price-chart');
+  await expect(chart).toBeVisible();
+  await chart.scrollIntoViewIfNeeded();
+  await expect(timelineSection(page).getByTestId('price-chart-canvas')).toHaveAttribute(
+    'data-load-state',
+    'ready'
+  );
+  const marker = timelineSection(page).locator(
+    '[data-testid="price-chart-marker"][data-event-id="m-now-quiet"]'
+  );
+  await expect(marker).toBeVisible();
+  await expect(page).toHaveURL(/[?&]event=m-now-quiet(?:&|$)/);
+  await expect(page.getByRole('heading', { level: 2, name: /Quiet ETF outflow print/ })).toBeVisible();
+});
+
 test('a passed forecast shows verified text or Outcome pending', async ({ page }) => {
   await openChart(page);
   await page.goto('/?event=m-forecast-pending');

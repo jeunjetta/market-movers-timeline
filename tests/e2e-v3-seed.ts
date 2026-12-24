@@ -196,6 +196,13 @@ function fixtureMovers(): FixtureMover[] {
       bar: false,
     },
     {
+      id: 'm-future-medium',
+      start: hoursFromClockIso(8),
+      title: 'Medium scheduled catalyst later this week',
+      impact: 'medium',
+      bar: false,
+    },
+    {
       id: 'm-forecast-future',
       start: hoursFromClockIso(150),
       title: 'BTC close above the prior week high',

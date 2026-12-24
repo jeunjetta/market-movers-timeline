@@ -49,6 +49,7 @@ import {
 } from './lib/chart-ticker';
 import { btcOverlayDefaultOn, btcOverlayToggleVisible, heldChartTicker, tickerFromEvent } from './lib/chart-event-ticker';
 import { ledUpToEvents as linkedCausesOf } from './lib/chart-led-up-to';
+import { chartEventsForPlot } from './lib/chart-plotted-events';
 import {
   chartFollowsEventOnLoad,
   readChartUrlState,
@@ -478,12 +479,13 @@ export default function App() {
   }, [dataset, restoredTicker, assetOptions]);
   const chartEvents = useMemo(() => {
     if (!dataset) return [];
-    return dataset.events.filter((ev) => {
-      if (!isEventMatchingSignal(ev, signalMode)) return false;
-      if (isHiddenByCommentaryFilter(ev, hideCommentary)) return false;
-      return true;
+    return chartEventsForPlot(dataset.events, {
+      signalMode,
+      hideCommentary,
+      nowMs: clockMs,
+      alwaysPlotIds: [deepLinkEventId, selectedEventId],
     });
-  }, [dataset, signalMode, hideCommentary]);
+  }, [dataset, signalMode, hideCommentary, clockMs, deepLinkEventId, selectedEventId]);
   const overlayBtc = btcOverlayDefaultOn(chartTicker, followedEventTicker);
   const overlayBtcOn = overlayPref ?? overlayBtc;
   const urlFollowHydrated = useRef(false);

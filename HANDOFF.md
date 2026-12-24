@@ -1,6 +1,6 @@
 # Handoff — Market Movers Timeline
 
-Snapshot for the next agent or reviewer. GitHub `main` is the source of truth. This file describes the live site plus the work on the PR that closes #172. #134, #135, and #88 are already on `main`.
+Snapshot for the next agent or reviewer. GitHub `main` is the source of truth. This file describes the live site plus the work on the PR that closes #2 and #76. #172, #134, #135, and #88 are already on `main`.
 
 ## Live site and data
 
@@ -82,11 +82,12 @@ Labels on many issues are empty. Priority below follows the labels that exist, t
 
 ### Chart, UAT, and public site
 
-- #172 Chart header remainder: SMA 50, EMA 20, volume, and URL persistence. Closed by the current PR once merged.
+- #172 Chart header remainder: SMA 50, EMA 20, volume, and URL persistence. Merged on `main` via PR #181.
 - #173 Wishlist: hidden feedback mode, click any element to leave a note.
 - #177 is closed. PR #178 merged the resizable side panel, compact rows, and pointer-up tap hit-test, and that layout is live on build `00080-vkt`.
 - #62 / #63 / #64 are addressed on `main` via PR #182: phone ledger stacks, the network pans and pinch-zooms, search plots matching markers, and compact rows open to wrap the verbatim short title. Vague stored titles stay a data fix; the UI does not rewrite movers text.
 - #76 e2e: search with no matches. Closed by the current PR once merged.
+- QC after #182 at 360px: signed-out header keeps Add Event on screen, and tapping the first chart dot selects that event. Marker centres stay inside the plot so a bottom-edge close remains tappable.
 - #78 SEO follow-ups after #77.
 
 ### Data, privacy, and v3 cleanup

@@ -10,7 +10,7 @@ import { showVisitorMutationControls } from '../lib/visitor-mutations';
 import { normalizeVisitorCategory, visitorCategoryOptions } from '../lib/visitor-categories';
 
 const buttonClass =
-  'inline-flex items-center justify-center px-2.5 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap';
+  'inline-flex items-center justify-center px-2 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap min-h-11 sm:min-h-0 sm:px-2.5';
 
 const accountClusterClass = 'flex items-center gap-2 min-w-0';
 const categoryFrameClass =
@@ -19,9 +19,11 @@ const categorySelectClass =
   'block w-full min-w-0 truncate bg-surface border border-line text-ink text-xs rounded-lg px-2 py-1.5 focus:outline-none focus:border-brand-border disabled:bg-raised disabled:text-muted';
 
 /** Layout-only stand-in for the 320px header test. It does not start a session. */
-function wantsSignedInHeaderPreview(): boolean {
-  if (typeof window === 'undefined') return false;
-  return new URLSearchParams(window.location.search).get('header') === 'signed-in';
+function headerPreviewMode(): 'signed-in' | 'signed-out' | null {
+  if (typeof window === 'undefined') return null;
+  const mode = new URLSearchParams(window.location.search).get('header');
+  if (mode === 'signed-in' || mode === 'signed-out') return mode;
+  return null;
 }
 
 /**
@@ -31,7 +33,10 @@ function wantsSignedInHeaderPreview(): boolean {
  */
 export function VisitorAuthControls() {
   if (!isClerkActive()) {
-    return wantsSignedInHeaderPreview() ? <SignedInHeaderPreview /> : null;
+    const preview = headerPreviewMode();
+    if (preview === 'signed-in') return <SignedInHeaderPreview />;
+    if (preview === 'signed-out') return <SignedOutHeaderPreview />;
+    return null;
   }
   return <ClerkBoundAuthControls />;
 }
@@ -78,7 +83,7 @@ function ClerkBoundAuthControls() {
       else clerk.openSignUp(buildSignUpReturnRequest(redirectUrl));
     };
     return (
-      <div className="flex items-center gap-1.5 shrink-0">
+      <div className="flex items-center gap-1.5 shrink-0" data-testid="visitor-signed-out">
         <button
           type="button"
           onClick={() => openAuth('sign-in')}
@@ -101,6 +106,16 @@ function ClerkBoundAuthControls() {
     <div className={accountClusterClass} data-testid="visitor-account">
       <VisitorCategorySelect />
       <UserButton appearance={{ elements: { avatarBox: 'h-7 w-7' } }} />
+    </div>
+  );
+}
+
+/** Layout-only stand-in for the signed-out 360px header. It does not start Clerk. */
+function SignedOutHeaderPreview() {
+  return (
+    <div className="flex items-center gap-1.5 shrink-0" data-testid="visitor-signed-out">
+      <span className={`${buttonClass} border border-line text-ink bg-surface`}>Sign in</span>
+      <span className={`${buttonClass} bg-brand text-white border border-brand-border`}>Sign up</span>
     </div>
   );
 }

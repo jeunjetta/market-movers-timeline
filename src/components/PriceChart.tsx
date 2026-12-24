@@ -38,7 +38,7 @@ import {
   hasVolumeBars,
   volumeHistogram,
 } from '../lib/chart-indicators';
-import { MARKER_HIT_PX, markerHitBox, markerHitBoxes, markerIsOnPlot, markerTapPoint, nearestMarkerId } from '../lib/chart-marker-hit';
+import { MARKER_HIT_PX, clampMarkerY, markerHitBox, markerHitBoxes, markerIsOnPlot, markerTapPoint, nearestMarkerId } from '../lib/chart-marker-hit';
 import { formatEasternClock } from '../lib/time-format';
 import { ExpectedBadge } from './ExpectedBadge';
 import { chartPriceLoadState } from '../lib/chart-price-load';
@@ -873,6 +873,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       const scale = chart.timeScale();
       const series = seriesRef.current;
       const width = canvasRef.current?.clientWidth ?? 0;
+      const height = canvasRef.current?.clientHeight ?? 280;
       const markers: PlacedMarker[] = [];
       for (const marker of graphics.markers) {
         const snapped = snapMarkerTimeMs(marker.timeMs, barTimes);
@@ -894,7 +895,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           label: marker.label,
           ariaLabel: event ? eventChartAriaLabel(event, nowMs) : marker.label,
           x,
-          y: Math.max(8, y - 14),
+          y: clampMarkerY(y - 14, height),
           future: marker.future,
           expected: marker.expected,
           timeMs: marker.timeMs,

@@ -14,60 +14,36 @@ Choose the workflow based on whether you are **only updating market data** or **
 
 | What Changed? | Rebuild / Redeploy Needed? | Recommended Path |
 | --- | --- | --- |
-| New daily rows in Google Sheets / hosted CSV | **No** (if Auto-Sync Feed is linked) | **Path A1: Live Auto-Sync Feed** |
-| Adding 1–5 events or researching breaking news | **No** (instant live update via UI)* | **Path A2: In-App Add / Research** |
+| New daily rows in the public v3 spreadsheet | **No** code rebuild; run `reset:v3` after Karin says go | **Path A1: v3 sheet reload** |
+| Adding 1–5 events or researching breaking news | **No** (queued for review) | **Path A2: In-App Add / Research** |
 | Replacing the bundled master spreadsheet permanently on Cloud Run | **Yes** (bakes updated file into image) | **Path A3: Bundled Seed Update** |
 | Any UI, chart, server, or logic change (`.ts`/`.tsx`/`.css`) | **Yes** | **Path B: Code Update Deployment** |
 
 > **Important Cloud Run Persistence Note (\*):**
-> Cloud Run containers use an **ephemeral local filesystem**. Runtime writes to `data/market_graph.json` (from `+ Add Event`, file upload, or adding links) update all open browsers immediately via SSE, **but will reset to the baked-in seed spreadsheet when the Cloud Run instance scales to zero or restarts**. Until durable storage (Firestore/GCS) is added (see `docs/TASKS.md`), use **Path A1 (Live Auto-Sync Feed)** for daily updates or **Path A3** to make spreadsheet updates permanent across restarts.
+> Cloud Run containers use an **ephemeral local filesystem**. The live timeline reads MotherDuck. Visitor proposals, comments, and link suggestions go to `pending_submissions` and do not change the published timeline. Use **Path A1 (`reset:v3`)** for published sheet updates.
 
 ---
 
 ## Path A: Data-Only Updates
 
-### Option A1 — Live Auto-Sync Feed (Best for Daily Spreadsheet Updates, Zero Redeploys)
-1. In Google Sheets, click **File → Share → Publish to web**, choose your events sheet and **Comma-separated values (.csv)**, and copy the published `https://...output=csv` URL.
-2. Open the live MarketMoversTimeline app → click **+ Add Event** → switch to the **Live Data Sync** tab.
-3. Paste the CSV URL into **Auto-Sync Feed URL**, set refresh interval (e.g., `60` minutes), and click **Save & Sync Now**.
-4. **Daily workflow going forward**: Just add rows to your Google Sheet. The server polls automatically, merges new rows (deduplicated by `date + shortLabel`), and pushes updates live to connected browsers over `/api/market/stream`.
-   - *Tip*: Coinbase BTC-USD candles refresh automatically every 30 minutes without any action needed.
+### Option A1 — v3 sheet reload (`npm run reset:v3`)
+1. Keep `V2_SHEET_ID` pointed at a **separate** spreadsheet that holds only the public tabs (`movers`, `verified`, `price_move`, `event_groups`, `actors`, `links`, `sources`) and no personal rows (#1).
+2. Preview with `npm run reset:v3 -- --sheet-id <SHEET_ID> --dry-run`.
+3. Rebuild production only after Karin says go, using Option A5 below.
+4. Open browsers pick up the new rows on the next SSE poll of `/api/market/stream`.
+   - *Tip*: Coinbase BTC-USD candles refresh automatically without a sheet reload.
 
-### Option A2 — Quick In-App Addition or CSV/XLSX Upload (Immediate, Ephemeral on Cloud Run)
+### Option A2 — Quick In-App Addition (queued for review)
 1. Click **+ Add Event** in the top bar:
    - **Research Online**: Ask about a breaking event → Gemini searches the web → review extracted date, impact, actors, and causal links → **Propose**. Signed-in visitors queue a row in `pending_submissions`; the published timeline does not change until a moderator approves it.
    - **Manual Entry**: Enter event details + optional BTC price / 1h / 24h moves + causal links, then **Submit for review**.
-   - **Import Spreadsheet** and **Live Data Sync**: still update the live dataset, and only for an operator account (`publicMetadata.role = operator`).
-2. Operator imports and syncs broadcast immediately to all open browser tabs via SSE. Visitor proposals do not.
+2. Visitor proposals do not change the published timeline.
 
-### Option A3 — Permanently Bake an Updated Master Spreadsheet into Cloud Run
-Use this if you do not use a live Google Sheet URL and want your new spreadsheet to survive Cloud Run cold starts:
-1. Replace the seed file in the repo:
-   `public/assets/aistudio/Crypto_and_Stock_Market_event_timeline___players_22e005c6`
-2. Either delete `data/market_graph.json` (so it regenerates cleanly on boot) **or** bump `CURRENT_SCHEMA_VERSION` in `server/market-graph-store.ts` (e.g., `3` → `4`).
-3. Verify locally (`npm run dev`, confirm event count at `GET /api/health`), then deploy using **Path B (Step 2)** below.
+### Option A3 — Retired bundled JSON seed
+The public site no longer boots from `data/market_graph.json`. Published events come from the v3 database. Use Option A5 to reload the sheet.
 
-### Option A4 — v2 sheet import (`npm run import:v2`)
-
-Loads the seven public v2 tabs (`movers`, `verified`, `price_move`, `event_groups`, `actors`, `links`, `sources`) into DuckDB. This does not replace Path A1; the live timeline feed and the v2 tables are separate.
-
-**Privacy (#1):** the Google visualization CSV fetch works only when the spreadsheet is shared publicly, and that share exposes **every** tab. `V2_SHEET_ID` must be a **separate** spreadsheet that contains only those public tabs and no personal rows or other tabs. Do not point it at a workbook that also holds personal trading data.
-
-```bash
-# Preview parsing, privacy checks, and foreign keys without writing
-npm run import:v2 -- --dry-run --sheet-id <SHEET_ID>
-
-# Same, using V2_SHEET_ID from the environment
-npm run import:v2 -- --dry-run
-
-# Write into the configured DuckDB / MotherDuck database
-npm run import:v2 -- --sheet-id <SHEET_ID>
-
-# Import CSV files named movers.csv, verified.csv, price_move.csv, and so on
-npm run import:v2 -- --dir <folder>
-```
-
-`POST /api/v2/import` is fail-closed. Leave `V2_IMPORT_ADMIN_TOKEN` unset and every request gets HTTP 503. To enable the endpoint on Cloud Run, mount that variable from **Secret Manager** (same pattern as `GEMINI_API_KEY` and `MOTHERDUCK_TOKEN`). Do not bake the token into the image or pass it with `--set-env-vars`. `GET /api/v2/movers` is retired and returns HTTP 404. After a successful import, `GET /api/health` includes `db.v2Counts` when the v3 read succeeds. A v2-only database cannot serve the public timeline.
+### Option A4 — Retired v2 sheet import
+`npm run import:v2` and `POST /api/v2/import` are removed (#123). `GET /api/v2/movers` and `POST /api/v2/import` return HTTP 404. Reload the seven public tabs with `npm run reset:v3` (Option A5). After a successful v3 read, `GET /api/health` includes `db.counts`.
 
 ### Option A5 — v3 reset-and-rebuild (`npm run reset:v3`)
 
@@ -99,7 +75,7 @@ env -u DUCKDB_PATH npm run backfill:bars -- --prod
 
 ### Visitor auth (Clerk)
 
-Public `GET` routes and the timeline stay open with no login wall. `POST`, `PATCH`, and `DELETE` under `/api/market/*` require a verified Clerk session. Proposals, comments, and causal-link suggestions are stored in `pending_submissions` with the verified user id, email, name, and optional category. They do not change the published timeline. Import, sync, and reset still change the live dataset, and only for a signed-in account whose Clerk **public** metadata `role` is `operator` (set in the Clerk dashboard, not from the browser). `POST /api/v2/import` keeps its own `V2_IMPORT_ADMIN_TOKEN` check.
+Public `GET` routes and the timeline stay open with no login wall. `POST`, `PATCH`, and `DELETE` under `/api/market/*` require a verified Clerk session. Proposals, comments, and causal-link suggestions are stored in `pending_submissions` with the verified user id, email, name, and optional category. They do not change the published timeline. Retired JSON import, sync, and reset routes return HTTP 404.
 
 In the [Clerk dashboard](https://dashboard.clerk.com), enable Google, GitHub, and email + password for the application. The header uses Clerk's modal for those methods. The signed-in category menu writes `unsafeMetadata.category`. An email-alert opt-in is not part of this version.
 
@@ -157,21 +133,15 @@ gcloud run deploy <YOUR_SERVICE_NAME> \
 ```
 *(If using a plain env var instead of Secret Manager, pass `--set-env-vars "NODE_ENV=production,GEMINI_API_KEY=..."`. Never commit `.env` or API keys to Git.)*
 
-To enable `POST /api/v2/import` on that service, add the admin token from Secret Manager. Omit it to keep the endpoint disabled (HTTP 503):
-
-```bash
-  --update-secrets "GEMINI_API_KEY=<YOUR_SECRET_NAME>:latest,V2_IMPORT_ADMIN_TOKEN=<YOUR_V2_IMPORT_SECRET>:latest"
-```
-
 ### 3. Post-Deploy Smoke Check
 1. Open `https://<your-custom-domain>/api/health` — verify HTTP 200, `ok: true`, `datasetSource: "v3"`, `hasApiKey: true`, and `marketEventsCount > 0`. A failed v3 read returns HTTP 503 with `ok: false` and `status: degraded`.
 2. Open the app in a browser (and on tablet/mobile) and verify:
    - Live Coinbase BTC curve renders full-width on load (`Real Coinbase candles (...)`).
    - Filtering + **Zoom** + **Reset** works cleanly.
-   - If you use an Auto-Sync Feed URL (Path A1), re-enter it in **Live Data Sync** after a fresh revision restart (until `MARKET_FEED_URL` env persistence is implemented).
+   - Published events come from the v3 database. A sheet reload uses `npm run reset:v3` after Karin says go.
 3. Open `https://<your-custom-domain>/api/health` and check the `db` block (DuckDB / MotherDuck price-bar store, issue #47):
    - `db.backend` is `motherduck` when `MOTHERDUCK_TOKEN` is mounted from Secret Manager (`duckdb-memory` / `duckdb-local` otherwise) and `db.connected` is `true`.
    - `db.barCount` grows after `/api/market/prices` requests; `db.error` appears only when `connected` is `false` and never contains the token. A failed connection never takes the site down: prices keep working from the in-memory cache and the connection is retried after about a minute.
    - The first MotherDuck connection after a cold start downloads the `motherduck` DuckDB extension (needs outbound internet from Cloud Run). The `Dockerfile` uses `node:22-bookworm-slim` (glibc), which `@duckdb/node-api` supports natively.
-   - When the v2 tables are present, `db.v2Counts` lists row counts for `movers`, `verified`, `price_move`, `event_groups`, `actors`, `links`, and `sources`. A failed count query leaves the rest of `/api/health` intact.
-   - `POST /api/v2/import` returns HTTP 503 until `V2_IMPORT_ADMIN_TOKEN` is mounted from Secret Manager (Option A4).
+   - When the v3 read succeeds, `db.counts` lists live row counts for `movers`, `verified`, `price_move`, `event_groups`, `actors`, `edges`, and `sources`. A failed count query leaves the rest of `/api/health` intact.
+   - `POST /api/v2/import` returns HTTP 404.

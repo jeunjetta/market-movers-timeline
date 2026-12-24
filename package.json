@@ -11,7 +11,6 @@
     "preview": "vite preview --port 4173",
     "start": "tsx server.ts",
     "server": "tsx server/index.ts",
-    "import:v2": "tsx scripts/import-v2-sheet.ts",
     "reset:v3": "tsx scripts/reset-v3.ts",
     "backfill:bars": "tsx scripts/backfill-bars.ts",
     "typecheck": "tsc --noEmit",

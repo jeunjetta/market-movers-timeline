@@ -462,12 +462,12 @@ describe('visitor auth HTTP API', () => {
     assert.equal(editedBody.submission.kind, 'event_update');
 
     const blocked = await fetch(`${base}/api/market/reset`, { method: 'POST', headers: visitorHeaders() });
-    assert.equal(blocked.status, 403);
+    assert.equal(blocked.status, 404);
     const still = (await (await fetch(`${base}/api/market/graph`)).json()) as { events: unknown[] };
     assert.equal(still.events.length, count);
 
     const v2 = await fetch(`${base}/api/v2/import`, { method: 'POST', headers: visitorHeaders(), body: '{}' });
-    assert.equal(v2.status, 503);
+    assert.equal(v2.status, 404);
   });
 
   it('fails closed in production when the secret is unset, even with a stub token', async () => {

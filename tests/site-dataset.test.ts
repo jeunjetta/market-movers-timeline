@@ -22,7 +22,6 @@ process.env.MARKET_GRAPH_DATA_FILE = path.join(tempDir, 'market_graph.json');
 process.env.BTC_CANDLES_CACHE_FILE = path.join(tempDir, 'btc.json');
 
 const { DuckDbStore } = await import('../server/duckdb-store.js');
-const { marketGraphStore } = await import('../server/market-graph-store.js');
 const {
   applyBtcCurve,
   clearLiveBtcCurveCache,
@@ -254,7 +253,7 @@ describe('v3 site dataset', () => {
     process.env.MMT_READ_V3 = 'false';
     const again = (await (await fetch(`${base}/api/market/graph`)).json()) as MarketGraphDataset;
     assert.equal(again.events[0]?.id, 'm-move');
-    assert.equal(again.events.length < marketGraphStore.getDataset().events.length, true);
+    assert.equal(again.events.length, 1);
 
     const retired = await fetch(`${base}/api/v2/movers`);
     assert.equal(retired.status, 404);
@@ -381,7 +380,6 @@ describe('v3 site dataset', () => {
     assert.equal(health.datasetError, 'v3 dataset unavailable');
     assert.equal(health.meta, undefined);
     assert.equal(health.db?.connected, false);
-    assert.notEqual(health.marketEventsCount, marketGraphStore.getDataset().events.length);
 
     const headed = await fetch(`${base}/api/health`, { method: 'HEAD' });
     assert.equal(headed.status, 503);

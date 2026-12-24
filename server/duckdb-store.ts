@@ -58,9 +58,9 @@ export interface DbHealth {
   barCount?: number;
   /**
    * Filled by `GET /api/health` when the store is connected.
-   * Omitted when the count query fails so a v2 read error cannot fail the health check.
+   * Omitted when the count query fails so a count error cannot fail the health check.
    */
-  v2Counts?: V2TableCounts;
+  counts?: V2TableCounts;
   /** Sanitized, only present when `connected` is false. */
   error?: string;
 }

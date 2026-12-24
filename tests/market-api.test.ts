@@ -3,8 +3,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { after, before, beforeEach, describe, it } from 'node:test';
-import * as XLSX from 'xlsx';
+import { after, before, describe, it } from 'node:test';
 import type { MarketGraphDataset, MarketGraphMeta } from '../src/types/market-graph.js';
 import { encodeTestAuthToken } from '../server/auth.js';
 import { openMinimalV3Store } from './v3-memory-store.js';
@@ -27,8 +26,7 @@ process.env.NODE_ENV = 'test';
 process.env.MARKET_GRAPH_DATA_FILE = path.join(tempDir, 'market_graph.json');
 process.env.BTC_CANDLES_CACHE_FILE = path.join(tempDir, 'btc.json');
 
-const { createAskHttpServer } = await import('../server/index.js');
-const { CURRENT_SCHEMA_VERSION, marketGraphStore } = await import('../server/market-graph-store.js');
+const { createAskHttpServer, V3_SCHEMA_VERSION } = await import('../server/index.js');
 
 describe('market HTTP API', () => {
   let server: http.Server;
@@ -52,11 +50,6 @@ describe('market HTTP API', () => {
     const address = server.address();
     assert.ok(address && typeof address === 'object');
     base = `http://127.0.0.1:${address.port}`;
-  });
-
-  beforeEach(async () => {
-    const res = await fetch(`${base}/api/market/reset`, { method: 'POST', headers: authHeaders('operator') });
-    assert.equal(res.status, 200);
   });
 
   after(async () => {
@@ -103,7 +96,7 @@ describe('market HTTP API', () => {
     assert.ok(meta, 'response carries meta');
     assert.ok(Number.isFinite(Date.parse(meta.eventsSyncedAt)));
     assert.equal(new Date(meta.eventsSyncedAt).toISOString(), meta.eventsSyncedAt);
-    assert.equal(meta.schemaVersion, CURRENT_SCHEMA_VERSION);
+    assert.equal(meta.schemaVersion, V3_SCHEMA_VERSION);
     assert.match(meta.buildVersion, /^v\d+\.\d+\.\d+/);
     assert.ok(meta.pricesFetchedAt === null || Number.isFinite(Date.parse(meta.pricesFetchedAt)));
   }
@@ -173,14 +166,7 @@ describe('market HTTP API', () => {
       assert.equal(received[0]?.name, 'init');
       assert.equal(received[0]?.dataset.events.some((event) => event.id === 'm-left'), true);
       assertMeta(received[0]?.dataset.meta);
-
-      marketGraphStore.addEvent({ title: 'SSE refresh catalyst', date: '2026-12-15' });
-      await new Promise((resolve) => setTimeout(resolve, 300));
       assert.equal(received.some((entry) => entry.name === 'update'), false);
-      assert.equal(
-        received.some((entry) => entry.dataset.events.some((event) => event.title === 'SSE refresh catalyst')),
-        false
-      );
       assert.equal(received.some((entry) => entry.name === 'graph-updated'), false);
     } finally {
       req.destroy();
@@ -387,52 +373,18 @@ describe('market HTTP API', () => {
     assert.equal(identical.status, 400);
   });
 
-  it('accepts the Ledger upload body and the documented import body', async () => {
-    const sheet = XLSX.utils.aoa_to_sheet([
-      ['Event', 'Date/Time (UTC)', 'Category', 'BTC Price', 'BTC move after 1h', 'BTC move after 24h'],
-      ['UI upload shock', 'Fri 04 Dec 2026 21:00', 'hack', 41679, -0.081, -0.125],
-    ]);
-    sheet['E2']!.z = '0.00%';
-    sheet['F2']!.z = '0.00%';
-    const book = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(book, sheet, 'Events');
-    const contentBase64 = Buffer.from(XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer).toString('base64');
-
-    const uploaded = await fetch(`${base}/api/market/import`, {
-      method: 'POST',
-      headers: authHeaders('operator'),
-      body: JSON.stringify({ filename: 'timeline.xlsx', contentBase64, replaceExisting: false }),
-    });
-    assert.equal(uploaded.status, 200);
-    const uploadedBody = (await uploaded.json()) as { dataset: MarketGraphDataset; addedEvents: number };
-    const shock = uploadedBody.dataset.events.find((event) => event.summary === 'UI upload shock');
-    assert.ok(shock);
-    assert.equal(shock.btcMove1hPct, -8.1);
-    assert.equal(shock.btcMove24hPct, -12.5);
-    assert.ok(uploadedBody.dataset.events.length > 100);
-
-    const empty = await fetch(`${base}/api/market/import`, {
+  it('returns 404 for retired JSON import and reset writes', async () => {
+    const imported = await fetch(`${base}/api/market/import`, {
       method: 'POST',
       headers: authHeaders('operator'),
       body: JSON.stringify({ fileName: 'empty.csv' }),
     });
-    assert.equal(empty.status, 400);
-
-    const replaced = await fetch(`${base}/api/market/import`, {
+    assert.equal(imported.status, 404);
+    const reset = await fetch(`${base}/api/market/reset`, {
       method: 'POST',
       headers: authHeaders('operator'),
-      body: JSON.stringify({
-        fileName: 'only.csv',
-        content: 'Event,Date/Time (UTC),BTC move after 1h\nCanonical replace row,Sat 05 Dec 2026 12:00,-1.50%\n',
-        isBase64: false,
-        mode: 'replace',
-      }),
     });
-    assert.equal(replaced.status, 200);
-    const replacedBody = (await replaced.json()) as { dataset: MarketGraphDataset };
-    assert.equal(replacedBody.dataset.events.length, 1);
-    assert.equal(replacedBody.dataset.events[0]?.btcMove1hPct, -1.5);
-    assert.equal(replacedBody.dataset.events[0]?.summary, 'Canonical replace row');
+    assert.equal(reset.status, 404);
   });
 
   it('refuses research without a key and streams dataset updates', async () => {
@@ -468,11 +420,7 @@ describe('market HTTP API', () => {
       await readUntil('event: init');
       assert.equal(buf.includes('event: init'), true);
       assert.equal(buf.includes('m-left'), true);
-
-      marketGraphStore.addEvent({ title: 'Stream catalyst', date: '2026-12-16' });
-      await new Promise((resolve) => setTimeout(resolve, 300));
       assert.equal(buf.includes('event: update'), false);
-      assert.equal(buf.includes('Stream catalyst'), false);
     } finally {
       await reader.cancel();
     }

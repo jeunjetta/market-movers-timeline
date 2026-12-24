@@ -2,7 +2,7 @@
  * Runtime HTTP & API Server (`server/index.ts`)
  *
  * Serves:
- * - `GET|HEAD /api/health`                    -> Server & model health check, v3 event count, `meta`, `db` (DuckDB / MotherDuck status, `v2Counts` when the v3 read succeeds). HEAD uses the same status and no body. A failed v3 read returns HTTP 503, `ok: false`, and `db.connected: false`.
+ * - `GET|HEAD /api/health`                    -> Server & model health check, v3 event count, `meta`, `db` (DuckDB / MotherDuck status, live v3 `counts` when the v3 read succeeds). HEAD uses the same status and no body. A failed v3 read returns HTTP 503, `ok: false`, and `db.connected: false`.
  * - `GET    /api/v3/movers`                   -> Public live v3 movers with display names (`?limit=` clamped 1..500, default 100)
  * - `GET    /api/v3/event-groups`             -> Public live v3 event groups
  * - `GET    /api/v3/edges`                    -> Public live v3 edges whose both ends are live
@@ -10,7 +10,6 @@
  * - `GET    /api/v3/price-moves`              -> Public live v3 price_move rows (`/api/v3/price_move` is an alias)
  * - `GET    /api/v3/verified`                 -> Public live v3 verification rows
  * - `GET    /api/v3/movers/:id/verification`  -> Latest live check plus full history for one mover
- * - `POST   /api/v2/import`                   -> Fail-closed admin import of the 7 v2 sheet tabs
  * - `GET    /api/market/graph`                -> Full market graph dataset (+ `meta`: sync times, schema & build version)
  * - `GET    /api/market/tickers`              -> Curated multi-ticker registry (strict allowlist)
  * - `GET    /api/market/prices`               -> Cached columnar price series (`?tickers=&from=&to=&interval=`)
@@ -28,11 +27,6 @@
  * - `POST   /api/market/entity-relations`     -> Queue an entity-relation suggestion
  * - `PATCH  /api/market/entity-relations/:id` -> Queue an entity-relation edit
  * - `DELETE /api/market/entity-relations/:id` -> Queue an entity-relation removal
- * - `POST   /api/market/import`               -> Import events (operator session required)
- * - `POST   /api/market/sync-config`          -> Save live auto-sync feed URL and interval (operator)
- * - `POST   /api/market/sync-now`             -> Trigger an immediate sync from the configured feed (operator)
- * - `POST   /api/market/sync-source`          -> Configure and immediately sync the live feed (operator)
- * - `POST   /api/market/reset`                -> Reset the dataset to the bundled seed spreadsheet (operator)
  * - `POST   /api/market/research`             -> Gemini online research for a market event (signed-in visitor)
  */
 
@@ -44,7 +38,6 @@ import { fileURLToPath } from 'node:url';
 import { isClerkSecretConfigured, publicClerkPublishableKey, requireAuth, type AuthUser } from './auth.js';
 import { loadServerConfig, resolveRuntimeApiKey, type ServerConfig } from './config.js';
 import { buildMeta, withMeta } from './build-meta.js';
-import { CURRENT_SCHEMA_VERSION, marketGraphStore } from './market-graph-store.js';
 import {
   applyBtcCurve,
   liveBtcCurvePoints,
@@ -76,12 +69,6 @@ import {
   type V2TableCounts,
 } from './duckdb-store.js';
 import {
-  importV2Sheet,
-  V2_TAB_NAMES,
-  V2SheetInputError,
-  type V2TabName,
-} from './v2-sheet-importer.js';
-import {
   buildVisitorSubmission,
   serializeQueuedSubmission,
   type SubmissionKind,
@@ -111,12 +98,15 @@ const MIME_TYPES: Record<string, string> = {
 };
 
 
+/** v3 public dataset schema version reported in `meta`. */
+export const V3_SCHEMA_VERSION = 3;
+
 /** Dataset plus freshness/build metadata, as served by the graph endpoint and SSE stream. */
-function datasetWithMeta(dataset: ReturnType<typeof marketGraphStore.getDataset>) {
+function datasetWithMeta(dataset: MarketGraphDataset) {
   return withMeta({
     dataset,
-    pricesFetchedAt: marketGraphStore.getPricesFetchedAt(),
-    schemaVersion: CURRENT_SCHEMA_VERSION,
+    pricesFetchedAt: null,
+    schemaVersion: V3_SCHEMA_VERSION,
   });
 }
 
@@ -254,39 +244,7 @@ function timelineHash(dataset: MarketGraphDataset): string {
   return crypto.createHash('sha256').update(timelineFingerprint(dataset)).digest('hex');
 }
 
-const V2_IMPORT_DISABLED_ERROR = 'Import endpoint is disabled (admin token not configured)';
-
-function configuredImportToken(env: NodeJS.ProcessEnv = process.env): string {
-  return (env.V2_IMPORT_ADMIN_TOKEN ?? '').trim();
-}
-
-/** Constant-time bearer check. Buffer lengths are compared before `timingSafeEqual`. */
-export function v2ImportAuthorization(
-  req: http.IncomingMessage,
-  env: NodeJS.ProcessEnv = process.env
-): { ok: true } | { ok: false; status: 401 | 503; error: string } {
-  const expected = configuredImportToken(env);
-  if (!expected) {
-    return { ok: false, status: 503, error: V2_IMPORT_DISABLED_ERROR };
-  }
-  const header = req.headers.authorization;
-  const match = typeof header === 'string' ? /^Bearer\s+(\S+)\s*$/i.exec(header.trim()) : null;
-  const provided = match?.[1] ?? '';
-  const providedBuf = Buffer.from(provided);
-  const expectedBuf = Buffer.from(expected);
-  if (providedBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(providedBuf, expectedBuf)) {
-    return { ok: false, status: 401, error: 'Unauthorized' };
-  }
-  return { ok: true };
-}
-
-export const OPERATOR_PATHS = new Set([
-  '/api/market/import',
-  '/api/market/sync-config',
-  '/api/market/sync-now',
-  '/api/market/sync-source',
-  '/api/market/reset',
-]);
+export const OPERATOR_PATHS = new Set<string>();
 
 function isMarketMutation(method: string, pathname: string): boolean {
   return (
@@ -459,26 +417,6 @@ function v3ReadFailure(err: unknown, fallback: string): { status: 503 | 500; err
   return { status: 500, error: fallback };
 }
 
-function parseImportTabs(
-  value: unknown
-): { ok: true; tabs?: Partial<Record<V2TabName, string>> } | { ok: false; error: string } {
-  if (value === undefined) return { ok: true };
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return { ok: false, error: 'tabs must be an object of CSV strings' };
-  }
-  const tabs: Partial<Record<V2TabName, string>> = {};
-  for (const [key, csv] of Object.entries(value)) {
-    if (!(V2_TAB_NAMES as readonly string[]).includes(key)) {
-      return { ok: false, error: `Unknown tab "${key}"` };
-    }
-    if (typeof csv !== 'string') {
-      return { ok: false, error: `Tab "${key}" must be a CSV string` };
-    }
-    tabs[key as V2TabName] = csv;
-  }
-  return { ok: true, tabs };
-}
-
 /** Cache policy for successful multi-ticker price responses. */
 export const MARKET_PRICES_CACHE_CONTROL = 'public, max-age=60, stale-while-revalidate=600';
 
@@ -587,9 +525,9 @@ export function createApiHandler(
       const db: DbHealth = { ...health };
       if (db.connected && typeof dbStore.getV2TableCounts === 'function') {
         try {
-          db.v2Counts = await dbStore.getV2TableCounts();
+          db.counts = await dbStore.getV2TableCounts();
         } catch {
-          // A v2 count failure must not fail the health check or flip `connected`.
+          // A count failure must not fail the health check or flip `connected`.
         }
       }
       let served: Awaited<ReturnType<typeof loadSiteDataset>> | null = null;
@@ -603,7 +541,7 @@ export function createApiHandler(
       if (!healthy) {
         // A failed v3 read is a degraded health response, even if DuckDB itself connected.
         db.connected = false;
-        delete db.v2Counts;
+        delete db.counts;
       }
       sendJson(
         res,
@@ -622,8 +560,8 @@ export function createApiHandler(
             ? {
                 meta: buildMeta({
                   dataset: served,
-                  pricesFetchedAt: marketGraphStore.getPricesFetchedAt(),
-                  schemaVersion: CURRENT_SCHEMA_VERSION,
+                  pricesFetchedAt: null,
+                  schemaVersion: V3_SCHEMA_VERSION,
                 }),
               }
             : {}),
@@ -733,74 +671,6 @@ export function createApiHandler(
         sendJson(res, failure.status, { ok: false, error: failure.error }, req);
         return true;
       }
-    }
-
-    if (pathname === '/api/v2/import' && method === 'POST') {
-      const auth = v2ImportAuthorization(req);
-      if (!auth.ok) {
-        sendJson(res, auth.status, { ok: false, error: auth.error }, req);
-        return true;
-      }
-      let body: Record<string, unknown>;
-      try {
-        body = await readJsonBody(req);
-      } catch {
-        sendJson(res, 400, { ok: false, error: 'Invalid JSON body' }, req);
-        return true;
-      }
-      if (body.dryRun !== undefined && typeof body.dryRun !== 'boolean') {
-        sendJson(res, 400, { ok: false, error: 'dryRun must be a boolean' }, req);
-        return true;
-      }
-      if (body.sheetId !== undefined && typeof body.sheetId !== 'string') {
-        sendJson(res, 400, { ok: false, error: 'sheetId must be a string' }, req);
-        return true;
-      }
-      const parsedTabs = parseImportTabs(body.tabs);
-      if (!parsedTabs.ok) {
-        sendJson(res, 400, { ok: false, error: parsedTabs.error }, req);
-        return true;
-      }
-      const sheetId = typeof body.sheetId === 'string' ? body.sheetId : undefined;
-      const tabs = parsedTabs.tabs;
-      const hasTabs = tabs !== undefined && Object.keys(tabs).length > 0;
-      if (!hasTabs && !(sheetId && sheetId.trim())) {
-        sendJson(res, 400, { ok: false, error: 'Provide sheetId or tabs' }, req);
-        return true;
-      }
-      if (!(dbStore instanceof DuckDbStore) || !(await dbStore.ready())) {
-        sendJson(res, 503, { ok: false, error: 'DuckDB store unavailable' }, req);
-        return true;
-      }
-      try {
-        const summary = await importV2Sheet(dbStore, {
-          sheetId,
-          tabs,
-          dryRun: body.dryRun === true,
-        });
-        if (!summary.success) {
-          sendJson(
-            res,
-            422,
-            { ok: false, error: 'Import rejected', errors: summary.errors, counts: summary.counts },
-            req
-          );
-          return true;
-        }
-        sendJson(
-          res,
-          200,
-          { ok: true, dryRun: body.dryRun === true, counts: summary.counts },
-          req
-        );
-      } catch (err) {
-        if (err instanceof V2SheetInputError) {
-          sendJson(res, 400, { ok: false, error: err.message }, req);
-          return true;
-        }
-        sendJson(res, 500, { ok: false, error: 'Import failed' }, req);
-      }
-      return true;
     }
 
     // --- Multi-ticker price feed (additive; graph + SSE below are unchanged) ---
@@ -940,83 +810,6 @@ export function createApiHandler(
       } catch {
         sendJson(res, 500, { error: 'Failed to save submission' }, req);
       }
-      return true;
-    }
-
-    if (pathname === '/api/market/import' && method === 'POST') {
-      try {
-        const body = await readJsonBody(req);
-        // The Ledger upload sends `filename`, `contentBase64`, and `replaceExisting`.
-        // The documented API sends `fileName`, `content`, `isBase64`, and `mode`.
-        const fileName = String(
-          (typeof body.fileName === 'string' && body.fileName) ||
-            (typeof body.filename === 'string' && body.filename) ||
-            'import.csv'
-        ).trim();
-        const explicitContent = typeof body.content === 'string' ? body.content : '';
-        const contentBase64 = typeof body.contentBase64 === 'string' ? body.contentBase64 : '';
-        const content = explicitContent || contentBase64;
-        const isBase64 = Boolean(body.isBase64) || (!explicitContent && contentBase64.length > 0);
-        const mode = body.mode === 'replace' || body.replaceExisting === true ? 'replace' : 'merge';
-        if (!content) {
-          sendJson(res, 400, { error: 'Missing file content for import.' }, req);
-          return true;
-        }
-        const result = marketGraphStore.importFromBuffer(fileName, content, isBase64, mode);
-        sendJson(res, 200, { ok: true, ...result }, req);
-        return true;
-      } catch (err) {
-        const message = err instanceof Error ? err.message : 'Failed to parse imported file.';
-        sendJson(res, 400, { error: message }, req);
-        return true;
-      }
-    }
-
-    if (pathname === '/api/market/sync-config' && method === 'POST') {
-      try {
-        const body = await readJsonBody(req);
-        const feedUrl = typeof body.feedUrl === 'string' ? body.feedUrl : null;
-        const autoRefreshMinutes = Number(body.autoRefreshMinutes ?? 60);
-        const dataset = marketGraphStore.configureFeed(feedUrl, autoRefreshMinutes);
-        sendJson(res, 200, { ok: true, dataset }, req);
-        return true;
-      } catch (err) {
-        const message = err instanceof Error ? err.message : 'Failed to save feed sync configuration.';
-        sendJson(res, 400, { error: message }, req);
-        return true;
-      }
-    }
-
-    if (pathname === '/api/market/sync-now' && method === 'POST') {
-      try {
-        const result = await marketGraphStore.syncNow();
-        sendJson(res, 200, { ok: true, ...result }, req);
-        return true;
-      } catch (err) {
-        const message = err instanceof Error ? err.message : 'Failed to sync feed.';
-        sendJson(res, 400, { error: message }, req);
-        return true;
-      }
-    }
-
-    if (pathname === '/api/market/sync-source' && method === 'POST') {
-      try {
-        const body = await readJsonBody(req);
-        const feedUrl = typeof body.feedUrl === 'string' ? body.feedUrl : null;
-        const autoRefreshMinutes = Number(body.autoRefreshMinutes ?? 60);
-        const result = await marketGraphStore.configureAndSyncFeed(feedUrl, autoRefreshMinutes);
-        sendJson(res, 200, { ok: true, ...result }, req);
-        return true;
-      } catch (err) {
-        const message = err instanceof Error ? err.message : 'Failed to configure feed sync.';
-        sendJson(res, 400, { error: message }, req);
-        return true;
-      }
-    }
-
-    if (pathname === '/api/market/reset' && method === 'POST') {
-      const dataset = marketGraphStore.resetToSeed();
-      sendJson(res, 200, { ok: true, dataset }, req);
       return true;
     }
 

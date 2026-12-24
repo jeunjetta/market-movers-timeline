@@ -1,6 +1,6 @@
 # Handoff — Market Movers Timeline
 
-Snapshot for the next agent or reviewer. GitHub `main` is the source of truth. This file describes the live site plus the work on the PR that closes #2 and #76. #172, #134, #135, and #88 are already on `main`.
+Snapshot for the next agent or reviewer. GitHub `main` is the source of truth. This file describes the live site plus the work on the PR that closes #123, #47, #48, and #27. #2, #76, #172, #134, #135, and #88 are already on `main`.
 
 ## Live site and data
 
@@ -20,10 +20,10 @@ The live 16 Dec 2026 BTC dip (`mov-20261216-btc-dips-42450-lowest-since-5-dec`) 
 - Server: Node HTTP + SSE (`server.ts`). Public dataset: `server/site-dataset.ts` maps live v3 rows with `mapV3ToDataset`.
 - Store: DuckDB locally / in CI, MotherDuck in production (`server/duckdb-store.ts`). Schema: `db/schema-v3.sql`. Loader: `server/v3-sheet-loader.ts`.
 - Chart window: today ±7 US Eastern days, or that span centred on a deep-linked event outside it. A reader selection also stretches the window to linked earlier causes (#176).
-- Chart header: ticker search, BTC overlay toggle, SMA 50, EMA 20, SMA 200, and a volume histogram in a pane below price. SMA 50 needs 50 daily bars, EMA 20 needs 20, SMA 200 needs 200. Volume uses real Coinbase/Yahoo candle volume. Indicator availability follows the primary series daily bars and stays put when the BTC overlay toggles. The URL stores `ticker`, `indicators`, `overlay`, Filters `range` when it is not `all`, and `?event=`. Back/forward restore that view. Unresolved search keystrokes do not enter history, and an unknown URL ticker falls back to the default series. Landing auto-select `replaceState`s the chart ticker, including BTC-USD, so Back from a search restores the original landing series. A history ticker with no bars falls back to the event ticker or BTC-USD. Filters Asset still overrides a followed `?event=` ticker.
-- Event list: #178 is merged and live (build `00080-vkt`). A resizable side panel lists compact one-line rows (US Eastern time · ticker · short text). The panel width is remembered across reloads. A narrow screen uses a collapsible bottom sheet. A chart tap selects the nearest dot from the pointer-up point. Dots closer than about 3px render as a cluster chip. A non-empty search plots matching markers. The event detail panel still shows long text, sources, verification, and comments. A reader selection also lists earlier causes under **Led up to this**. Future events on the plot use a hollow marker; a future forecast adds Expected.
+- Chart header: ticker search, BTC overlay toggle, SMA 50, EMA 20, SMA 200, and a volume histogram in a pane below price. SMA 50 needs 50 daily bars, EMA 20 needs 20, SMA 200 needs 200. Volume uses real Coinbase/Yahoo candle volume. The Volume toggle is hidden when every loaded bar has null or zero volume. SMA and EMA stay drawn when the BTC overlay is on, rebased to the same percent axis as the primary series. Indicator availability follows the primary series daily bars and stays put when the BTC overlay toggles. The URL stores `ticker`, `indicators`, `overlay`, Filters `range` when it is not `all`, and `?event=`. Back/forward restore that view. Unresolved search keystrokes do not enter history, and an unknown URL ticker falls back to the default series. Landing auto-select `replaceState`s the chart ticker, including BTC-USD, so Back from a search restores the original landing series. A history ticker with no bars falls back to the event ticker or BTC-USD. Filters Asset still overrides a followed `?event=` ticker.
+- Event list: #178 is merged and live (build `00080-vkt`). A resizable side panel lists compact one-line rows (US Eastern time · ticker · short text). The panel width is remembered across reloads. A narrow screen uses a collapsible bottom sheet. A chart tap selects the nearest dot from the pointer-up point. Dots closer than about 3px render as a cluster chip. A non-empty search plots matching markers. The event detail panel still shows long text, sources, verification, and comments. A reader selection also lists earlier causes under **Led up to this**. Future events on the plot use a hollow marker; a future forecast adds Expected. A future start plots whatever its severity. A `?event=` deep link plots and selects that event even when Key Movers would hide it as a quiet row.
 - Public routes: `GET /api/market/graph`, `GET /api/market/stream`, `GET /api/health`, `GET /api/v3/movers`, `/api/v3/event-groups`, `/api/v3/edges`, `/api/v3/sources`, `/api/v3/price-moves`, `/api/v3/verified`, `/api/v3/movers/:id/verification`, `GET /api/market/prices`, `GET /api/market/tickers`.
-- `GET /api/v2/movers` returns HTTP 404. Operator JSON writes and `POST /api/v2/import` remain until #123.
+- `GET /api/v2/movers` and `POST /api/v2/import` return HTTP 404. Operator JSON writes (`/api/market/import`, sync, reset) are gone. Sheet reloads use `npm run reset:v3`.
 
 Sources are keyed by sheet id. Duplicate URLs are allowed (#175). `db/schema-v3.sql` no longer marks `sources.url` UNIQUE. Production still has the previous unique-URL rows until the next `reset:v3`. This handoff does not reload production.
 
@@ -56,7 +56,7 @@ Daily closed BTC-USD bars: `docs/DEPLOYMENT.md` Option A6 (`npm run backfill:bar
 
 Never commit `.env` files or keys.
 
-`GEMINI_API_KEY` (also `MODEL_API_KEY`, `API_KEY`), `PORT`, `HOST`, `NODE_ENV`, `APP_URL`, `DISABLE_HMR`, `MOTHERDUCK_TOKEN`, `MOTHERDUCK_DB`, `DUCKDB_PATH`, `V2_SHEET_ID`, `V2_IMPORT_ADMIN_TOKEN`, `VITE_CLERK_PUBLISHABLE_KEY`, `CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`.
+`GEMINI_API_KEY` (also `MODEL_API_KEY`, `API_KEY`), `PORT`, `HOST`, `NODE_ENV`, `APP_URL`, `DISABLE_HMR`, `MOTHERDUCK_TOKEN`, `MOTHERDUCK_DB`, `DUCKDB_PATH`, `V2_SHEET_ID`, `VITE_CLERK_PUBLISHABLE_KEY`, `CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`.
 
 Backend selection (#135): an explicit `DUCKDB_PATH` always wins. Local and CI default to in-memory DuckDB. Cloud Run (`K_SERVICE`) still opens MotherDuck from `MOTHERDUCK_TOKEN`. Any other process that would connect to MotherDuck without `DUCKDB_PATH` fails unless `MMT_ALLOW_PROD=1`. Startup logs the resolved backend and database name; the token is never printed. Public reads (#134) strip email addresses from served text, sources, and name fields; ordinary creator and verifier display names stay public. Stored rows stay verbatim.
 
@@ -77,7 +77,7 @@ Labels on many issues are empty. Priority below follows the labels that exist, t
 
 ### P1
 
-- #2 Show future events on the plot, flagged as scheduled or predicted. Closed by the current PR once merged: future events use a hollow marker, future forecasts add a dashed ring and an Expected label, a Today line marks now, and the price line stops at the last real close with a flat dashed carry-forward.
+- #2 Show future events on the plot, flagged as scheduled or predicted. Merged on `main` via PR #183: future events use a hollow marker, future forecasts add a dashed ring and an Expected label, a Today line marks now, and the price line stops at the last real close with a flat dashed carry-forward.
 - #9 Research Online fails: Gemini API key quota exhausted.
 
 ### Chart, UAT, and public site
@@ -86,14 +86,14 @@ Labels on many issues are empty. Priority below follows the labels that exist, t
 - #173 Wishlist: hidden feedback mode, click any element to leave a note.
 - #177 is closed. PR #178 merged the resizable side panel, compact rows, and pointer-up tap hit-test, and that layout is live on build `00080-vkt`.
 - #62 / #63 / #64 are addressed on `main` via PR #182: phone ledger stacks, the network pans and pinch-zooms, search plots matching markers, and compact rows open to wrap the verbatim short title. Vague stored titles stay a data fix; the UI does not rewrite movers text.
-- #76 e2e: search with no matches. Closed by the current PR once merged.
+- #76 e2e: search with no matches. Merged on `main` via PR #183.
 - QC after #182 at 360px: signed-out header keeps Add Event on screen, and tapping the first chart dot selects that event. Marker centres stay inside the plot so a bottom-edge close remains tappable.
 - #78 SEO follow-ups after #77.
 
 ### Data, privacy, and v3 cleanup
 
 - #107 is closed. The site already reads v3 only. The remainder is #123.
-- #123 Remove `MMT_READ_V3` flag and v2/JSON read path after v3 cutover. Operator JSON writes and `POST /api/v2/import` are the leftover path.
+- #123 Remove `MMT_READ_V3` flag and v2/JSON read path after v3 cutover. Closed by the current PR once merged: JSON writes, `import:v2`, and `POST /api/v2/import` are removed.
 - #134 Strip email addresses from served verified data (`/api/v3/verified`). Closed by the current PR once merged.
 - #135 Local runs must never touch prod: `DUCKDB_PATH` should win over `MOTHERDUCK_TOKEN`. Closed by the current PR once merged.
 - #147 Later: evaluate TradingView MCP / open-source repo as a finer-grained price source. Parked.
@@ -104,9 +104,9 @@ Labels on many issues are empty. Priority below follows the labels that exist, t
 
 ### Persistence, auth, and older backlog
 
-- #47 DuckDB / MotherDuck persistence layer. Public v3 reads and `price_bars` are live. Remaining notes on the issue include delta fetch of the open tail.
-- #48 Clerk visitor auth. Implementation is on `main`; the issue is still open.
-- #27 Add authentication to mutating `/api/market/*` endpoints. Overlaps #48.
+- #47 DuckDB / MotherDuck persistence layer. Closed by the current PR once merged: closed bars stay in DuckDB / MotherDuck, the open tail is fetched as a delta, and `/api/health` reports `db.counts`.
+- #48 Clerk visitor auth. Closed by the current PR once merged: public reads stay open, visitor writes queue in `pending_submissions`, and unauthenticated mutations return HTTP 401.
+- #27 Add authentication to mutating `/api/market/*` endpoints. Closed by the current PR once merged. The retired JSON import, sync, and reset routes return HTTP 404.
 - #20 Durable storage for in-app events (and later likes/comments).
 - #19 Sync source URL resets on Cloud Run restart: persist it.
 - #17 Admin columns (Added by / Checked by / Added-updated NY time) and a four-eyes gate on data push.

@@ -17,6 +17,7 @@ process.env.MARKET_GRAPH_DATA_FILE = path.join(tempDir, 'market_graph.json');
 process.env.BTC_CANDLES_CACHE_FILE = path.join(tempDir, 'btc.json');
 
 const { createAskHttpServer } = await import('../server/index.js');
+import type { ApiDbStore } from '../server/index.js';
 const { DuckDbStore, closeDefaultDuckDbStore } = await import('../server/duckdb-store.js');
 const memoryConfig = { backend: 'duckdb-memory', database: ':memory:', target: ':memory:' } as const;
 
@@ -66,7 +67,7 @@ describe('GET /api/health database status', () => {
       connected: true,
       database: ':memory:',
       barCount: 2,
-      v2Counts: {
+      counts: {
         movers: 0,
         verified: 0,
         price_move: 0,
@@ -84,6 +85,64 @@ describe('GET /api/health database status', () => {
     const body = (await (await fetch((await listen(server)) + '/api/health')).json()) as { db: DbHealth };
     assert.equal(typeof body.db.connected, 'boolean');
     assert.equal(body.db.backend, 'duckdb-memory');
+  });
+
+  it('omits counts when the count query fails or the store cannot count', async () => {
+    const throwing = createAskHttpServer({
+      dbStore: {
+        async getHealth() {
+          return { backend: 'duckdb-memory', connected: true, database: ':memory:', barCount: 4 };
+        },
+        async getV2TableCounts() {
+          throw new Error('counts unavailable');
+        },
+        async getAllPublicMovers() {
+          return [];
+        },
+        async getPublicPriceMoves() {
+          return [];
+        },
+        async getPublicEdges() {
+          return [];
+        },
+        async getPublicActors() {
+          return [];
+        },
+        async getPublicSources() {
+          return [];
+        },
+        async getPublicVerified() {
+          return [];
+        },
+        async getPublicEventGroups() {
+          return [];
+        },
+        async getBars() {
+          return { t: [] as number[], c: [] as number[] };
+        },
+        async ready() {
+          return true;
+        },
+      } as ApiDbStore,
+    });
+    servers.push(throwing);
+    const throwingBody = (await (await fetch((await listen(throwing)) + '/api/health')).json()) as {
+      db: { connected: boolean; barCount?: number; counts?: unknown };
+    };
+    assert.equal(throwingBody.db.counts, undefined);
+
+    const plain = createAskHttpServer({
+      dbStore: {
+        async getHealth() {
+          return { backend: 'duckdb-memory', connected: true, database: ':memory:', barCount: 0 };
+        },
+      },
+    });
+    servers.push(plain);
+    const plainBody = (await (await fetch((await listen(plain)) + '/api/health')).json()) as {
+      db: { counts?: unknown };
+    };
+    assert.equal(plainBody.db.counts, undefined);
   });
 
   it('reports a failed MotherDuck login as connected:false without leaking the token', async () => {

@@ -56,6 +56,10 @@ export function volumeHistogram(bars: readonly ChartBar[]): VolumePoint[] {
   return out;
 }
 
+/** True when at least one loaded bar has a usable non-zero volume. */
 export function hasVolumeBars(bars: readonly ChartBar[]): boolean {
-  return volumeHistogram(bars).length > 0;
+  for (const bar of bars) {
+    if (Number.isFinite(bar.volume) && (bar.volume as number) > 0) return true;
+  }
+  return false;
 }

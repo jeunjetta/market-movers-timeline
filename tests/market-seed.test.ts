@@ -12,7 +12,6 @@ process.env.MARKET_GRAPH_DATA_FILE = path.join(tempDir, 'market_graph.json');
 
 const { parseEventsSheetRows, parseSpreadsheetDateTime, normalizeCategory, buildSeedDataset } =
   await import('../server/seed-market-data.js');
-const { marketGraphStore } = await import('../server/market-graph-store.js');
 
 const PRIOR_CLOSE =
   'BTC price at the time (Coinbase; 1m open 11–17 Nov, else prior 1h close)';
@@ -283,66 +282,6 @@ describe('bundled seed workbook', () => {
     assert.ok(dataset.entityProfiles.length > 50);
     assert.ok(dataset.prices.length > 0);
     assert.ok(dataset.prices.every((point) => point.btc > 1000));
-  });
-});
-
-describe('multi-sheet player and edge workbooks', () => {
-  it('imports events, organisation links, and only edges whose endpoints resolve', () => {
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(
-      workbook,
-      XLSX.utils.aoa_to_sheet([
-        ['Source', 'Target', 'Label'],
-        ['evt-20261204-001', 'evt-20261205-002', 'Hack preceded the outflow'],
-        ['missing-left', 'missing-right', 'Should not stick'],
-      ]),
-      'Edges'
-    );
-    XLSX.utils.book_append_sheet(
-      workbook,
-      XLSX.utils.aoa_to_sheet([
-        ['Name', 'Organisation', 'Acquaintances', 'Role'],
-        ['Jensen Huang', 'Nvidia', 'Colette Kress, Dan Roberts', 'CEO'],
-      ]),
-      'Players'
-    );
-    XLSX.utils.book_append_sheet(
-      workbook,
-      XLSX.utils.aoa_to_sheet([
-        ['Event', 'Date/Time (UTC)', 'Category', 'Actor / player', 'BTC move after 1h', 'BTC move after 24h', PRIOR_CLOSE],
-        ['Workbook hack print', 'Fri 04 Dec 2026 18:00', 'hack', 'Binance', '-8.10%', '-12.00%', '41679'],
-        ['Workbook outflow print', 'Sat 05 Dec 2026 18:00', 'etf-flows', 'BlackRock IBIT', '-1.00%', '-3.40%', '40000'],
-      ]),
-      'Events'
-    );
-
-    const buffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
-    const result = marketGraphStore.importFromBuffer('players.xlsx', buffer.toString('base64'), true, 'merge');
-
-    assert.equal(result.addedEvents, 2);
-    assert.equal(result.addedEdges, 1);
-    assert.equal(result.addedEntityRelations, 3);
-
-    const hack = result.dataset.events.find((event) => event.summary === 'Workbook hack print');
-    const outflow = result.dataset.events.find((event) => event.summary === 'Workbook outflow print');
-    assert.ok(hack && outflow);
-    assert.equal(hack.btcMove1hPct, -8.1);
-    assert.equal(hack.id, 'evt-20261204-001');
-    assert.equal(outflow.id, 'evt-20261205-002');
-    assert.ok(
-      result.dataset.edges.some(
-        (edge) => edge.source === hack.id && edge.target === outflow.id && /Hack preceded/.test(edge.label)
-      )
-    );
-    assert.equal(
-      result.dataset.edges.some((edge) => edge.source === 'missing-left'),
-      false
-    );
-
-    const relations = result.dataset.entityRelations.filter((relation) => relation.sourceEntity === 'Jensen Huang');
-    assert.ok(relations.some((relation) => relation.targetEntity === 'Nvidia' && relation.type === 'affiliated_with'));
-    assert.ok(relations.some((relation) => relation.targetEntity === 'Colette Kress' && relation.type === 'acquaintance_of'));
-    assert.ok(relations.some((relation) => relation.targetEntity === 'Dan Roberts' && relation.type === 'acquaintance_of'));
   });
 });
 

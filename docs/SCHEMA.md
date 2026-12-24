@@ -14,8 +14,7 @@ Production-ready DDL for the Market Movers Timeline persistence layer. The schem
 | `MOTHERDUCK_DB` | No | `market-movers-db` | MotherDuck database name (plain name, no `md:` prefix). Used only when the MotherDuck backend is selected. |
 | `DUCKDB_PATH` | No | `:memory:` | Local DuckDB file path. When set, it wins over `MOTHERDUCK_TOKEN`. Use `:memory:` or omit for in-memory (tests, CI). |
 | `MMT_ALLOW_PROD` | No | — | Set to `1` only when a non-Cloud-Run process must reach MotherDuck. Local and CI runs otherwise fail if they would connect to prod. |
-| `V2_SHEET_ID` | No | — | Google Sheet id used by `npm run import:v2` when `--sheet-id` is omitted. Must be a separate public spreadsheet; see the sharing rule below. |
-| `V2_IMPORT_ADMIN_TOKEN` | No | — | Bearer token for `POST /api/v2/import`. When unset or blank, the endpoint rejects every request with HTTP 503. On Cloud Run, mount it from Secret Manager only if that endpoint should be enabled. Never commit the token. |
+| `V2_SHEET_ID` | No | — | Google Sheet id used by `npm run reset:v3` when `--sheet-id` is omitted. Must be a separate public spreadsheet; see the sharing rule below. |
 | `VITE_CLERK_PUBLISHABLE_KEY` | No | — | Public Clerk publishable key (`pk_…`). Safe for the browser. Read at Vite build time and, on Cloud Run, from the process environment via `GET /api/auth/config`. |
 | `CLERK_PUBLISHABLE_KEY` | No | — | Optional runtime alias for the same publishable key when the Vite build did not inline it. Never a secret key. |
 | `CLERK_SECRET_KEY` | No | — | Server-only Clerk secret (`sk_…`). Required to verify visitor session tokens. On Cloud Run, mount it from Secret Manager. Never logged, never returned by `/api/health` or `/api/auth/config`, and never bundled into the client. When it is unset, protected visitor writes fail closed with HTTP 401. |
@@ -27,7 +26,7 @@ Production-ready DDL for the Market Movers Timeline persistence layer. The schem
 4. Else `MOTHERDUCK_TOKEN` set → refuse to start. Local and CI must never open prod.
 5. Otherwise → in-memory DuckDB (`:memory:`).
 
-**`V2_SHEET_ID` sharing (issue #1):** `npm run import:v2` and `POST /api/v2/import` download tabs from `https://docs.google.com/spreadsheets/d/<sheetId>/gviz/tq?tqx=out:csv&sheet=<tab>`. That URL works only when the spreadsheet is shared publicly, and a public share exposes **every** tab in the file, not only the seven tabs the importer reads (`movers`, `verified`, `price_move`, `event_groups`, `actors`, `links`, `sources`). Point `V2_SHEET_ID` at a **separate** spreadsheet that holds only those public tabs and no personal rows or other tabs. Do not publish a workbook that also contains personal trading data.
+**`V2_SHEET_ID` sharing (issue #1):** `npm run reset:v3` downloads tabs from `https://docs.google.com/spreadsheets/d/<sheetId>/gviz/tq?tqx=out:csv&sheet=<tab>`. That URL works only when the spreadsheet is shared publicly, and a public share exposes **every** tab in the file, not only the seven tabs the loader reads (`movers`, `verified`, `price_move`, `event_groups`, `actors`, `links`, `sources`). Point `V2_SHEET_ID` at a **separate** spreadsheet that holds only those public tabs and no personal rows or other tabs. Do not publish a workbook that also contains personal trading data.
 
 ---
 
@@ -56,7 +55,7 @@ Several tables (`movers`, `price_move`) include `start_variance` and `end_varian
 | Positive `N` | Symmetric uncertainty window of `±N` seconds around the timestamp. Example: `300` (5 minutes) means the event occurred somewhere within 5 minutes before or after the recorded timestamp. |
 | Negative `-N` | Earlier-skewed offset window. The event occurred between `N` seconds *before* the timestamp and the timestamp itself. Example: `-300` means the event happened sometime in the 5 minutes leading up to `start_at`, not after. |
 
-**Import shorthand:** The v2 importer (`server/v2-sheet-importer.ts`) accepts human-readable duration strings during ingestion:
+**Import shorthand:** The v3 loader (`server/v3-sheet-loader.ts`) accepts human-readable duration strings during ingestion:
 - `30s`, `5m`, `1h`, `1d`, `2w` — seconds, minutes, hours, days, weeks
 - Optional sign prefix: `±1h`, `+5m`, `-30s`
 - Plain integers are treated as seconds

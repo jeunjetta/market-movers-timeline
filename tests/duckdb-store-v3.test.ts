@@ -175,11 +175,11 @@ describe('DuckDbStore on a v3 schema', () => {
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const port = (server.address() as { port: number }).port;
     const body = (await (await fetch(`http://127.0.0.1:${port}/api/health`)).json()) as {
-      db: { connected: boolean; v2Counts?: { links?: number; edges?: number; movers?: number } };
+      db: { connected: boolean; counts?: { links?: number; edges?: number; movers?: number } };
     };
     assert.equal(body.db.connected, true);
-    assert.equal(body.db.v2Counts?.edges, 0);
-    assert.equal(body.db.v2Counts?.movers, 0);
-    assert.equal(body.db.v2Counts?.links, undefined);
+    assert.equal(body.db.counts?.edges, 0);
+    assert.equal(body.db.counts?.movers, 0);
+    assert.equal(body.db.counts?.links, undefined);
   });
 });

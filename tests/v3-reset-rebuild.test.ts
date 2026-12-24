@@ -1,6 +1,6 @@
 /**
  * V3 reset-and-rebuild tests (#91). Local DuckDB only; MotherDuck is never contacted.
- * Privacy cases stay in tests/v2-sheet-importer.test.ts and are not rewritten here.
+ * Privacy cases stay in tests/privacy-guard.test.ts.
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

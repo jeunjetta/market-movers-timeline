@@ -3,6 +3,8 @@ import { describe, it } from 'node:test';
 import {
   barsFromColumnar,
   barsFromPricePoints,
+  barsThroughNow,
+  futureCarryForward,
   oneBarPerUtcHour,
   selectChartBars,
 } from '../src/lib/chart-bars.js';
@@ -92,6 +94,32 @@ describe('oneBarPerUtcHour', () => {
       { tsMs: T0, close: 45_000 },
       { tsMs: T0 + HOUR, close: 45_100 },
     ]);
+  });
+});
+
+describe('barsThroughNow', () => {
+  it('drops bars after now so the price line stops at the last real close', () => {
+    const bars = [
+      { tsMs: T0, close: 90_000 },
+      { tsMs: T0 + HOUR, close: 90_100 },
+      { tsMs: T0 + 3 * HOUR, close: 90_400 },
+    ];
+    assert.deepEqual(barsThroughNow(bars, T0 + HOUR), [
+      { tsMs: T0, close: 90_000 },
+      { tsMs: T0 + HOUR, close: 90_100 },
+    ]);
+    assert.deepEqual(barsThroughNow(bars, Number.NaN), bars);
+  });
+});
+
+describe('futureCarryForward', () => {
+  it('draws a flat dashed carry of the last close and never a projected path', () => {
+    assert.deepEqual(futureCarryForward({ tsMs: T0, close: 90_000 }, T0, T0 + 2 * HOUR), [
+      { tsMs: T0, close: 90_000 },
+      { tsMs: T0 + 2 * HOUR, close: 90_000 },
+    ]);
+    assert.deepEqual(futureCarryForward(undefined, T0, T0 + HOUR), []);
+    assert.deepEqual(futureCarryForward({ tsMs: T0, close: 90_000 }, T0, T0), []);
   });
 });
 

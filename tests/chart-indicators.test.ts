@@ -71,4 +71,22 @@ describe('volume histogram points', () => {
     assert.equal(hasVolumeBars([{ tsMs: 1, close: 10 }]), false);
     assert.equal(hasVolumeBars([{ tsMs: 1, close: 10, volume: 2 }]), true);
   });
+
+  it('treats all-null or all-zero volume as unavailable', () => {
+    assert.equal(hasVolumeBars([{ tsMs: 1, close: 10, volume: 0 }]), false);
+    assert.equal(
+      hasVolumeBars([
+        { tsMs: 1, close: 10 },
+        { tsMs: 2, close: 11, volume: 0 },
+      ]),
+      false
+    );
+    assert.equal(
+      hasVolumeBars([
+        { tsMs: 1, close: 10, volume: 0 },
+        { tsMs: 2, close: 11, volume: 4 },
+      ]),
+      true
+    );
+  });
 });

@@ -25,12 +25,11 @@ import { parseVarianceSeconds } from './duckdb-store.js';
 import {
   isPrivacyViolatingHeaders,
   isPrivacyViolatingRow,
-  parseCSV,
   publicInstitutionNamesFromActors,
   publicTickersFromActors,
-  V2SheetInputError,
   type PrivacyCheckOptions,
-} from './v2-sheet-importer.js';
+} from './privacy-guard.js';
+import { parseCSV, SheetInputError } from './sheet-csv.js';
 
 export const V3_TAB_NAMES = [
   'movers',
@@ -1646,7 +1645,7 @@ export async function fetchV3SheetTabs(
 ): Promise<Record<V3TabName, string>> {
   const id = sheetId.trim();
   if (!SHEET_ID_PATTERN.test(id)) {
-    throw new V2SheetInputError('Invalid sheet id. Expected 10-128 characters of letters, digits, "_" or "-".');
+    throw new SheetInputError('Invalid sheet id. Expected 10-128 characters of letters, digits, "_" or "-".');
   }
   const tabs = {} as Record<V3TabName, string>;
   for (const tab of V3_TAB_NAMES) {
@@ -1656,17 +1655,17 @@ export async function fetchV3SheetTabs(
       response = await fetchImpl(url);
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
-      throw new V2SheetInputError(`Failed to fetch tab "${tab}": ${reason}`);
+      throw new SheetInputError(`Failed to fetch tab "${tab}": ${reason}`);
     }
-    if (!response.ok) throw new V2SheetInputError(`Failed to fetch tab "${tab}": HTTP ${response.status}`);
+    if (!response.ok) throw new SheetInputError(`Failed to fetch tab "${tab}": HTTP ${response.status}`);
     const finalUrl = response.url ?? '';
     if (finalUrl && !finalUrl.startsWith('https://docs.google.com/')) {
-      throw new V2SheetInputError(`Tab "${tab}" redirected away from Google Sheets (sign-in or other host).`);
+      throw new SheetInputError(`Tab "${tab}" redirected away from Google Sheets (sign-in or other host).`);
     }
     const contentType = response.headers?.get('content-type') ?? '';
     const text = await response.text();
     if (isHtmlSignInBody(text, contentType)) {
-      throw new V2SheetInputError(
+      throw new SheetInputError(
         `Tab "${tab}" returned an HTML sign-in page. Sharing this spreadsheet for the CSV export exposes every tab. Use a separate spreadsheet that holds only the public v2 tabs, with no personal rows or other tabs (see #1).`
       );
     }
@@ -1750,7 +1749,7 @@ export async function loadV3Sheet(
     tabs = provided;
   } else {
     const sheetId = input.sheetId?.trim() ?? '';
-    if (!sheetId) throw new V2SheetInputError('Provide sheetId or tabs');
+    if (!sheetId) throw new SheetInputError('Provide sheetId or tabs');
     tabs = await fetchV3SheetTabs(sheetId, input.fetchImpl);
   }
   return loadV3Tabs(conn, csvTabsToData(tabs), { dryRun: input.dryRun === true, loadedAt: input.loadedAt });

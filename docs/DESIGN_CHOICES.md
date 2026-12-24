@@ -9,13 +9,13 @@ Browser (React 19 SPA)
   ├─ src/components/CausalGraphView.tsx — Interactive SVG architectural-card knowledge graph
   ├─ src/components/EventDetailPanel.tsx— Event dossier, local +/-5d BTC window, compare & link tools
   ├─ src/components/EventsLedgerView.tsx— Full sortable/filterable spreadsheet ledger
-  └─ src/components/ResearchAndAddModal.tsx — Online Gemini research, manual entry, CSV/XLSX import, feed sync
+  └─ src/components/ResearchAndAddModal.tsx — Online Gemini research and manual event proposals
           │  REST (/api/market/*) + Live SSE (/api/market/stream)
           ▼
 Node Full-Stack Server (server.ts → server/index.ts)
   ├─ server/site-dataset.ts       — Public timeline read: live v3 rows only (`/api/market/graph`, SSE init)
-  ├─ server/market-graph-store.ts — Operator JSON file (import, sync, reset). Not the public read.
-  ├─ server/seed-market-data.ts   — Multi-sheet XLSX/CSV ingestion, canonical entity profiles & causal edges
+  ├─ server/seed-market-data.ts   — Category normalisation for research, plus the retired seed workbook parser
+  ├─ server/sheet-csv.ts          — CSV parse used by the v3 loader and reset
   ├─ server/btc-price-feed.ts     — Real Coinbase Exchange BTC-USD candle fetcher + disk cache
   └─ server/market-research.ts    — Gemini web-grounded event research & extraction
 ```
@@ -61,8 +61,8 @@ Node Full-Stack Server (server.ts → server/index.ts)
 
 ### ADR-007: Live Real-Time Updates via SSE & File Watchers
 - **Context**: Dataset is updated frequently (daily spreadsheet edits, manual additions, AI research additions, or auto-sync feeds).
-- **Decision**: `MarketGraphStore` persists to `data/market_graph.json`, watches both `market_graph.json` and the attached spreadsheet with `fs.watch`, polls optional remote feed URLs, and broadcasts updates over Server-Sent Events (`GET /api/market/stream`).
-- **Consequences**: Open browser sessions update live without refreshing. *(Trade-off on Cloud Run: local disk is ephemeral across container restarts; see `docs/DEPLOYMENT.md` and `docs/TASKS.md`.)*
+- **Decision**: The public timeline is read from live v3 rows. `GET /api/market/stream` sends `init` on connect and `update` when a shared 60s re-read changes the dataset fingerprint. The JSON file store, spreadsheet watcher, and Auto-Sync Feed are removed (#123).
+- **Consequences**: Open browser sessions pick up a published v3 reload on the next stream poll. Visitor proposals stay in `pending_submissions` and do not change the published timeline.
 
 ### ADR-008: MotherDuck / DuckDB Persistence Layer
 - **Context**: The in-memory price cache and JSON file store (`data/market_graph.json`) do not scale for historical price bars or survive Cloud Run restarts. A durable, queryable store is needed for closed price bars, catalysts, verifications, and the causal knowledge graph.
@@ -140,5 +140,5 @@ Node Full-Stack Server (server.ts → server/index.ts)
 
 ### ADR-019: Chart header indicators and URL state
 - **Context**: #172 asks for SMA 50, EMA 20, a volume histogram, and URL persistence on the landing chart header, after ticker search and SMA 200 already shipped.
-- **Decision**: SMA 50 and SMA 200 are the arithmetic mean of the last N loaded daily closes. EMA 20 uses `k = 2 / (20 + 1)`, seeded with the SMA of the first 20 daily closes. Volume comes from Coinbase and Yahoo candles (`v` on `/api/market/prices`) and optional `price_bars.volume`. FRED yields have no volume, so the Volume toggle stays disabled. The histogram sits in a Lightweight Charts pane below price and uses muted blue-grey data colours. Price indicators hide while a percent overlay is on, matching SMA 200. The query string stores `ticker`, `indicators` (`sma50`, `ema20`, `sma200`, `volume`), `overlay` (`1`/`0` when the BTC overlay toggle is visible), and `range` when Filters Range is not `all`. `?event=` is unchanged. Reader changes `pushState`; landing auto-select still `replaceState`. A landing entry that does not follow the auto-selected event records the chart ticker, including `BTC-USD`, so Back restores that series instead of the event ticker. Back/forward read the query string. A URL `ticker` that differs from the deep-linked event ticker does not follow that event, which is how Filters Asset keeps overriding `?event=` after reload. A history ticker with no price bars falls back to the selected event ticker, or to BTC-USD.
-- **Consequences**: Existing databases add `price_bars.volume` with `ADD COLUMN IF NOT EXISTS`. Historical stored bars without volume leave the Volume toggle disabled until a later upstream fetch writes volume.
+- **Decision**: SMA 50 and SMA 200 are the arithmetic mean of the last N loaded daily closes. EMA 20 uses `k = 2 / (20 + 1)`, seeded with the SMA of the first 20 daily closes. Volume comes from Coinbase and Yahoo candles (`v` on `/api/market/prices`) and optional `price_bars.volume`. FRED yields have no volume. The Volume toggle is hidden when every loaded bar has null or zero volume, and it stays available when at least one bar has a non-zero volume. The histogram sits in a Lightweight Charts pane below price and uses muted blue-grey data colours. SMA and EMA stay drawn while a percent overlay is on, rebased to the same percent axis as the primary series. The query string stores `ticker`, `indicators` (`sma50`, `ema20`, `sma200`, `volume`), `overlay` (`1`/`0` when the BTC overlay toggle is visible), and `range` when Filters Range is not `all`. `?event=` is unchanged. Reader changes `pushState`; landing auto-select still `replaceState`. A landing entry that does not follow the auto-selected event records the chart ticker, including `BTC-USD`, so Back restores that series instead of the event ticker. Back/forward read the query string. A URL `ticker` that differs from the deep-linked event ticker does not follow that event, which is how Filters Asset keeps overriding `?event=` after reload. A history ticker with no price bars falls back to the selected event ticker, or to BTC-USD.
+- **Consequences**: Existing databases add `price_bars.volume` with `ADD COLUMN IF NOT EXISTS`. Historical stored bars without volume hide the Volume toggle until a later upstream fetch writes a non-zero volume. There is no volume backfill.

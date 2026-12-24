@@ -2,13 +2,10 @@ import React, { useState } from 'react';
 import {
   Check,
   ExternalLink,
-  FileSpreadsheet,
   Globe,
   Loader2,
   Plus,
-  RefreshCw,
   Search,
-  Upload,
   X,
 } from 'lucide-react';
 import {
@@ -22,20 +19,18 @@ import {
   type MarketEventCategory,
   type MarketEventNode,
   type SearchEventCandidate,
-  type SyncConfig,
   type WebResearchResult,
 } from '../types/market-graph';
 import { authorizedJsonHeaders, visitorWriteErrorMessage } from '../lib/api-auth';
 import { eventTitleTooltip } from '../lib/event-title';
 import { formatBtcPrice, formatPct } from '../lib/graph-analytics';
 
-export type ModalTab = 'research' | 'manual' | 'sync';
+export type ModalTab = 'research' | 'manual';
 
 export interface ResearchAndAddModalProps {
   open: boolean;
   initialTab: ModalTab;
   existingEvents: readonly MarketEventNode[];
-  syncConfig: SyncConfig;
   onClose: () => void;
   onAddEvent: (payload: {
     title: string;
@@ -61,14 +56,6 @@ export interface ResearchAndAddModalProps {
       label: string;
     }[];
   }) => Promise<void>;
-  onUploadFile: (file: File, replaceExisting: boolean) => Promise<{
-    addedEvents: number;
-    addedEdges: number;
-    addedPrices: number;
-    addedEntityRelations: number;
-  }>;
-  onConfigureFeed: (feedUrl: string | null, autoRefreshMinutes: number) => Promise<void>;
-  onSyncNow: () => Promise<void>;
 }
 
 const EXAMPLE_QUERIES = [
@@ -82,12 +69,8 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
   open,
   initialTab,
   existingEvents,
-  syncConfig,
   onClose,
   onAddEvent,
-  onUploadFile,
-  onConfigureFeed,
-  onSyncNow,
 }) => {
   const [tab, setTab] = useState<ModalTab>(initialTab);
 
@@ -119,15 +102,6 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
   );
   const [savingManual, setSavingManual] = useState(false);
   const [manualError, setManualError] = useState<string | null>(null);
-
-  // Sync / Spreadsheet tab state
-  const [replaceExisting, setReplaceExisting] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  const [uploadNotice, setUploadNotice] = useState<string | null>(null);
-  const [feedUrl, setFeedUrl] = useState(syncConfig.feedUrl ?? '');
-  const [refreshMins, setRefreshMins] = useState(syncConfig.autoRefreshMinutes || 60);
-  const [syncingFeed, setSyncingFeed] = useState(false);
-  const [syncNotice, setSyncNotice] = useState<string | null>(null);
 
   React.useEffect(() => {
     if (open) setTab(initialTab);
@@ -247,23 +221,6 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
     }
   };
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploading(true);
-    setUploadNotice(null);
-    try {
-      const stats = await onUploadFile(file, replaceExisting);
-      setUploadNotice(
-        `Imported ${stats.addedEvents} events, ${stats.addedEdges} causal links, ${stats.addedEntityRelations} entity/org relations, and ${stats.addedPrices} BTC price points.`
-      );
-    } catch (err) {
-      setUploadNotice(err instanceof Error ? err.message : 'Import failed.');
-    } finally {
-      setUploading(false);
-    }
-  };
-
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-inset/80 backdrop-blur-xs p-4">
       <div className="w-full max-w-2xl bg-surface border border-line rounded-xl shadow-xl overflow-hidden flex flex-col max-h-[88vh]">
@@ -289,16 +246,6 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
             >
               <Plus className="w-3.5 h-3.5" />
               Add Event
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('sync')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
-                tab === 'sync' ? 'bg-surface text-ink shadow-xs' : 'text-muted'
-              }`}
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5" />
-              Import & Auto-Sync
             </button>
           </div>
           <button
@@ -725,121 +672,6 @@ export const ResearchAndAddModal: React.FC<ResearchAndAddModalProps> = ({
                 </button>
               </div>
             </form>
-          )}
-
-          {/* TAB 3: MULTI-SHEET SPREADSHEET IMPORT & DAILY AUTO-SYNC */}
-          {tab === 'sync' && (
-            <div className="space-y-5">
-              <div className="p-4 rounded-lg border border-line bg-inset space-y-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <h3 className="text-sm font-semibold text-ink">
-                      Import Multi-Sheet Workbook (.xlsx / .csv / .json)
-                    </h3>
-                    <p className="text-xs text-muted mt-0.5">
-                      Automatically reads Events, BTC Prices, Causal Links, and Players /
-                      Organisations / Acquaintances sheets. Changes broadcast live to all viewers.
-                    </p>
-                  </div>
-                </div>
-
-                <label className="flex items-center gap-2 text-xs text-ink">
-                  <input
-                    type="checkbox"
-                    checked={replaceExisting}
-                    onChange={(e) => setReplaceExisting(e.target.checked)}
-                    className="rounded border-line"
-                  />
-                  Replace current dataset instead of merging new rows
-                </label>
-
-                <label className="flex items-center justify-center gap-2 px-4 py-3 border-2 border-dashed border-line rounded-lg bg-surface hover:border-brand-border cursor-pointer text-xs font-medium text-ink">
-                  {uploading ? (
-                    <Loader2 className="w-4 h-4 animate-spin text-link" />
-                  ) : (
-                    <Upload className="w-4 h-4 text-link" />
-                  )}
-                  <span>{uploading ? 'Parsing workbook...' : 'Choose .xlsx, .csv, or .json file'}</span>
-                  <input
-                    type="file"
-                    accept=".xlsx,.xls,.csv,.json"
-                    onChange={handleFileChange}
-                    className="hidden"
-                  />
-                </label>
-
-                {uploadNotice && (
-                  <p className="text-xs text-link font-medium">{uploadNotice}</p>
-                )}
-              </div>
-
-              <div className="p-4 rounded-lg border border-line bg-surface space-y-3">
-                <h3 className="text-sm font-semibold text-ink">
-                  Automatic Daily Feed Sync (Google Sheets CSV / JSON URL)
-                </h3>
-                <p className="text-xs text-muted">
-                  Point to a published Google Sheets CSV export URL or JSON endpoint. The server
-                  re-ingests updates automatically and pushes live updates to the site.
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  <input
-                    type="url"
-                    value={feedUrl}
-                    onChange={(e) => setFeedUrl(e.target.value)}
-                    placeholder="https://docs.google.com/spreadsheets/d/.../export?format=csv"
-                    className="sm:col-span-2 px-3 py-2 text-xs border border-line rounded-lg"
-                  />
-                  <select
-                    value={refreshMins}
-                    onChange={(e) => setRefreshMins(Number(e.target.value))}
-                    className="px-2.5 py-2 text-xs border border-line rounded-lg bg-surface"
-                  >
-                    <option value={15}>Every 15 min</option>
-                    <option value={60}>Every hour</option>
-                    <option value={360}>Every 6 hours</option>
-                    <option value={1440}>Daily (24h)</option>
-                  </select>
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <span className="text-[11px] font-mono text-muted">
-                    Active source: {syncConfig.sourceName}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={syncingFeed}
-                      onClick={async () => {
-                        setSyncingFeed(true);
-                        setSyncNotice(null);
-                        try {
-                          const trimmed = feedUrl.trim() || null;
-                          await onConfigureFeed(trimmed, refreshMins);
-                          if (trimmed) {
-                            await onSyncNow();
-                            setSyncNotice('Feed saved and synced.');
-                          } else {
-                            setSyncNotice('Auto-sync feed cleared.');
-                          }
-                        } catch (err) {
-                          setSyncNotice(err instanceof Error ? err.message : 'Feed sync failed.');
-                        } finally {
-                          setSyncingFeed(false);
-                        }
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-brand text-white border border-brand-border rounded-lg hover:bg-brand-hover disabled:bg-raised disabled:text-muted disabled:border-line"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${syncingFeed ? 'animate-spin' : ''}`} />
-                      Save & Sync Now
-                    </button>
-                  </div>
-                </div>
-                {(syncNotice || syncConfig.lastSyncMessage) && (
-                  <p className="text-xs text-link font-medium">
-                    {syncNotice ?? syncConfig.lastSyncMessage}
-                  </p>
-                )}
-              </div>
-            </div>
           )}
         </div>
       </div>

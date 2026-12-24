@@ -32,7 +32,7 @@ async function openChart(page: Page, path = '/') {
   await expect(page.locator('canvas').first()).toBeVisible();
 }
 
-function dailySeries(ticker: string, count: number, withVolume: boolean) {
+function dailySeries(ticker: string, count: number, withVolume: boolean, zeroVolume = false) {
   const day = 86_400_000;
   const end = Date.now();
   const t: number[] = [];
@@ -41,7 +41,7 @@ function dailySeries(ticker: string, count: number, withVolume: boolean) {
   for (let i = 0; i < count; i += 1) {
     t.push(end - (count - i) * day);
     c.push(100 + i);
-    v.push(1_000 + i);
+    v.push(zeroVolume ? 0 : 1_000 + i);
   }
   return {
     ticker,
@@ -60,7 +60,7 @@ function dailySeries(ticker: string, count: number, withVolume: boolean) {
   };
 }
 
-async function mockDailyBars(page: Page, count: number, withVolume: boolean) {
+async function mockDailyBars(page: Page, count: number, withVolume: boolean, zeroVolume = false) {
   await page.route('**/api/market/prices?**', async (route) => {
     const url = new URL(route.request().url());
     const ticker = url.searchParams.get('tickers') ?? 'BTC-USD';
@@ -69,7 +69,7 @@ async function mockDailyBars(page: Page, count: number, withVolume: boolean) {
         await route.continue();
         return;
       }
-      const hourly = dailySeries(ticker, 24, true);
+      const hourly = dailySeries(ticker, 24, true, zeroVolume);
       hourly.interval = '1h';
       await route.fulfill({
         status: 200,
@@ -93,7 +93,7 @@ async function mockDailyBars(page: Page, count: number, withVolume: boolean) {
         interval: '1d',
         from: new Date().toISOString(),
         to: new Date().toISOString(),
-        series: [dailySeries(ticker, count, withVolume)],
+        series: [dailySeries(ticker, count, withVolume, zeroVolume)],
         errors: [],
       }),
     });
@@ -150,6 +150,30 @@ test('indicator toggles write the URL and back/forward restore them', async ({ p
 
   await page.goForward();
   await expect(chartCanvas(page)).toHaveAttribute('data-ema20', '20');
+});
+
+test('overlay on still draws SMA and EMA on the percent chart', async ({ page }) => {
+  await page.clock.install({ time: E2E_CLOCK_MS });
+  await mockDailyBars(page, 200, true);
+  await openChart(page, '/?event=m-hubg');
+  await expect(chartCanvas(page)).toHaveAttribute('data-ticker', 'HUBG');
+  await expect(chartHeader(page).getByRole('button', { name: 'BTC overlay' })).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
+  await expect(chartCanvas(page)).toHaveAttribute('data-indexed', 'true');
+  await chartHeader(page).getByRole('button', { name: 'SMA 50' }).click();
+  await chartHeader(page).getByRole('button', { name: 'EMA 20' }).click();
+  await expect(chartCanvas(page)).toHaveAttribute('data-sma50', '50');
+  await expect(chartCanvas(page)).toHaveAttribute('data-ema20', '20');
+  await expect(chartCanvas(page)).toHaveAttribute('data-overlay', 'BTC-USD');
+});
+
+test('hides the Volume toggle when every loaded bar has null or zero volume', async ({ page }) => {
+  await mockDailyBars(page, 200, true, true);
+  await openChart(page);
+  await expect(chartHeader(page).getByRole('button', { name: 'Volume' })).toHaveCount(0);
+  await expect(chartCanvas(page)).toHaveAttribute('data-volume', 'off');
 });
 
 test('BTC overlay toggle keeps SMA, EMA, and Volume available on a stock event', async ({

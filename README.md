@@ -80,7 +80,7 @@ Names only. Never commit `.env` files or keys.
 | `MOTHERDUCK_DB` | MotherDuck database name. Default `market-movers-db`. |
 | `DUCKDB_PATH` | Local DuckDB file or `:memory:`. Always wins over `MOTHERDUCK_TOKEN`. Unset locally and in CI, which then use in-memory DuckDB. |
 | `MMT_ALLOW_PROD` | Set to `1` only when a non-Cloud-Run process must reach MotherDuck. |
-| `V2_SHEET_ID` | Public spreadsheet id for `npm run import:v2` and `npm run reset:v3` when `--sheet-id` is omitted. Must be a separate spreadsheet with only the public tabs (#1). |
+| `V2_SHEET_ID` | Public spreadsheet id for `npm run reset:v3` when `--sheet-id` is omitted. Must be a separate spreadsheet with only the public tabs (#1). |
 | `VITE_CLERK_PUBLISHABLE_KEY` | Public Clerk key for the browser. |
 | `CLERK_PUBLISHABLE_KEY` | Optional runtime alias for the same public key. |
 | `CLERK_SECRET_KEY` | Server-only Clerk key. Secret Manager on Cloud Run. |

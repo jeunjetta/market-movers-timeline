@@ -669,27 +669,23 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                 {item.label}
               </button>
             ))}
-            <button
-              type="button"
-              aria-pressed={activeIndicators.volume && volumeAvailable}
-              aria-disabled={!volumeAvailable}
-              disabled={!volumeAvailable}
-              title={
-                volumeAvailable
-                  ? 'Toggle the volume histogram'
-                  : 'Needs volume on the loaded bars'
-              }
-              onClick={() =>
-                setIndicators({ ...activeIndicators, volume: !activeIndicators.volume })
-              }
-              className={`whitespace-nowrap rounded-md border px-2 py-1 text-[11px] font-medium ${
-                activeIndicators.volume && volumeAvailable
-                  ? 'border-brand-border bg-brand text-white'
-                  : 'border-line bg-surface text-muted disabled:opacity-60'
-              }`}
-            >
-              Volume
-            </button>
+            {volumeAvailable ? (
+              <button
+                type="button"
+                aria-pressed={activeIndicators.volume}
+                title="Toggle the volume histogram"
+                onClick={() =>
+                  setIndicators({ ...activeIndicators, volume: !activeIndicators.volume })
+                }
+                className={`whitespace-nowrap rounded-md border px-2 py-1 text-[11px] font-medium ${
+                  activeIndicators.volume
+                    ? 'border-brand-border bg-brand text-white'
+                    : 'border-line bg-surface text-muted'
+                }`}
+              >
+                Volume
+              </button>
+            ) : null}
           </div>
           <PriceChart
             events={chartEvents}

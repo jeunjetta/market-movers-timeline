@@ -731,72 +731,6 @@ export default function App() {
     setActionNotice('Comment submitted for review.');
   };
 
-  const handleUploadFile = async (file: File, replaceExisting: boolean) => {
-    const buffer = await file.arrayBuffer();
-    const bytes = new Uint8Array(buffer);
-    let binary = '';
-    for (let i = 0; i < bytes.length; i++) {
-      binary += String.fromCharCode(bytes[i]!);
-    }
-    const base64 = btoa(binary);
-
-    const res = await fetch('/api/market/import', {
-      method: 'POST',
-      headers: await authorizedJsonHeaders(),
-      body: JSON.stringify({
-        filename: file.name,
-        contentBase64: base64,
-        replaceExisting,
-      }),
-    });
-    const json = await res.json();
-    if (!res.ok) {
-      throw new Error(visitorWriteErrorMessage(res.status, json.error || 'Import failed'));
-    }
-    if (json.dataset) setDataset(json.dataset as MarketGraphDataset);
-    return {
-      addedEvents: Number(json.addedEvents ?? 0),
-      addedEdges: Number(json.addedEdges ?? 0),
-      addedPrices: Number(json.addedPrices ?? 0),
-      addedEntityRelations: Number(json.addedEntityRelations ?? 0),
-    };
-  };
-
-  const handleConfigureFeed = async (feedUrl: string | null, autoRefreshMinutes: number) => {
-    const res = await fetch('/api/market/sync-config', {
-      method: 'POST',
-      headers: await authorizedJsonHeaders(),
-      body: JSON.stringify({ feedUrl, autoRefreshMinutes }),
-    });
-    const json = await res.json();
-    if (!res.ok) {
-      throw new Error(
-        visitorWriteErrorMessage(
-          res.status,
-          typeof json.error === 'string' ? json.error : 'Failed to save feed settings.'
-        )
-      );
-    }
-    if (json.dataset) setDataset(json.dataset as MarketGraphDataset);
-  };
-
-  const handleSyncNow = async () => {
-    const res = await fetch('/api/market/sync-now', {
-      method: 'POST',
-      headers: await authorizedJsonHeaders(),
-    });
-    const json = await res.json();
-    if (!res.ok) {
-      throw new Error(
-        visitorWriteErrorMessage(
-          res.status,
-          typeof json.error === 'string' ? json.error : 'Feed sync failed.'
-        )
-      );
-    }
-    if (json.dataset) setDataset(json.dataset as MarketGraphDataset);
-  };
-
   return (
     <div className="min-h-screen bg-chrome text-ink flex flex-col">
       <VisitorMutationBridge onChange={onMutationAccess} />
@@ -1202,18 +1136,14 @@ export default function App() {
         )}
       </main>
 
-      {/* Research, Manual Add, and Multi-Sheet Sync Modal */}
+      {/* Research and Manual Add Modal */}
       {dataset && (
         <ResearchAndAddModal
           open={modalOpen}
           initialTab={modalTab}
           existingEvents={dataset.events}
-          syncConfig={dataset.sync}
           onClose={() => setModalOpen(false)}
           onAddEvent={handleAddEvent}
-          onUploadFile={handleUploadFile}
-          onConfigureFeed={handleConfigureFeed}
-          onSyncNow={handleSyncNow}
         />
       )}
     </div>

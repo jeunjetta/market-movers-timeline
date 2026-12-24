@@ -297,12 +297,12 @@ describe('public v3 live-row reads', () => {
 
     const healthBody = await (await fetch(`${base}/api/health`)).text();
     const health = JSON.parse(healthBody) as {
-      db: { v2Counts?: { movers?: number; verified?: number; edges?: number; links?: number } };
+      db: { counts?: { movers?: number; verified?: number; edges?: number; links?: number } };
     };
-    assert.equal(health.db.v2Counts?.movers, 1);
-    assert.equal(health.db.v2Counts?.verified, 1);
-    assert.equal(health.db.v2Counts?.edges, 1);
-    assert.equal(health.db.v2Counts?.links, undefined);
+    assert.equal(health.db.counts?.movers, 1);
+    assert.equal(health.db.counts?.verified, 1);
+    assert.equal(health.db.counts?.edges, 1);
+    assert.equal(health.db.counts?.links, undefined);
     assert.equal(healthBody.includes('staging_note'), false);
     assert.equal(healthBody.includes('submitter_email'), false);
     assert.equal(healthBody.includes('visitor@example.com'), false);

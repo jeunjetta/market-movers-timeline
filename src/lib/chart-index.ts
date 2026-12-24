@@ -75,3 +75,25 @@ export function rebaseSeriesToPercentChange(
 export function shouldIndexOverlay(seriesCount: number): boolean {
   return seriesCount >= 2;
 }
+
+/**
+ * Convert indicator values onto the same percent axis as the primary series.
+ * The base is the primary series carry-forward close, not the indicator's own
+ * first print, so SMA / EMA stay aligned with the plotted price line.
+ */
+export function rebaseIndicatorToPercentChange(
+  points: readonly { tsMs: number; value: number }[],
+  primary: PriceSeriesLike,
+  windowStartMs: number,
+  windowEndMs: number
+): IndexedPoint[] {
+  const base = findRebaseBase(primary, windowStartMs, windowEndMs, 'percent');
+  if (!base) return [];
+  const out: IndexedPoint[] = [];
+  for (const point of points) {
+    if (!Number.isFinite(point.tsMs) || !Number.isFinite(point.value)) continue;
+    if (point.tsMs < windowStartMs || point.tsMs > windowEndMs) continue;
+    out.push({ tsMs: point.tsMs, value: (point.value / base.value - 1) * 100 });
+  }
+  return out;
+}

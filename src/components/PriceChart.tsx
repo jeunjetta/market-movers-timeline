@@ -2,7 +2,11 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { MarketEventNode, PricePoint } from '../types/market-graph';
 import type { MarketPricesResponse, PriceSeries } from '../types/price-series';
 import { barsFromColumnar, barsFromPricePoints, selectChartBars, type ChartBar } from '../lib/chart-bars';
-import { rebaseSeriesToPercentChange, shouldIndexOverlay } from '../lib/chart-index';
+import {
+  rebaseIndicatorToPercentChange,
+  rebaseSeriesToPercentChange,
+  shouldIndexOverlay,
+} from '../lib/chart-index';
 import {
   eventChartLabel,
   mapEventsToChartGraphics,
@@ -336,19 +340,18 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     }
     return extra;
   }, [overlays, overlayWanted, btcOverlayBars]);
-  const hidePriceIndicators = plottedOverlays.length > 0;
   const smaPoints = useMemo(() => {
-    if (!showSma200 || !daily || hidePriceIndicators) return [];
+    if (!showSma200 || !daily) return [];
     return simpleMovingAverage(daily, SMA_200_PERIOD);
-  }, [showSma200, daily, hidePriceIndicators]);
+  }, [showSma200, daily]);
   const sma50Points = useMemo(() => {
-    if (!showSma50 || !daily || hidePriceIndicators) return [];
+    if (!showSma50 || !daily) return [];
     return simpleMovingAverage(daily, SMA_50_PERIOD);
-  }, [showSma50, daily, hidePriceIndicators]);
+  }, [showSma50, daily]);
   const emaPoints = useMemo(() => {
-    if (!showEma20 || !daily || hidePriceIndicators) return [];
+    if (!showEma20 || !daily) return [];
     return exponentialMovingAverage(daily, EMA_20_PERIOD);
-  }, [showEma20, daily, hidePriceIndicators]);
+  }, [showEma20, daily]);
   const volumePoints = useMemo(() => {
     if (!showVolume) return [];
     return volumeHistogram(selected.bars);
@@ -359,8 +362,8 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   }, [daily]);
 
   useEffect(() => {
-    onVolumeAvailableRef.current?.(hasVolumeBars(selected.bars) || hasVolumeBars(daily ?? []) || hasVolumeBars(hourly ?? []));
-  }, [selected.bars, daily, hourly]);
+    onVolumeAvailableRef.current?.(hasVolumeBars(selected.bars));
+  }, [selected.bars]);
 
   const indexed = shouldIndexOverlay(1 + plottedOverlays.length);
   indexedRef.current = indexed;
@@ -381,6 +384,33 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       windowMaxMs
     ).points;
   }, [indexed, plottedOverlays, windowMinMs, windowMaxMs]);
+  const plottedSmaPoints = useMemo(() => {
+    if (!indexed) return smaPoints;
+    return rebaseIndicatorToPercentChange(
+      smaPoints,
+      { t: selected.bars.map((bar) => bar.tsMs), c: selected.bars.map((bar) => bar.close) },
+      windowMinMs,
+      windowMaxMs
+    );
+  }, [indexed, smaPoints, selected.bars, windowMinMs, windowMaxMs]);
+  const plottedSma50Points = useMemo(() => {
+    if (!indexed) return sma50Points;
+    return rebaseIndicatorToPercentChange(
+      sma50Points,
+      { t: selected.bars.map((bar) => bar.tsMs), c: selected.bars.map((bar) => bar.close) },
+      windowMinMs,
+      windowMaxMs
+    );
+  }, [indexed, sma50Points, selected.bars, windowMinMs, windowMaxMs]);
+  const plottedEmaPoints = useMemo(() => {
+    if (!indexed) return emaPoints;
+    return rebaseIndicatorToPercentChange(
+      emaPoints,
+      { t: selected.bars.map((bar) => bar.tsMs), c: selected.bars.map((bar) => bar.close) },
+      windowMinMs,
+      windowMaxMs
+    );
+  }, [indexed, emaPoints, selected.bars, windowMinMs, windowMaxMs]);
   const mainPoints = useMemo(() => {
     const priced = indexed
       ? mainPercent.map((point) => ({ time: toUnix(point.tsMs), value: point.value }))
@@ -696,16 +726,16 @@ export const PriceChart: React.FC<PriceChartProps> = ({
         line.setData(points.map((point) => ({ time: toUnix(point.tsMs), value: point.value })));
         ref.current = line;
       };
-      addLine(sma50Points, SMA_50_LINE, 'SMA 50', sma50SeriesRef);
-      addLine(emaPoints, EMA_LINE, 'EMA 20', emaSeriesRef);
-      addLine(smaPoints, SMA_LINE, 'SMA 200', smaSeriesRef);
+      addLine(plottedSma50Points, SMA_50_LINE, 'SMA 50', sma50SeriesRef);
+      addLine(plottedEmaPoints, EMA_LINE, 'EMA 20', emaSeriesRef);
+      addLine(plottedSmaPoints, SMA_LINE, 'SMA 200', smaSeriesRef);
       // Adding or removing an indicator series drops the catalyst dots unless they are set again.
       applySeriesMarkers();
     });
     return () => {
       cancelled = true;
     };
-  }, [ready, chartEpoch, smaPoints, sma50Points, emaPoints]);
+  }, [ready, chartEpoch, plottedSmaPoints, plottedSma50Points, plottedEmaPoints]);
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -1016,9 +1046,9 @@ export const PriceChart: React.FC<PriceChartProps> = ({
             : ''
         }
         data-ticker={ticker}
-        data-sma={smaPoints.length > 0 ? '200' : 'off'}
-        data-sma50={sma50Points.length > 0 ? '50' : 'off'}
-        data-ema20={emaPoints.length > 0 ? '20' : 'off'}
+        data-sma={plottedSmaPoints.length > 0 ? '200' : 'off'}
+        data-sma50={plottedSma50Points.length > 0 ? '50' : 'off'}
+        data-ema20={plottedEmaPoints.length > 0 ? '20' : 'off'}
         data-volume={volumePoints.length > 0 ? 'on' : 'off'}
         data-series-markers={graphics.markers.length}
         data-daily-bars={daily?.length ?? 0}

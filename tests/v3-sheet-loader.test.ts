@@ -1,6 +1,6 @@
 /**
  * V3 loader tests: CSV tabs into db/schema-v3.sql on in-memory DuckDB.
- * Privacy cases stay in tests/v2-sheet-importer.test.ts and are not rewritten here.
+ * Privacy cases stay in tests/privacy-guard.test.ts.
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -22,7 +22,7 @@ import {
   type V3SqlConnection,
   type V3TabData,
 } from '../server/v3-sheet-loader.js';
-import { V2SheetInputError } from '../server/v2-sheet-importer.js';
+import { SheetInputError } from '../server/sheet-csv.js';
 import { evaluatePrivacyContent } from '../server/privacy-guard.js';
 
 type MemoryDb = {
@@ -875,7 +875,7 @@ describe('v3 sheet fetch', () => {
   });
 
   it('rejects a bad sheet id', async () => {
-    await assert.rejects(fetchV3SheetTabs('short'), V2SheetInputError);
+    await assert.rejects(fetchV3SheetTabs('short'), SheetInputError);
   });
 });
 

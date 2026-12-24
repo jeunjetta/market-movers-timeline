@@ -18,7 +18,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DuckDBInstance, listValue, type DuckDBConnection } from '@duckdb/node-api';
 import { PRICE_BARS_DDL, redactSecrets } from './duckdb-store.js';
-import { parseCSV } from './v2-sheet-importer.js';
+import { parseCSV } from './sheet-csv.js';
 import {
   applyV3Schema,
   cascadeHardDelete,

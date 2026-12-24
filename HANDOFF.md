@@ -103,9 +103,9 @@ Labels on many issues are empty. Priority below follows the labels that exist, t
 
 ### Persistence, auth, and older backlog
 
-- #47 DuckDB / MotherDuck persistence layer. Public v3 reads and `price_bars` are live. Remaining notes on the issue include delta fetch of the open tail.
-- #48 Clerk visitor auth. Implementation is on `main`; the issue is still open.
-- #27 Add authentication to mutating `/api/market/*` endpoints. Overlaps #48.
+- #47 DuckDB / MotherDuck persistence layer. Closed by the current PR once merged: closed bars stay in DuckDB / MotherDuck, the open tail is fetched as a delta, and `/api/health` reports `db.counts`.
+- #48 Clerk visitor auth. Closed by the current PR once merged: public reads stay open, visitor writes queue in `pending_submissions`, and unauthenticated mutations return HTTP 401.
+- #27 Add authentication to mutating `/api/market/*` endpoints. Closed by the current PR once merged. The retired JSON import, sync, and reset routes return HTTP 404.
 - #20 Durable storage for in-app events (and later likes/comments).
 - #19 Sync source URL resets on Cloud Run restart: persist it.
 - #17 Admin columns (Added by / Checked by / Added-updated NY time) and a four-eyes gate on data push.

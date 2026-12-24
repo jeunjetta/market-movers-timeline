@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import type { DisplayTimezone, MarketEventNode } from '../types/market-graph';
-import { formatEventTime } from '../lib/graph-analytics';
 import { moverLongText, moverShortText, moverTextCanExpand } from '../lib/mover-text';
 import { moverExpandKeyDown } from './ExpandableMoverText';
 import {
@@ -10,7 +9,7 @@ import {
   clampEventPanelHeight,
   clampEventPanelWidth,
   compactEventRowLabel,
-  compactEventTime,
+  compactEventRowTime,
   eventPanelIsNarrow,
   eventPanelTicker,
 } from '../lib/event-panel';
@@ -168,8 +167,7 @@ export const EventSidePanel: React.FC<EventSidePanelProps> = ({
             const expanded = expandedIds.has(event.id);
             const canExpand = moverTextCanExpand(event);
             const selected = event.id === selectedEventId;
-            const timeLabel =
-              timezone === 'ET' ? compactEventTime(event.timestampMs) : formatEventTime(event, timezone);
+            const timeLabel = compactEventRowTime(event, timezone);
             const activate = () => {
               onSelectEvent(event.id);
               if (canExpand) toggleExpanded(event.id);
@@ -183,7 +181,7 @@ export const EventSidePanel: React.FC<EventSidePanelProps> = ({
                   data-compact={expanded ? 'false' : 'true'}
                   aria-expanded={canExpand ? expanded : undefined}
                   aria-pressed={selected}
-                  title={compactEventRowLabel(event)}
+                  title={compactEventRowLabel(event, timezone)}
                   onClick={activate}
                   onKeyDown={(keyEvent) => moverExpandKeyDown(keyEvent, activate)}
                   className={`flex w-full min-w-0 flex-col items-stretch px-2 py-1 text-left ${

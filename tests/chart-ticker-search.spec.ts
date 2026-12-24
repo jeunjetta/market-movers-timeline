@@ -61,7 +61,6 @@ test('search, ticker switch, and clear keep the chart on the chosen series', asy
   await chartSearch(page).fill('NVDA');
   await expectTicker(page, 'NVDA');
   await expect(page.getByRole('heading', { name: 'NVIDIA (NVDA) Trend & Market Movers' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'NVIDIA (NVDA) Trend & Market Movers' })).toBeVisible();
   expect(Math.abs(Number(await chartCanvas(page).getAttribute('data-min-ms')) - landingMin)).toBeLessThan(5_000);
   expect(Math.abs(Number(await chartCanvas(page).getAttribute('data-max-ms')) - landingMax)).toBeLessThan(5_000);
   await expect(page.getByRole('application')).toHaveAttribute('aria-label', /NVDA\) price chart/);

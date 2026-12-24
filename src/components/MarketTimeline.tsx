@@ -26,7 +26,6 @@ import {
   formatPct,
   eventEasternDate,
   formatShortDate,
-  interpolateBtcPrice,
   type SignalFilterMode,
 } from '../lib/graph-analytics';
 import { ET_ZONE } from '../lib/et-ticks';
@@ -106,20 +105,6 @@ export interface MarketTimelineProps {
   overlayBtc?: boolean;
 }
 
-function nicePriceTicks(minVal: number, maxVal: number): number[] {
-  const span = Math.max(1000, maxVal - minVal);
-  const rawStep = span / 5;
-  const niceSteps = [1000, 2000, 2500, 5000, 10000, 20000];
-  const step = niceSteps.find((s) => s >= rawStep) ?? 10000;
-  const start = Math.floor(minVal / step) * step;
-  const end = Math.ceil(maxVal / step) * step;
-  const ticks: number[] = [];
-  for (let v = start; v <= end + 1; v += step) {
-    ticks.push(v);
-  }
-  return ticks;
-}
-
 export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   events,
   listEvents,
@@ -190,20 +175,6 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   const [moveHorizon, setMoveHorizon] = useState<'24h' | '1h'>('24h');
   const [showKeyCallouts, setShowKeyCallouts] = useState<boolean>(true);
   const [showCurveMarkers, setShowCurveMarkers] = useState<boolean>(true);
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const [width, setWidth] = useState<number>(880);
-
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const sync = () => {
-      if (el.clientWidth > 220) setWidth(el.clientWidth);
-    };
-    sync();
-    const ro = new ResizeObserver(sync);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
 
   // Dynamically track the latest real Coinbase candle timestamp so Live BTC never falls behind
   const liveCutoffMs = useMemo(() => {
@@ -287,11 +258,6 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     [prices, minMs, maxMs]
   );
 
-  const visibleEvents = useMemo(
-    () => events.filter((e) => e.timestampMs >= minMs && e.timestampMs <= maxMs),
-    [events, minMs, maxMs]
-  );
-
   const isFutureOnlyWindow = visiblePrices.length === 0;
   const isModifiedView = customWindow !== null || searchQuery.trim().length > 0;
 
@@ -313,40 +279,6 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
 
     setCustomWindow(next);
   };
-
-  // Chart layout geometry
-  const pricePanelH = compact ? 240 : 296;
-  const margin = { top: 34, right: 20, bottom: 32, left: 62 };
-  const innerW = Math.max(240, width - margin.left - margin.right);
-
-  const xScale = (ms: number): number => {
-    if (maxMs <= minMs) return margin.left;
-    return margin.left + ((ms - minMs) / (maxMs - minMs)) * innerW;
-  };
-
-  const yPrice = (val: number) => {
-    const vals = visiblePrices.map((p) => p.btc).filter((v) => v > 0);
-    const rawMin = vals.length > 0 ? Math.min(...vals) : 40000;
-    const rawMax = vals.length > 0 ? Math.max(...vals) : 90000;
-    const ticks = nicePriceTicks(rawMin - 1500, rawMax + 2000);
-    const yMin = ticks[0] ?? 40000;
-    const yMax = ticks[ticks.length - 1] ?? 90000;
-    const t = (val - yMin) / Math.max(1, yMax - yMin);
-    return margin.top + pricePanelH - t * pricePanelH;
-  };
-
-  const _plottedEvents = useMemo(() => {
-    return visibleEvents.map((ev) => {
-      const x = xScale(ev.timestampMs);
-      const priceVal = ev.btcPriceAtTime ?? interpolateBtcPrice(prices, ev.timestampMs);
-      const py =
-        ev.status === 'occurred' && priceVal !== null && !isFutureOnlyWindow
-          ? yPrice(priceVal)
-          : margin.top + pricePanelH * 0.56;
-      const movePct = moveHorizon === '24h' ? ev.btcMove24hPct : ev.btcMove1hPct;
-      return { event: ev, x, py, priceVal, movePct };
-    });
-  }, [visibleEvents, prices, yPrice, pricePanelH, moveHorizon, isFutureOnlyWindow]);
 
   const zoomBy = (factor: number) => {
     const center = (minMs + maxMs) / 2;
@@ -583,7 +515,6 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
 
       {orientation === 'horizontal' ? (
         <div
-          ref={containerRef}
           className="relative flex min-h-[420px] w-full flex-col bg-surface min-[640px]:h-[560px] min-[640px]:flex-row"
         >
           <EventSidePanel

@@ -3,7 +3,9 @@
  * Collapsed rows stay on one line: time · ticker · short text.
  */
 
+import type { DisplayTimezone } from '../types/market-graph';
 import { tickerFromEvent } from './chart-event-ticker';
+import { formatEventTime } from './graph-analytics';
 import { moverShortText, type MoverTextSource } from './mover-text';
 import { formatEasternClock } from './time-format';
 
@@ -19,6 +21,7 @@ export interface EventPanelRowSource extends MoverTextSource {
   timestampMs: number;
   displayTimeEt?: string;
   displayTimeUtc?: string;
+  displayTimeAedt?: string;
   priceMoves?: readonly { ticker?: string | null }[];
 }
 
@@ -57,7 +60,24 @@ export function eventPanelTicker(event: EventPanelRowSource): string {
   return tickerFromEvent(event) ?? '—';
 }
 
+/** Clock shown on a compact row. Eastern rows keep the short ET clock; other zones use the display clock. */
+export function compactEventRowTime(event: EventPanelRowSource, timezone: DisplayTimezone): string {
+  if (timezone === 'ET') return compactEventTime(event.timestampMs);
+  return formatEventTime(
+    {
+      timestampMs: event.timestampMs,
+      displayTimeUtc: event.displayTimeUtc ?? '',
+      displayTimeAedt: event.displayTimeAedt ?? '',
+      displayTimeEt: event.displayTimeEt ?? '',
+    },
+    timezone
+  );
+}
+
 /** Collapsed one-line label: time · ticker · short text. */
-export function compactEventRowLabel(event: EventPanelRowSource): string {
-  return `${compactEventTime(event.timestampMs)} · ${eventPanelTicker(event)} · ${moverShortText(event)}`;
+export function compactEventRowLabel(
+  event: EventPanelRowSource,
+  timezone: DisplayTimezone = 'ET'
+): string {
+  return `${compactEventRowTime(event, timezone)} · ${eventPanelTicker(event)} · ${moverShortText(event)}`;
 }

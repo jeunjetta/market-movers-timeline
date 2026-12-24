@@ -22,6 +22,7 @@ import type {
 import { formatEasternClock, formatSydneyClock } from './time-format.js';
 import { compareVerificationLatest } from './verification-order.js';
 import { truncateMoverText } from './mover-text.js';
+import { isPrivateDisplayName, redactPublicEmails } from './public-email.js';
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -136,7 +137,7 @@ export function publicActorName(name: string | null | undefined): string | null 
   if (name === null || name === undefined) return null;
   const trimmed = name.trim();
   if (!trimmed) return null;
-  if (trimmed.includes('@') || trimmed.includes('＠')) return null;
+  if (isPrivateDisplayName(trimmed)) return null;
   return trimmed;
 }
 
@@ -183,7 +184,7 @@ export function verificationChecksForMover(
       verifiedAt: utcIso(ms),
       verifiedAtMs: ms,
       displayTimeEt: formatEasternClock(ms),
-      shortText: (row.short_text ?? '').trim(),
+      shortText: redactPublicEmails((row.short_text ?? '').trim()),
     });
   }
   checks.sort(compareVerificationLatest);
@@ -359,8 +360,8 @@ export function mapV3ToDataset(input: V3DatasetInput): MarketGraphDataset {
     const timestampMs = toMs(mover.start_at);
     if (timestampMs === null) continue;
     const date = utcDate(timestampMs);
-    const moverShort = mover.short_text.trim();
-    const moverLong = mover.long_text.trim();
+    const moverShort = redactPublicEmails(mover.short_text.trim());
+    const moverLong = redactPublicEmails(mover.long_text.trim());
     const isForecast = mover.is_forecast === true;
     const latestVerified = latestLiveVerified(mover.id, verified);
     const display = forecastDisplayCopy({
@@ -369,13 +370,13 @@ export function mapV3ToDataset(input: V3DatasetInput): MarketGraphDataset {
       nowMs: input.nowMs,
       moverShort: moverShort || truncateMoverText(moverLong) || mover.id,
       moverLong: moverLong || moverShort,
-      verifiedShort: latestVerified?.short_text,
-      verifiedLong: latestVerified?.long_text,
+      verifiedShort: latestVerified?.short_text ? redactPublicEmails(latestVerified.short_text) : latestVerified?.short_text,
+      verifiedLong: latestVerified?.long_text ? redactPublicEmails(latestVerified.long_text) : latestVerified?.long_text,
       hasVerified: latestVerified !== null,
     });
     const title = display.title;
     const longText = display.summary;
-    const pathway = (mover.perceived_impact_pathway ?? '').trim();
+    const pathway = redactPublicEmails((mover.perceived_impact_pathway ?? '').trim());
 
     const linkedMoves: EventPriceMove[] = [];
     const skews: EventActorSkew[] = [];
@@ -410,9 +411,9 @@ export function mapV3ToDataset(input: V3DatasetInput): MarketGraphDataset {
       if (edge.type === 'cites' && edge.from_id === mover.id && edge.to_type === 'source') {
         const source = sourceById.get(edge.to_id);
         if (!source) continue;
-        const label = citationSourceLabel(edge.context_title, source);
+        const label = redactPublicEmails(citationSourceLabel(edge.context_title, source));
         if (!label) continue;
-        sourceRefs.push({ title: label, url: source.url });
+        sourceRefs.push({ title: label, url: redactPublicEmails(source.url) });
       }
     }
 
@@ -444,7 +445,7 @@ export function mapV3ToDataset(input: V3DatasetInput): MarketGraphDataset {
       btcMove24hPct: inTheFuture ? null : btcMoveFromBars(input.priceBars, timestampMs, DAY_MS),
       actorRaw: entities.join(', ') || 'Market',
       summary: longText || title,
-      whoBenefits: (mover.who_benefits ?? '').trim(),
+      whoBenefits: redactPublicEmails((mover.who_benefits ?? '').trim()),
       isCommentary: mover.is_commentary === true,
       isForecast,
       perceivedImpactPathway: pathway,
@@ -502,7 +503,7 @@ export function mapV3ToDataset(input: V3DatasetInput): MarketGraphDataset {
 
   const eventGroups: EventGroupMembership[] = groups.map((group) => ({
     id: group.id,
-    shortText: group.short_text,
+    shortText: redactPublicEmails(group.short_text),
     memberIds: edges
       .filter((edge) => edge.type === 'member_of' && edge.to_id === group.id && edge.from_type === 'mover')
       .map((edge) => edge.from_id),

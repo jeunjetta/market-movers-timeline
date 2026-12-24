@@ -494,7 +494,8 @@ export async function backfillBarsMain(
   try {
     const options = parseBackfillArgs(argv);
     if (options.help) return { code: 0, stdout: usageText(), stderr: '' };
-    const config = resolveBackfillDbConfig(env);
+    const resolveEnv = options.prod ? { ...env, MMT_ALLOW_PROD: env.MMT_ALLOW_PROD?.trim() || '1' } : env;
+    const config = resolveBackfillDbConfig(resolveEnv);
     assertBackfillTargetAllowed(config, options.prod);
     if (config.configError) throw new BackfillBarsError(config.configError);
     const open = deps.openDb ?? ((cfg) => openBackfillDatabase(cfg, deps.createInstance));

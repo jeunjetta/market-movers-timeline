@@ -7,7 +7,7 @@ Snapshot for the next agent or reviewer. GitHub `main` is the source of truth. T
 - Public site: https://marketmoverstimeline.com/
 - Health: https://marketmoverstimeline.com/api/health
 - Dataset: `datasetSource` is `v3`. MotherDuck database `market-movers-db`.
-- Counts from `/api/health` on 24 Dec 2026: 267 movers, 267 verified, 255 price moves, 22 event groups, 228 actors, 435 sources, 1547 edges. `price_bars` held 7112 closed bars.
+- Counts from `/api/health` on 24 Dec 2026: 267 movers, 267 verified, 255 price moves, 22 event groups, 228 actors, 435 sources, 1547 edges. `price_bars` held 7814 closed bars. Live build `v1.0.0+00080-vkt`.
 - Public reads keep only `staging IS NULL` and hide an edge whose other end is not live.
 - Times in the API stay UTC ISO. Charts, axes, event times, and timestamps shown to readers use US Eastern, with `ET` next to the time.
 - Privacy (P0, #1): Karin's trades, holdings, stop levels, and personal coin positions must never appear on the public site, in published sheets, or in any file served from it.
@@ -21,7 +21,7 @@ The live 16 Dec 2026 BTC dip (`mov-20261216-btc-dips-42450-lowest-since-5-dec`) 
 - Store: DuckDB locally / in CI, MotherDuck in production (`server/duckdb-store.ts`). Schema: `db/schema-v3.sql`. Loader: `server/v3-sheet-loader.ts`.
 - Chart window: today ±7 US Eastern days, or that span centred on a deep-linked event outside it. A reader selection also stretches the window to linked earlier causes (#176).
 - Chart header on `main`: ticker search, BTC overlay toggle, 200-day SMA toggle. SMA 50, EMA 20, volume, and URL persistence stay in #172.
-- Event detail: right-hand `EventDetailPanel` on the current `main` layout. PR #178 (open, closes #177) moves the event list into a resizable side panel and a mobile bottom sheet.
+- Event list: #178 is merged and live (build `00080-vkt`). A resizable side panel lists compact one-line rows (US Eastern time · ticker · short text). The panel width is remembered across reloads. A narrow screen uses a collapsible bottom sheet. A chart tap selects the nearest dot from the pointer-up point. The event detail panel still shows long text, sources, verification, and comments. A reader selection also lists earlier causes under **Led up to this**.
 - Public routes: `GET /api/market/graph`, `GET /api/market/stream`, `GET /api/health`, `GET /api/v3/movers`, `/api/v3/event-groups`, `/api/v3/edges`, `/api/v3/sources`, `/api/v3/price-moves`, `/api/v3/verified`, `/api/v3/movers/:id/verification`, `GET /api/market/prices`, `GET /api/market/tickers`.
 - `GET /api/v2/movers` returns HTTP 404. Operator JSON writes and `POST /api/v2/import` remain until #123.
 
@@ -84,7 +84,7 @@ Labels on many issues are empty. Priority below follows the labels that exist, t
 
 - #172 Chart header remainder: SMA 50, EMA 20, volume, and URL persistence. Ticker search and the 200-day SMA toggle are already on `main`.
 - #173 Wishlist: hidden feedback mode, click any element to leave a note.
-- #177 Chart page layout: side event panel, minimal header, tablet touch/scroll fixes. Open PR #178.
+- #177 is closed. PR #178 merged the resizable side panel, compact rows, and pointer-up tap hit-test, and that layout is live on build `00080-vkt`.
 - #62 UAT: Mobile layout cut off (nav tabs, Network graph, Ledger table).
 - #63 UAT: Search doesn't update the chart until a pin is clicked.
 - #64 UAT: Vague and truncated event titles.

@@ -1,17 +1,26 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { MarketEventNode, PricePoint } from '../types/market-graph';
 import type { MarketPricesResponse, PriceSeries } from '../types/price-series';
-import { barsFromColumnar, barsFromPricePoints, selectChartBars, type ChartBar } from '../lib/chart-bars';
+import {
+  barsFromColumnar,
+  barsFromPricePoints,
+  barsThroughNow,
+  futureCarryForward,
+  selectChartBars,
+  type ChartBar,
+} from '../lib/chart-bars';
 import {
   rebaseIndicatorToPercentChange,
   rebaseSeriesToPercentChange,
   shouldIndexOverlay,
 } from '../lib/chart-index';
 import {
+  eventChartAriaLabel,
   eventChartLabel,
   mapEventsToChartGraphics,
   snapMarkerTimeMs,
 } from '../lib/chart-markers';
+import { clusterChartMarkers } from '../lib/chart-marker-cluster';
 import { ET_ZONE, zoneLabelForRange } from '../lib/et-ticks';
 import {
   loadLightweightCharts,
@@ -19,7 +28,6 @@ import {
   type LightweightMarkersApi,
   type LightweightSeriesApi,
 } from '../lib/lightweight-charts-loader';
-import { formatEasternClock } from '../lib/time-format';
 import { CHROME_PALETTE } from '../lib/chrome-palette';
 import {
   DEFAULT_CHART_TICKER,
@@ -34,7 +42,9 @@ import {
   hasVolumeBars,
   volumeHistogram,
 } from '../lib/chart-indicators';
-import { markerHitBoxes, markerIsOnPlot, markerTapPoint, nearestMarkerId } from '../lib/chart-marker-hit';
+import { MARKER_HIT_PX, clampMarkerY, markerHitBox, markerHitBoxes, markerIsOnPlot, markerTapPoint, nearestMarkerId } from '../lib/chart-marker-hit';
+import { formatEasternClock } from '../lib/time-format';
+import { ExpectedBadge } from './ExpectedBadge';
 import { chartPriceLoadState } from '../lib/chart-price-load';
 
 const DAY_MS = 86_400_000;
@@ -50,7 +60,9 @@ const VOLUME_DOWN = '#5C6B7C';
 const SMA_LOOKBACK_MS = 420 * DAY_MS;
 const MARKER = '#5EEAD4';
 const CAUSE_MARKER = '#93C5FD';
+const FUTURE_MARKER = '#93C5FD';
 const BAND_FILL = 'rgba(45, 212, 191, 0.18)';
+const CARRY_LINE = '#93C5FD';
 
 function chartPriceFormatter(indexed: boolean): (price: number) => string {
   return (price: number) => {
@@ -106,6 +118,8 @@ export interface PriceChartProps {
   onEmptyTicker?: (ticker: string) => void;
   /** Earlier causes of the selected event, drawn in a distinct data colour. */
   linkedCauseIds?: ReadonlySet<string>;
+  /** Page-load clock. Future markers and the today line stay on this instant. */
+  nowMs?: number;
 }
 
 /** Stable default so an omitted overlays prop does not rebuild the BTC overlay every render. */
@@ -114,8 +128,12 @@ const NO_OVERLAYS: readonly OverlaySeries[] = [];
 interface PlacedMarker {
   eventId: string;
   label: string;
+  ariaLabel: string;
   x: number;
   y: number;
+  future: boolean;
+  expected: boolean;
+  timeMs: number;
 }
 
 interface PlacedBand {
@@ -200,6 +218,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   onVolumeAvailable,
   onEmptyTicker,
   linkedCauseIds,
+  nowMs = Date.now(),
 }) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
@@ -209,6 +228,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   const sma50SeriesRef = useRef<LightweightSeriesApi | null>(null);
   const emaSeriesRef = useRef<LightweightSeriesApi | null>(null);
   const volumeSeriesRef = useRef<LightweightSeriesApi | null>(null);
+  const carrySeriesRef = useRef<LightweightSeriesApi | null>(null);
   const overlaySeriesRef = useRef<LightweightSeriesApi[]>([]);
   const markersRef = useRef<LightweightMarkersApi | null>(null);
   const markerPayloadRef = useRef<readonly Record<string, unknown>[]>([]);
@@ -237,11 +257,23 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   const [chartEpoch, setChartEpoch] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const indexedRef = useRef(false);
-  const [tooltip, setTooltip] = useState<{ label: string; time: string; x: number } | null>(null);
+  const [tooltip, setTooltip] = useState<{ label: string; time: string; x: number; expected: boolean } | null>(
+    null
+  );
   const [placed, setPlaced] = useState<{ markers: PlacedMarker[]; bands: PlacedBand[] }>({
     markers: [],
     bands: [],
   });
+  const [todayX, setTodayX] = useState<number | null>(null);
+  const [openClusterId, setOpenClusterId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!openClusterId) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpenClusterId(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [openClusterId]);
   const [visible, setVisible] = useState({ minMs: windowMinMs, maxMs: windowMaxMs });
   spanRef.current = Math.max(HOUR_MS, visible.maxMs - visible.minMs);
 
@@ -312,7 +344,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   }, [overlayWanted, windowMinMs, windowMaxMs]);
 
   const allowBtcFallback = ticker === DEFAULT_CHART_TICKER;
-  const selected = useMemo(() => {
+  const fetchedSelected = useMemo(() => {
     const fetched = selectChartBars(hourly ?? [], daily ?? [], windowMinMs, windowMaxMs);
     if (fetched.bars.length > 0) return fetched;
     if (!allowBtcFallback) return fetched;
@@ -320,7 +352,11 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     if (fallback.bars.length > 0) return fallback;
     return selectChartBars([], barsFromPricePoints(fallbackPrices), windowMinMs, windowMaxMs);
   }, [hourly, daily, fallbackPrices, windowMinMs, windowMaxMs, allowBtcFallback]);
-  const loadState = chartPriceLoadState(hourly, daily, selected.bars.length);
+  const selected = useMemo(
+    () => ({ ...fetchedSelected, bars: barsThroughNow(fetchedSelected.bars, nowMs) }),
+    [fetchedSelected, nowMs]
+  );
+  const loadState = chartPriceLoadState(hourly, daily, fetchedSelected.bars.length);
   useEffect(() => {
     if (loadState !== 'empty' || ticker === DEFAULT_CHART_TICKER) return;
     onEmptyTickerRef.current?.(ticker);
@@ -411,6 +447,10 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       windowMaxMs
     );
   }, [indexed, emaPoints, selected.bars, windowMinMs, windowMaxMs]);
+  const carryPoints = useMemo(() => {
+    const last = selected.bars[selected.bars.length - 1];
+    return futureCarryForward(last, nowMs, windowMaxMs);
+  }, [selected.bars, nowMs, windowMaxMs]);
   const mainPoints = useMemo(() => {
     const priced = indexed
       ? mainPercent.map((point) => ({ time: toUnix(point.tsMs), value: point.value }))
@@ -424,6 +464,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     };
     addGap(windowMinMs);
     addGap(windowMaxMs);
+    for (const point of carryPoints) addGap(point.tsMs);
     for (let ms = windowMinMs; ms <= windowMaxMs; ms += HOUR_MS) addGap(ms);
     for (const event of events) {
       if (event.timestampMs >= windowMinMs && event.timestampMs <= windowMaxMs) addGap(event.timestampMs);
@@ -436,11 +477,11 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       }
     }
     return [...byTime.values()].sort((a, b) => a.time - b.time);
-  }, [indexed, mainPercent, selected.bars, windowMinMs, windowMaxMs, events]);
+  }, [indexed, mainPercent, selected.bars, windowMinMs, windowMaxMs, events, carryPoints]);
 
   const graphics = useMemo(
-    () => mapEventsToChartGraphics(events, windowMinMs, windowMaxMs),
-    [events, windowMinMs, windowMaxMs]
+    () => mapEventsToChartGraphics(events, windowMinMs, windowMaxMs, nowMs),
+    [events, windowMinMs, windowMaxMs, nowMs]
   );
 
   const barTimes = useMemo(() => selected.bars.map((bar) => bar.tsMs), [selected.bars]);
@@ -543,6 +584,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       sma50SeriesRef.current = null;
       emaSeriesRef.current = null;
       volumeSeriesRef.current = null;
+      carrySeriesRef.current = null;
       overlaySeriesRef.current = [];
       chart?.remove();
       chartRef.current = null;
@@ -574,6 +616,38 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     if (chartRef.current !== chart || seriesRef.current !== series) return;
     try {
       series.setData(mainPoints);
+      if (carrySeriesRef.current) {
+        try {
+          chart.removeSeries(carrySeriesRef.current);
+        } catch {
+          // Remount can drop the series first.
+        }
+        carrySeriesRef.current = null;
+      }
+      if (carryPoints.length > 1 && !indexed) {
+        void loadLightweightCharts().then((lib) => {
+          if (chartRef.current !== chart || seriesRef.current !== series) return;
+          const carry = chart.addSeries(lib.LineSeries, {
+            color: CARRY_LINE,
+            lineWidth: 1,
+            lineStyle: lib.LineStyle.Dashed,
+            priceLineVisible: false,
+            lastValueVisible: false,
+            crosshairMarkerVisible: false,
+            title: '',
+          });
+          carry.setData(carryPoints.map((point) => ({ time: toUnix(point.tsMs), value: point.close })));
+          carrySeriesRef.current = carry;
+          applySeriesMarkers();
+          // Adding the carry series can snap the scale to the last hour bar.
+          if (!userAdjustedRef.current && chartRef.current === chart) {
+            chart.timeScale().setVisibleRange({
+              from: toUnix(windowMinMs),
+              to: toUnix(windowMaxMs),
+            });
+          }
+        });
+      }
       // Re-fit after bars arrive. Lightweight Charts clamps an early range to
       // whatever points existed then, which hid a deep-linked December window.
       if (!userAdjustedRef.current) {
@@ -585,7 +659,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     } catch {
       // A ticker switch remounts the chart while this update is in flight.
     }
-  }, [ready, chartEpoch, mainPoints, windowMinMs, windowMaxMs]);
+  }, [ready, chartEpoch, mainPoints, windowMinMs, windowMaxMs, carryPoints, indexed]);
 
   useEffect(() => {
     const node = canvasRef.current;
@@ -806,11 +880,13 @@ export const PriceChart: React.FC<PriceChartProps> = ({
         position: 'aboveBar',
         shape: 'circle',
         color:
-          marker.eventId === selectedEventId
-            ? CHROME_PALETTE.ink
-            : linkedCauseIds?.has(marker.eventId)
-              ? CAUSE_MARKER
-              : MARKER,
+          marker.future
+            ? 'rgba(0,0,0,0)'
+            : marker.eventId === selectedEventId
+              ? CHROME_PALETTE.ink
+              : linkedCauseIds?.has(marker.eventId)
+                ? CAUSE_MARKER
+                : MARKER,
         // Short text only, and only on the selected marker, so labels cannot overlap.
         // The selected short label is drawn in HTML so it can stay inside a narrow plot.
         text: '',
@@ -827,6 +903,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       const scale = chart.timeScale();
       const series = seriesRef.current;
       const width = canvasRef.current?.clientWidth ?? 0;
+      const height = canvasRef.current?.clientHeight ?? 280;
       const markers: PlacedMarker[] = [];
       for (const marker of graphics.markers) {
         const snapped = snapMarkerTimeMs(marker.timeMs, barTimes);
@@ -837,9 +914,25 @@ export const PriceChart: React.FC<PriceChartProps> = ({
         const x = scale.timeToCoordinate(toUnix(timeMs));
         if (x === null || !markerIsOnPlot(x, width)) continue;
         const bar = selected.bars.find((item) => item.tsMs === timeMs);
-        const y = bar && series ? (series.priceToCoordinate(bar.close) ?? 28) : 28;
-        markers.push({ eventId: marker.eventId, label: marker.label, x, y: Math.max(8, y - 14) });
+        const lastBar = selected.bars[selected.bars.length - 1];
+        const price =
+          bar?.close ??
+          (lastBar && marker.timeMs > lastBar.tsMs ? lastBar.close : undefined);
+        const y = price !== undefined && series ? (series.priceToCoordinate(price) ?? 28) : 28;
+        const event = events.find((item) => item.id === marker.eventId);
+        markers.push({
+          eventId: marker.eventId,
+          label: marker.label,
+          ariaLabel: event ? eventChartAriaLabel(event, nowMs) : marker.label,
+          x,
+          y: clampMarkerY(y - 14, height),
+          future: marker.future,
+          expected: marker.expected,
+          timeMs: marker.timeMs,
+        });
       }
+      const todayCoord = scale.timeToCoordinate(toUnix(nowMs));
+      setTodayX(todayCoord !== null && markerIsOnPlot(todayCoord, width) ? todayCoord : null);
       const bands: PlacedBand[] = [];
       for (const band of graphics.bands) {
         const left = scale.timeToCoordinate(toUnix(band.startMs));
@@ -858,9 +951,13 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       const bounds = windowRef.current;
       const windowSpan = Math.max(HOUR_MS, bounds.maxMs - bounds.minMs);
       const rangeSpan = range ? (Number(range.to) - Number(range.from)) * 1000 : 0;
-      // A remount or overlay add can report the first hour before the window fit sticks.
-      if (!userAdjustedRef.current && (!range || rangeSpan < windowSpan * 0.5)) {
-        if (!fittingWindowRef.current) {
+      // A remount, overlay, or carry-forward series can snap the range to the last hour.
+      const rangeFromMs = range ? Number(range.from) * 1000 : bounds.minMs;
+      const rangeToMs = range ? Number(range.to) * 1000 : bounds.maxMs;
+      const drifted =
+        Math.abs(rangeFromMs - bounds.minMs) > 5_000 || Math.abs(rangeToMs - bounds.maxMs) > 5_000;
+      if (!userAdjustedRef.current) {
+        if ((!range || rangeSpan < windowSpan * 0.5 || drifted) && !fittingWindowRef.current) {
           fittingWindowRef.current = true;
           try {
             chart.timeScale().setVisibleRange({
@@ -905,10 +1002,12 @@ export const PriceChart: React.FC<PriceChartProps> = ({
         return;
       }
       const timeMs = param.time * 1000;
-      let nearest: { label: string; gap: number } | null = null;
+      let nearest: { label: string; gap: number; expected: boolean } | null = null;
       for (const marker of graphics.markers) {
         const gap = Math.abs(marker.timeMs - timeMs);
-        if (!nearest || gap < nearest.gap) nearest = { label: marker.label, gap };
+        if (!nearest || gap < nearest.gap) {
+          nearest = { label: marker.label, gap, expected: marker.expected };
+        }
       }
       if (!nearest || nearest.gap > 6 * HOUR_MS) {
         setTooltip(null);
@@ -918,6 +1017,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
         label: nearest.label,
         time: formatEasternClock(timeMs),
         x: param.point.x,
+        expected: nearest.expected,
       });
     };
 
@@ -930,7 +1030,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       chart.unsubscribeCrosshairMove(onMove);
       chart.timeScale().unsubscribeVisibleTimeRangeChange(onRange);
     };
-  }, [ready, chartEpoch, graphics, barTimes, events, selected.bars]);
+  }, [ready, chartEpoch, graphics, barTimes, events, selected.bars, nowMs]);
 
   const shiftRange = (fraction: number) => {
     const chart = chartRef.current;
@@ -1089,55 +1189,196 @@ export const PriceChart: React.FC<PriceChartProps> = ({
               style={{ left: band.left, width: band.width, backgroundColor: BAND_FILL }}
             />
           ))}
-        </div>
-        {markerHitBoxes(
-          placed.markers,
-          canvasRef.current?.clientWidth ?? 320,
-          canvasRef.current?.clientHeight ?? 280
-        ).map((hit, index) => {
-          const marker = placed.markers[index]!;
-          return (
-            <button
-              key={marker.eventId}
-              type="button"
-              data-testid="price-chart-marker"
-              data-event-id={marker.eventId}
-              data-marker-x={marker.x}
-              data-marker-y={marker.y}
-              aria-label={marker.label}
-              aria-pressed={marker.eventId === selectedEventId}
-              onClick={(event) => {
-                if (event.detail === 0) {
-                  onSelectEvent(marker.eventId);
-                  return;
-                }
-                const host = event.currentTarget.parentElement;
-                if (!host) {
-                  onSelectEvent(marker.eventId);
-                  return;
-                }
-                const rect = host.getBoundingClientRect();
-                const tap = markerTapPoint(
-                  tapPointRef.current?.x ?? null,
-                  tapPointRef.current?.y ?? null,
-                  event.clientX,
-                  event.clientY
-                );
-                tapPointRef.current = null;
-                const nearest = nearestMarkerId(
-                  tap.x - rect.left,
-                  tap.y - rect.top,
-                  placed.markers.map((item) => ({ id: item.eventId, x: item.x, y: item.y }))
-                );
-                onSelectEvent(nearest ?? marker.eventId);
-              }}
-              className="absolute z-10 scroll-mt-24 rounded-full"
-              style={{ left: hit.left, top: hit.top, width: hit.size, height: hit.size }}
+          {todayX !== null ? (
+            <div
+              data-testid="price-chart-today-line"
+              className="absolute top-0 bottom-8 w-px bg-muted"
+              style={{ left: todayX }}
             >
-              <span className="sr-only">{marker.label}</span>
-            </button>
+              <span className="absolute left-1 top-1 text-[10px] font-medium text-muted">Today</span>
+            </div>
+          ) : null}
+          {placed.markers.map((marker) => {
+            const selected = marker.eventId === selectedEventId;
+            const cause = linkedCauseIds?.has(marker.eventId) === true;
+            const colour = selected ? CHROME_PALETTE.ink : cause ? CAUSE_MARKER : marker.future ? FUTURE_MARKER : MARKER;
+            return (
+              <span
+                key={`dot-${marker.eventId}`}
+                data-testid={marker.future ? 'price-chart-future-dot' : 'price-chart-dot'}
+                data-event-id={marker.eventId}
+                data-expected={marker.expected ? 'true' : 'false'}
+                className="absolute rounded-full"
+                style={{
+                  left: marker.x - 5,
+                  top: marker.y - 5,
+                  width: 10,
+                  height: 10,
+                  backgroundColor: marker.future ? 'transparent' : colour,
+                  border: marker.future ? `2px ${marker.expected ? 'dashed' : 'solid'} ${colour}` : 'none',
+                }}
+              />
+            );
+          })}
+        </div>
+        {(() => {
+          const plotWidth = canvasRef.current?.clientWidth ?? 320;
+          const plotHeight = canvasRef.current?.clientHeight ?? 280;
+          const clusters = clusterChartMarkers(
+            placed.markers.map((marker) => ({ ...marker, id: marker.eventId })),
+            plotWidth,
+            plotHeight
           );
-        })}
+          const singles = clusters.filter((cluster) => cluster.members.length === 1);
+          const groups = clusters.filter((cluster) => cluster.members.length > 1);
+          const singleHits = markerHitBoxes(
+            singles.map((cluster) => cluster.members[0]!),
+            plotWidth,
+            plotHeight
+          );
+          const resolveTap = (
+            event: React.MouseEvent<HTMLButtonElement>,
+            fallbackId: string,
+            openCluster: string | null
+          ) => {
+            if (event.detail === 0) {
+              if (openCluster) setOpenClusterId(openCluster);
+              else onSelectEvent(fallbackId);
+              return;
+            }
+            // Marker x/y are plot coordinates. Always measure against the chart
+            // host, not a cluster wrapper whose box can collapse around absolute children.
+            const host =
+              event.currentTarget.closest('[data-testid="price-chart-canvas"]') ??
+              canvasRef.current?.parentElement ??
+              null;
+            if (!host) {
+              if (openCluster) setOpenClusterId(openCluster);
+              else onSelectEvent(fallbackId);
+              return;
+            }
+            const rect = host.getBoundingClientRect();
+            const tap = markerTapPoint(
+              tapPointRef.current?.x ?? null,
+              tapPointRef.current?.y ?? null,
+              event.clientX,
+              event.clientY
+            );
+            tapPointRef.current = null;
+            const targets = [
+              ...singles.map((cluster) => ({
+                id: cluster.members[0]!.eventId,
+                x: cluster.members[0]!.x,
+                y: cluster.members[0]!.y,
+              })),
+              ...groups.map((cluster) => ({ id: cluster.id, x: cluster.x, y: cluster.y })),
+            ];
+            const nearest = nearestMarkerId(tap.x - rect.left, tap.y - rect.top, targets);
+            if (nearest && groups.some((cluster) => cluster.id === nearest)) {
+              setOpenClusterId(nearest);
+              return;
+            }
+            setOpenClusterId(null);
+            onSelectEvent(nearest ?? fallbackId);
+          };
+          return (
+            <>
+              {singleHits.map((hit, index) => {
+                const marker = singles[index]!.members[0]!;
+                return (
+                  <button
+                    key={marker.eventId}
+                    type="button"
+                    data-testid="price-chart-marker"
+                    data-event-id={marker.eventId}
+                    data-marker-x={marker.x}
+                    data-marker-y={marker.y}
+                    data-future={marker.future ? 'true' : 'false'}
+                    data-expected={marker.expected ? 'true' : 'false'}
+                    aria-label={marker.ariaLabel}
+                    aria-pressed={marker.eventId === selectedEventId}
+                    onClick={(event) => resolveTap(event, marker.eventId, null)}
+                    className="absolute z-10 scroll-mt-24 rounded-full"
+                    style={{ left: hit.left, top: hit.top, width: hit.size, height: hit.size }}
+                  >
+                    <span className="sr-only">{marker.ariaLabel}</span>
+                  </button>
+                );
+              })}
+              {groups.map((cluster) => {
+                const hit = markerHitBox(cluster.x, cluster.y, plotWidth, plotHeight, MARKER_HIT_PX);
+                const open = openClusterId === cluster.id;
+                const listWidth = Math.min(220, Math.max(140, plotWidth - 16));
+                const listLeft = Math.max(8, Math.min(cluster.x - listWidth / 2, plotWidth - listWidth - 8));
+                const listTop = cluster.y > plotHeight / 2 ? Math.max(8, cluster.y - 12 - cluster.members.length * 44) : cluster.y + 18;
+                return (
+                  <React.Fragment key={cluster.id}>
+                    <button
+                      type="button"
+                      data-testid="price-chart-cluster"
+                      data-cluster-id={cluster.id}
+                      data-cluster-count={cluster.members.length}
+                      data-marker-x={cluster.x}
+                      data-marker-y={cluster.y}
+                      aria-label={`${cluster.members.length} events`}
+                      aria-expanded={open}
+                      aria-haspopup="dialog"
+                      onClick={(event) => resolveTap(event, cluster.members[0]!.eventId, cluster.id)}
+                      className="absolute z-20 flex items-center justify-center rounded-full border border-brand-border bg-raised text-[10px] font-semibold tabular-nums text-ink"
+                      style={{
+                        left: cluster.x - 11,
+                        top: cluster.y - 11,
+                        width: 22,
+                        height: 22,
+                      }}
+                    >
+                      {cluster.members.length}
+                    </button>
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      aria-hidden="true"
+                      className="absolute z-10"
+                      style={{ left: hit.left, top: hit.top, width: hit.size, height: hit.size }}
+                      onClick={(event) => resolveTap(event, cluster.members[0]!.eventId, cluster.id)}
+                    />
+                    {open ? (
+                      <div
+                        role="dialog"
+                        aria-label="Events at this time"
+                        data-testid="price-chart-cluster-list"
+                        className="absolute z-30 max-h-52 overflow-y-auto rounded-md border border-line bg-surface p-1 shadow-sm"
+                        style={{ left: listLeft, top: listTop, width: listWidth }}
+                      >
+                        {cluster.members.map((member) => (
+                          <button
+                            key={member.eventId}
+                            type="button"
+                            data-testid="price-chart-cluster-option"
+                            data-event-id={member.eventId}
+                            className="flex min-h-11 w-full flex-col items-start rounded px-2 py-1 text-left text-[11px] text-ink hover:bg-raised"
+                            onClick={() => {
+                              setOpenClusterId(null);
+                              onSelectEvent(member.eventId);
+                            }}
+                          >
+                            <span className="font-mono tabular-nums text-muted">
+                              {formatEasternClock(member.timeMs)}
+                            </span>
+                            <span className="leading-snug">
+                              {member.label}
+                              {member.expected ? ' · Expected' : ''}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+                  </React.Fragment>
+                );
+              })}
+            </>
+          );
+        })()}
         {placed.markers
           .filter((marker) => marker.eventId === selectedEventId)
           .map((marker) => {
@@ -1152,6 +1393,11 @@ export const PriceChart: React.FC<PriceChartProps> = ({
                 className="pointer-events-none absolute z-10 rounded bg-surface/90 px-1 text-center text-[10px] leading-tight text-ink"
                 style={{ left, top, width: labelWidth }}
               >
+                {marker.expected ? (
+                  <span className="mb-0.5 flex justify-center">
+                    <ExpectedBadge />
+                  </span>
+                ) : null}
                 {marker.label}
               </div>
             );
@@ -1181,6 +1427,11 @@ export const PriceChart: React.FC<PriceChartProps> = ({
             className="pointer-events-none absolute top-2 z-20 max-w-[220px] rounded-md border border-line bg-raised px-2 py-1 text-[11px] text-ink shadow-sm"
             style={{ left: Math.max(8, Math.min(tooltip.x, (canvasRef.current?.clientWidth ?? 240) - 180)) }}
           >
+            {tooltip.expected ? (
+              <p className="mb-0.5">
+                <ExpectedBadge />
+              </p>
+            ) : null}
             <p className="font-medium leading-snug">{tooltip.label}</p>
             <p className="font-mono tabular-nums text-muted">{tooltip.time}</p>
           </div>
@@ -1199,7 +1450,9 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           return (
             <li key={marker.eventId}>
               <button type="button" onClick={() => onSelectEvent(marker.eventId)}>
-                {eventChartLabel(event ?? { id: marker.eventId, title: marker.label, timestampMs: marker.timeMs })}
+                {event
+                  ? eventChartAriaLabel(event, nowMs)
+                  : eventChartLabel({ id: marker.eventId, title: marker.label, timestampMs: marker.timeMs })}
                 {event ? `, ${formatEasternClock(event.timestampMs)}` : ''}
               </button>
             </li>

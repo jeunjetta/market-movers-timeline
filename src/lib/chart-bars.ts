@@ -127,3 +127,40 @@ export function barsFromPricePoints(
 ): ChartBar[] {
   return finiteBars(points.map((point) => ({ tsMs: point.timestampMs, close: point.btc })));
 }
+
+/**
+ * Keep bars at or before `nowMs`. The price line stops where real data stops
+ * and never draws a projected path into the future window.
+ */
+export function barsThroughNow(bars: readonly ChartBar[], nowMs: number): ChartBar[] {
+  if (!Number.isFinite(nowMs)) return [...bars];
+  return bars.filter((bar) => Number.isFinite(bar.tsMs) && bar.tsMs <= nowMs);
+}
+
+export interface FutureCarryPoint {
+  tsMs: number;
+  close: number;
+}
+
+/**
+ * Optional flat carry-forward of the last real close across the future window.
+ * Horizontal only: never a projected price path.
+ */
+export function futureCarryForward(
+  lastBar: ChartBar | undefined,
+  nowMs: number,
+  windowMaxMs: number
+): FutureCarryPoint[] {
+  if (!lastBar || !Number.isFinite(lastBar.tsMs) || !Number.isFinite(lastBar.close)) return [];
+  if (!Number.isFinite(nowMs) || !Number.isFinite(windowMaxMs) || windowMaxMs <= lastBar.tsMs) {
+    return [];
+  }
+  const startMs = Math.max(lastBar.tsMs, Math.min(nowMs, windowMaxMs));
+  if (windowMaxMs <= startMs) {
+    return [{ tsMs: lastBar.tsMs, close: lastBar.close }];
+  }
+  return [
+    { tsMs: startMs, close: lastBar.close },
+    { tsMs: windowMaxMs, close: lastBar.close },
+  ];
+}

@@ -737,11 +737,11 @@ export default function App() {
       {/* Brand and actions stay on the first row. Tabs get a full-width scroll row on phones. */}
       <header className="sticky top-0 z-30 bg-surface border-b border-line">
         <div className="max-w-[1600px] mx-auto px-4 sm:px-6 sm:h-14 flex flex-col sm:flex-row sm:items-center gap-x-4">
-          <div className="flex w-full min-w-0 items-center justify-between gap-3 py-2 sm:contents">
+          <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-2 py-2 sm:contents">
             <span className="font-bold text-[15px] tracking-tight text-ink shrink-0 sm:order-1">
               MarketMovers
             </span>
-            <div className="flex min-w-0 items-center gap-2 sm:order-3 sm:shrink-0">
+            <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5 sm:order-3 sm:shrink-0 sm:gap-2">
               <LastUpdatedBadge
                 meta={meta}
                 fallbackIso={dataset?.updatedAt}
@@ -754,10 +754,10 @@ export default function App() {
                   setModalTab('research');
                   setModalOpen(true);
                 }}
-                className="relative shrink-0 inline-flex items-center justify-center gap-1.5 min-h-11 min-w-11 px-3.5 text-xs font-semibold bg-brand text-white border border-brand-border rounded-lg hover:bg-brand-hover transition-colors whitespace-nowrap max-[359px]:px-0"
+                className="relative shrink-0 inline-flex items-center justify-center gap-1.5 min-h-11 min-w-11 px-3.5 text-xs font-semibold bg-brand text-white border border-brand-border rounded-lg hover:bg-brand-hover transition-colors whitespace-nowrap max-[389px]:px-0"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span className="max-[359px]:sr-only">Add Event</span>
+                <span className="max-[389px]:sr-only">Add Event</span>
               </button>
             </div>
           </div>

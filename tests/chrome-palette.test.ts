@@ -18,18 +18,6 @@ import { CATEGORY_GROUPS, CATEGORY_META } from '../src/types/market-graph.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-function resolveBadgeColour(expression: string, fill: string): string {
-  const value = expression.trim();
-  if (value === 'cat.color') return fill;
-  if (value === 'readableTextOn(cat.color)') return readableTextOn(fill);
-  const hex = value.match(/^['"](#[0-9A-Fa-f]{3,8})['"]$/);
-  if (hex) return hex[1]!;
-  if (value === "'white'" || value === '"white"' || value.includes('chrome-on-brand')) {
-    return CHROME_PALETTE.onBrand;
-  }
-  throw new Error(`Unrecognised selected badge colour: ${value}`);
-}
-
 describe('chrome palette', () => {
   it('defines every chrome colour as a hex token', () => {
     for (const [name, hex] of chromeTokenEntries()) {
@@ -105,19 +93,11 @@ describe('chrome palette', () => {
     assert.equal(readableTextOn('#BE123C'), CHROME_PALETTE.onBrand);
   });
 
-  it('keeps the selected catalyst badge colours in MarketTimeline at 4.5:1', () => {
-    const source = fs.readFileSync(path.join(root, 'src', 'components', 'MarketTimeline.tsx'), 'utf8');
-    const badge = source.match(
-      /backgroundColor:\s*isSelected \? ([^:\n]+)\s*:[\s\S]*?color:\s*isSelected \? ([^:\n]+)\s*:/
-    );
-    assert.ok(badge, 'MarketTimeline selected catalyst badge colours are missing');
-    const fills = [...new Set([...Object.values(CATEGORY_META).map((category) => category.color), '#B9CBF8'])];
-    for (const fill of fills) {
-      const background = resolveBadgeColour(badge[1]!, fill);
-      const foreground = resolveBadgeColour(badge[2]!, fill);
-      const ratio = contrastRatio(foreground, background);
-      assert.ok(ratio >= 4.5, `selected badge ${foreground} on ${background} is ${ratio.toFixed(2)}`);
-    }
+  it('keeps the selected event-panel row colours at 4.5:1', () => {
+    const source = fs.readFileSync(path.join(root, 'src', 'components', 'EventSidePanel.tsx'), 'utf8');
+    assert.match(source, /selected \? 'bg-raised'/);
+    assert.ok(contrastRatio(CHROME_PALETTE.ink, CHROME_PALETTE.raised) >= 4.5);
+    assert.ok(contrastRatio(CHROME_PALETTE.muted, CHROME_PALETTE.raised) >= 4.5);
   });
 
   it('flags known green and teal samples and ignores blue-grey chrome', () => {

@@ -59,11 +59,11 @@ export default defineConfig({
   projects: [
     {
       name: 'tablet',
-      use: { ...chromium, viewport: { width: 720, height: 900 } },
+      use: { ...chromium, viewport: { width: 720, height: 900 }, hasTouch: true },
     },
     {
       name: 'mobile',
-      use: { ...chromium, viewport: { width: 390, height: 844 } },
+      use: { ...chromium, viewport: { width: 390, height: 844 }, hasTouch: true },
     },
   ],
   webServer: {

@@ -24,6 +24,8 @@ import {
   integerPriceQueryMs,
 } from '../lib/chart-ticker';
 import { simpleMovingAverage, SMA_200_PERIOD } from '../lib/chart-sma';
+import { markerHitBoxes, markerIsOnPlot, markerTapPoint, nearestMarkerId } from '../lib/chart-marker-hit';
+import { chartPriceLoadState } from '../lib/chart-price-load';
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -78,6 +80,9 @@ export interface PriceChartProps {
   /** Daily bars loaded for the SMA, including history before the visible window. */
   onDailyBarCount?: (count: number) => void;
 }
+
+/** Stable default so an omitted overlays prop does not rebuild the BTC overlay every render. */
+const NO_OVERLAYS: readonly OverlaySeries[] = [];
 
 interface PlacedMarker {
   eventId: string;
@@ -157,7 +162,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   windowMinMs,
   windowMaxMs,
   focusTimestampMs = null,
-  overlays = [],
+  overlays = NO_OVERLAYS,
   overlayBtc = false,
   ticker = DEFAULT_CHART_TICKER,
   showSma200 = false,
@@ -173,6 +178,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   const markerPayloadRef = useRef<readonly Record<string, unknown>[]>([]);
   const userAdjustedRef = useRef(false);
   const fittingWindowRef = useRef(false);
+  const tapPointRef = useRef<{ x: number; y: number } | null>(null);
   const spanRef = useRef(Math.max(HOUR_MS, windowMaxMs - windowMinMs));
   const windowRef = useRef({ minMs: windowMinMs, maxMs: windowMaxMs });
   windowRef.current = { minMs: windowMinMs, maxMs: windowMaxMs };
@@ -199,9 +205,13 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   const [visible, setVisible] = useState({ minMs: windowMinMs, maxMs: windowMaxMs });
   spanRef.current = Math.max(HOUR_MS, visible.maxMs - visible.minMs);
 
+  const rememberVisible = (minMs: number, maxMs: number) => {
+    setVisible((prev) => (prev.minMs === minMs && prev.maxMs === maxMs ? prev : { minMs, maxMs }));
+  };
+
   useEffect(() => {
     userAdjustedRef.current = false;
-    setVisible({ minMs: windowMinMs, maxMs: windowMaxMs });
+    rememberVisible(windowMinMs, windowMaxMs);
   }, [windowMinMs, windowMaxMs]);
 
   useEffect(() => {
@@ -216,13 +226,19 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     const toMs = Math.max(windowMaxMs, windowMinMs + HOUR_MS);
     const hourlyFrom = Math.max(windowMinMs, toMs - MAX_HOURLY_SPAN_MS);
     void (async () => {
-      const [hourBars, dayBars] = await Promise.all([
-        fetchTickerBars(ticker, '1h', hourlyFrom, toMs),
-        fetchTickerBars(ticker, '1d', Math.min(windowMinMs - DAY_MS, toMs - SMA_LOOKBACK_MS), toMs),
-      ]);
-      if (cancelled) return;
-      setHourly(hourBars);
-      setDaily(dayBars);
+      try {
+        const [hourBars, dayBars] = await Promise.all([
+          fetchTickerBars(ticker, '1h', hourlyFrom, toMs),
+          fetchTickerBars(ticker, '1d', Math.min(windowMinMs - DAY_MS, toMs - SMA_LOOKBACK_MS), toMs),
+        ]);
+        if (cancelled) return;
+        setHourly(hourBars);
+        setDaily(dayBars);
+      } catch {
+        if (cancelled) return;
+        setHourly([]);
+        setDaily([]);
+      }
     })();
     return () => {
       cancelled = true;
@@ -255,7 +271,6 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     };
   }, [overlayWanted, windowMinMs, windowMaxMs]);
 
-  const barsReady = hourly !== null && daily !== null;
   const allowBtcFallback = ticker === DEFAULT_CHART_TICKER;
   const selected = useMemo(() => {
     const fetched = selectChartBars(hourly ?? [], daily ?? [], windowMinMs, windowMaxMs);
@@ -265,7 +280,9 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     if (fallback.bars.length > 0) return fallback;
     return selectChartBars([], barsFromPricePoints(fallbackPrices), windowMinMs, windowMaxMs);
   }, [hourly, daily, fallbackPrices, windowMinMs, windowMaxMs, allowBtcFallback]);
-  const showEmpty = barsReady && selected.bars.length === 0;
+  const loadState = chartPriceLoadState(hourly, daily, selected.bars.length);
+  const showLoading = loadState === 'loading';
+  const showEmpty = loadState === 'empty';
   const btcOverlayBars = useMemo(() => {
     if (!overlayWanted || btcHourly === null || btcDaily === null) return [];
     const fetched = selectChartBars(btcHourly, btcDaily, windowMinMs, windowMaxMs);
@@ -651,7 +668,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
             ? snapped
             : marker.timeMs;
         const x = scale.timeToCoordinate(toUnix(timeMs));
-        if (x === null || x < 0 || x > width) continue;
+        if (x === null || !markerIsOnPlot(x, width)) continue;
         const bar = selected.bars.find((item) => item.tsMs === timeMs);
         const y = bar && series ? (series.priceToCoordinate(bar.close) ?? 28) : 28;
         markers.push({ eventId: marker.eventId, label: marker.label, x, y: Math.max(8, y - 14) });
@@ -689,14 +706,14 @@ export const PriceChart: React.FC<PriceChartProps> = ({
             fittingWindowRef.current = false;
           }
         }
-        setVisible({ minMs: bounds.minMs, maxMs: bounds.maxMs });
+        rememberVisible(bounds.minMs, bounds.maxMs);
         place();
         return;
       }
       if (range) {
-        setVisible({ minMs: Number(range.from) * 1000, maxMs: Number(range.to) * 1000 });
+        rememberVisible(Number(range.from) * 1000, Number(range.to) * 1000);
       } else {
-        setVisible({ minMs: bounds.minMs, maxMs: bounds.maxMs });
+        rememberVisible(bounds.minMs, bounds.maxMs);
       }
       place();
     };
@@ -809,7 +826,9 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           <span className="mx-1.5 text-muted" aria-hidden="true">
             ·
           </span>
-          <span className="tabular-nums">{selected.bars.length} bars</span>
+          <span className="tabular-nums" data-testid="price-chart-bar-count">
+            {showLoading ? 'Loading…' : `${selected.bars.length} bars`}
+          </span>
           <span className="mx-1.5 text-muted" aria-hidden="true">
             ·
           </span>
@@ -834,6 +853,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
         data-max-ms={Math.round(visible.maxMs)}
         data-interval={selected.interval}
         data-bar-count={selected.bars.length}
+        data-load-state={loadState}
         data-indexed={indexed ? 'true' : 'false'}
         data-index-mode={indexed ? 'percent' : 'price'}
         data-overlay={plottedOverlays[0]?.ticker ?? ''}
@@ -859,6 +879,12 @@ export const PriceChart: React.FC<PriceChartProps> = ({
         data-series-markers={graphics.markers.length}
         data-daily-bars={daily?.length ?? 0}
         data-testid="price-chart-canvas"
+        onPointerDown={() => {
+          tapPointRef.current = null;
+        }}
+        onPointerUp={(event) => {
+          tapPointRef.current = { x: event.clientX, y: event.clientY };
+        }}
       >
         <div
           ref={canvasRef}
@@ -890,21 +916,54 @@ export const PriceChart: React.FC<PriceChartProps> = ({
             />
           ))}
         </div>
-        {placed.markers.map((marker) => (
-          <button
-            key={marker.eventId}
-            type="button"
-            data-testid="price-chart-marker"
-            data-event-id={marker.eventId}
-            aria-label={marker.label}
-            aria-pressed={marker.eventId === selectedEventId}
-            onClick={() => onSelectEvent(marker.eventId)}
-            className="absolute z-10 h-6 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full"
-            style={{ left: marker.x, top: marker.y }}
-          >
-            <span className="sr-only">{marker.label}</span>
-          </button>
-        ))}
+        {markerHitBoxes(
+          placed.markers,
+          canvasRef.current?.clientWidth ?? 320,
+          canvasRef.current?.clientHeight ?? 280
+        ).map((hit, index) => {
+          const marker = placed.markers[index]!;
+          return (
+            <button
+              key={marker.eventId}
+              type="button"
+              data-testid="price-chart-marker"
+              data-event-id={marker.eventId}
+              data-marker-x={marker.x}
+              data-marker-y={marker.y}
+              aria-label={marker.label}
+              aria-pressed={marker.eventId === selectedEventId}
+              onClick={(event) => {
+                if (event.detail === 0) {
+                  onSelectEvent(marker.eventId);
+                  return;
+                }
+                const host = event.currentTarget.parentElement;
+                if (!host) {
+                  onSelectEvent(marker.eventId);
+                  return;
+                }
+                const rect = host.getBoundingClientRect();
+                const tap = markerTapPoint(
+                  tapPointRef.current?.x ?? null,
+                  tapPointRef.current?.y ?? null,
+                  event.clientX,
+                  event.clientY
+                );
+                tapPointRef.current = null;
+                const nearest = nearestMarkerId(
+                  tap.x - rect.left,
+                  tap.y - rect.top,
+                  placed.markers.map((item) => ({ id: item.eventId, x: item.x, y: item.y }))
+                );
+                onSelectEvent(nearest ?? marker.eventId);
+              }}
+              className="absolute z-10 scroll-mt-24 rounded-full"
+              style={{ left: hit.left, top: hit.top, width: hit.size, height: hit.size }}
+            >
+              <span className="sr-only">{marker.label}</span>
+            </button>
+          );
+        })}
         {placed.markers
           .filter((marker) => marker.eventId === selectedEventId)
           .map((marker) => {
@@ -923,6 +982,15 @@ export const PriceChart: React.FC<PriceChartProps> = ({
               </div>
             );
           })}
+        {showLoading ? (
+          <div
+            role="status"
+            data-testid="price-chart-loading"
+            className="absolute inset-0 z-20 flex items-center justify-center bg-surface/90 px-4 text-center text-sm text-muted"
+          >
+            Loading {ticker} prices…
+          </div>
+        ) : null}
         {showEmpty ? (
           <div
             role="status"

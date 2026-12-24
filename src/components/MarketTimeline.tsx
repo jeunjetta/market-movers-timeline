@@ -14,7 +14,6 @@ import {
 } from 'lucide-react';
 import {
   categoryMeta,
-  severityRank,
   RELATION_LABELS,
   type DisplayTimezone,
   type MarketEventNode,
@@ -27,18 +26,15 @@ import {
   formatPct,
   eventEasternDate,
   formatShortDate,
-  interpolateBtcPrice,
   type SignalFilterMode,
 } from '../lib/graph-analytics';
 import { ET_ZONE } from '../lib/et-ticks';
-import { formatEasternClock } from '../lib/time-format';
 import { searchChartWindow, type ChartTimeWindow } from '../lib/chart-search-window';
 import {
   formatChartWindowEtLabel,
   selectionChartWindow,
 } from '../lib/chart-default-window';
 import { moverShortText, moverShortTooltip, moverTextCanExpand } from '../lib/mover-text';
-import { readableTextOn } from '../lib/chrome-palette';
 import { showsExpectedBadge } from '../lib/v3-dataset-map';
 import { CommentaryBadge } from './CommentaryBadge';
 import { ExpectedBadge } from './ExpectedBadge';
@@ -48,11 +44,11 @@ import {
   DEFAULT_CHART_TICKER,
   chartFeedCaption,
   chartHeading,
-  chartHoverHint,
 } from '../lib/chart-ticker';
 import { SMA_200_PERIOD } from '../lib/chart-sma';
 import { chartCatalystMove } from '../lib/chart-catalyst';
 import { btcOverlayToggleVisible } from '../lib/chart-event-ticker';
+import { EventSidePanel } from './EventSidePanel';
 
 export type TimelineOrientation = 'horizontal' | 'vertical';
 
@@ -70,6 +66,8 @@ function formatFullEtDate(ms: number): string {
 
 export interface MarketTimelineProps {
   events: readonly MarketEventNode[];
+  /** Search, range, type, and Asset filter the side list only. Defaults to `events`. */
+  listEvents?: readonly MarketEventNode[];
   totalUnfilteredCount: number;
   edges: readonly MarketGraphEdge[];
   prices: readonly PricePoint[];
@@ -107,22 +105,9 @@ export interface MarketTimelineProps {
   overlayBtc?: boolean;
 }
 
-function nicePriceTicks(minVal: number, maxVal: number): number[] {
-  const span = Math.max(1000, maxVal - minVal);
-  const rawStep = span / 5;
-  const niceSteps = [1000, 2000, 2500, 5000, 10000, 20000];
-  const step = niceSteps.find((s) => s >= rawStep) ?? 10000;
-  const start = Math.floor(minVal / step) * step;
-  const end = Math.ceil(maxVal / step) * step;
-  const ticks: number[] = [];
-  for (let v = start; v <= end + 1; v += step) {
-    ticks.push(v);
-  }
-  return ticks;
-}
-
 export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   events,
+  listEvents,
   totalUnfilteredCount,
   edges,
   prices,
@@ -131,7 +116,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   searchQuery,
   onChangeSearchQuery,
   selectedEventId,
-  hoveredEventId,
+  hoveredEventId: _hoveredEventId,
   compareEventIds,
   onSelectEvent,
   onSearchSelectEvent,
@@ -158,7 +143,6 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   const smaAvailable = dailyBarCount >= SMA_200_PERIOD;
   const pageClockMs = clockMs ?? mountedClockMs;
   const [expandedEventIds, setExpandedEventIds] = useState<ReadonlySet<string>>(() => new Set());
-  const [readoutExpanded, setReadoutExpanded] = useState(false);
   const toggleExpanded = (id: string) => {
     setExpandedEventIds((prev) => {
       const next = new Set(prev);
@@ -167,6 +151,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
       return next;
     });
   };
+  const panelEvents = listEvents ?? events;
   const landingWindow = useMemo(
     () => selectionChartWindow(pageClockMs, selectionTimestampMs ?? focusTimestampMs),
     [pageClockMs, selectionTimestampMs, focusTimestampMs]
@@ -181,7 +166,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   onSelectEventRef.current = onSearchSelectEvent ?? onSelectEvent;
   const onClearSelectionRef = useRef(onClearSelection);
   onClearSelectionRef.current = onClearSelection;
-  const searchMatchKey = `${searchQuery.trim()}\0${events
+  const searchMatchKey = `${searchQuery.trim()}\0${panelEvents
     .map((event) => event.id)
     .sort()
     .join('\0')}`;
@@ -190,22 +175,6 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   const [moveHorizon, setMoveHorizon] = useState<'24h' | '1h'>('24h');
   const [showKeyCallouts, setShowKeyCallouts] = useState<boolean>(true);
   const [showCurveMarkers, setShowCurveMarkers] = useState<boolean>(true);
-  const [scrubX, setScrubX] = useState<number | null>(null);
-
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const [width, setWidth] = useState<number>(880);
-
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const sync = () => {
-      if (el.clientWidth > 220) setWidth(el.clientWidth);
-    };
-    sync();
-    const ro = new ResizeObserver(sync);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
 
   // Dynamically track the latest real Coinbase candle timestamp so Live BTC never falls behind
   const liveCutoffMs = useMemo(() => {
@@ -238,7 +207,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     if (appliedSearchKey.current === searchMatchKey) return;
     appliedSearchKey.current = searchMatchKey;
 
-    if (events.length === 0) {
+    if (panelEvents.length === 0) {
       if (selectedEventIdRef.current) onClearSelectionRef.current?.();
       // A ticker-only query (NVDA) can match no rows. Keep the landing window
       // instead of leaving a previous search span on screen.
@@ -246,15 +215,15 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
       if (saved !== undefined) setCustomWindow(saved.window);
       return;
     }
-    const earliest = events.reduce((best, event) =>
+    const earliest = panelEvents.reduce((best, event) =>
       event.timestampMs < best.timestampMs ? event : best
     );
     const currentId = selectedEventIdRef.current;
-    if (!currentId || !events.some((event) => event.id === currentId)) {
+    if (!currentId || !panelEvents.some((event) => event.id === currentId)) {
       onSelectEventRef.current(earliest.id);
     }
 
-    const next = searchChartWindow(events, { liveCutoffMs, upcomingStartMs, liveEndMs });
+    const next = searchChartWindow(panelEvents, { liveCutoffMs, upcomingStartMs, liveEndMs });
     if (!next) return;
     if (savedSearchView.current === undefined) {
       savedSearchView.current = {
@@ -264,7 +233,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     setCustomWindow((prev) =>
       prev && prev.minMs === next.minMs && prev.maxMs === next.maxMs ? prev : next
     );
-  }, [searchQuery, searchMatchKey, events, liveCutoffMs, upcomingStartMs, liveEndMs]);
+  }, [searchQuery, searchMatchKey, panelEvents, liveCutoffMs, upcomingStartMs, liveEndMs]);
 
   const { minMs, maxMs } = useMemo(() => {
     if (customWindow) return customWindow;
@@ -282,17 +251,11 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     if (searchQuery.trim()) return;
     if (selectedMs >= minMs && selectedMs <= maxMs) return;
     setCustomWindow(null);
-    setScrubX(null);
   }, [selectionTimestampMs, focusTimestampMs, minMs, maxMs, searchQuery]);
 
   const visiblePrices = useMemo(
     () => prices.filter((p) => p.timestampMs >= minMs && p.timestampMs <= maxMs),
     [prices, minMs, maxMs]
-  );
-
-  const visibleEvents = useMemo(
-    () => events.filter((e) => e.timestampMs >= minMs && e.timestampMs <= maxMs),
-    [events, minMs, maxMs]
   );
 
   const isFutureOnlyWindow = visiblePrices.length === 0;
@@ -302,86 +265,20 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     savedSearchView.current = undefined;
     appliedSearchKey.current = null;
     setCustomWindow(null);
-    setScrubX(null);
     if (searchQuery.trim()) onChangeSearchQuery('');
     onResetLanding?.();
   };
 
   const fitToFilteredEvents = () => {
-    const next = searchChartWindow(events, { liveCutoffMs, upcomingStartMs, liveEndMs });
+    const next = searchChartWindow(panelEvents, { liveCutoffMs, upcomingStartMs, liveEndMs });
     if (!next) return;
-    setScrubX(null);
 
-    // Immediately select a matched event so the full-sentence readout card updates right away
-    if (!selectedEventId || !events.some((e) => e.id === selectedEventId)) {
-      onSelectEvent(events[0]!.id);
+    if (!selectedEventId || !panelEvents.some((e) => e.id === selectedEventId)) {
+      onSelectEvent(panelEvents[0]!.id);
     }
 
     setCustomWindow(next);
   };
-
-  // Chart layout geometry
-  const pricePanelH = compact ? 240 : 296;
-  const margin = { top: 34, right: 20, bottom: 32, left: 62 };
-  const innerW = Math.max(240, width - margin.left - margin.right);
-
-  const xScale = (ms: number): number => {
-    if (maxMs <= minMs) return margin.left;
-    return margin.left + ((ms - minMs) / (maxMs - minMs)) * innerW;
-  };
-
-  const yPrice = (val: number) => {
-    const vals = visiblePrices.map((p) => p.btc).filter((v) => v > 0);
-    const rawMin = vals.length > 0 ? Math.min(...vals) : 40000;
-    const rawMax = vals.length > 0 ? Math.max(...vals) : 90000;
-    const ticks = nicePriceTicks(rawMin - 1500, rawMax + 2000);
-    const yMin = ticks[0] ?? 40000;
-    const yMax = ticks[ticks.length - 1] ?? 90000;
-    const t = (val - yMin) / Math.max(1, yMax - yMin);
-    return margin.top + pricePanelH - t * pricePanelH;
-  };
-
-  const plottedEvents = useMemo(() => {
-    return visibleEvents.map((ev) => {
-      const x = xScale(ev.timestampMs);
-      const priceVal = ev.btcPriceAtTime ?? interpolateBtcPrice(prices, ev.timestampMs);
-      const py =
-        ev.status === 'occurred' && priceVal !== null && !isFutureOnlyWindow
-          ? yPrice(priceVal)
-          : margin.top + pricePanelH * 0.56;
-      const movePct = moveHorizon === '24h' ? ev.btcMove24hPct : ev.btcMove1hPct;
-      return { event: ev, x, py, priceVal, movePct };
-    });
-  }, [visibleEvents, prices, yPrice, pricePanelH, moveHorizon, isFutureOnlyWindow]);
-
-  // Strict collision-free numbered key catalyst pins (1..6, guaranteed >= 38px apart so zero overlap on phones/tablets)
-  const cleanCallouts = useMemo(() => {
-    if (!showKeyCallouts) return [];
-    const ranked = [...plottedEvents]
-      .filter(
-        (p) =>
-          severityRank(p.event.severity) >= 4 ||
-          p.event.id === selectedEventId ||
-          searchQuery.trim().length > 0
-      )
-      .sort((a, b) => {
-        if (a.event.id === selectedEventId) return -1;
-        if (b.event.id === selectedEventId) return 1;
-        if (b.event.severity !== a.event.severity) return severityRank(b.event.severity) - severityRank(a.event.severity);
-        return Math.abs(b.movePct ?? 0) - Math.abs(a.movePct ?? 0);
-      });
-
-    const maxPins = Math.max(4, Math.min(6, Math.floor(innerW / 72)));
-    const chosen: typeof plottedEvents = [];
-    for (const item of ranked) {
-      if (chosen.length >= maxPins) break;
-      if (item.x < margin.left + 16 || item.x > margin.left + innerW - 16) continue;
-      if (chosen.every((c) => Math.abs(c.x - item.x) >= 38)) {
-        chosen.push(item);
-      }
-    }
-    return chosen.sort((a, b) => a.x - b.x);
-  }, [plottedEvents, showKeyCallouts, selectedEventId, innerW, searchQuery]);
 
   const zoomBy = (factor: number) => {
     const center = (minMs + maxMs) / 2;
@@ -400,40 +297,14 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     setCustomWindow({ minMs: Math.round(minMs + shift), maxMs: Math.round(maxMs + shift) });
   };
 
-  const scrubInfo = useMemo(() => {
-    if (scrubX === null) return null;
-    const clampedX = Math.max(margin.left, Math.min(margin.left + innerW, scrubX));
-    const frac = (clampedX - margin.left) / Math.max(1, innerW);
-    const ms = minMs + frac * (maxMs - minMs);
-    const btc = ms <= liveCutoffMs ? interpolateBtcPrice(prices, ms) : null;
-
-    let nearest: (typeof plottedEvents)[number] | null = null;
-    let bestDist = 18;
-    for (const item of plottedEvents) {
-      const d = Math.abs(item.x - clampedX);
-      if (d < bestDist) {
-        bestDist = d;
-        nearest = item;
-      }
-    }
-    return { x: clampedX, ms, btc, nearest };
-  }, [scrubX, innerW, minMs, maxMs, prices, plottedEvents, liveCutoffMs]);
-
-  const focusedEvent = useMemo(() => {
-    const id = hoveredEventId ?? scrubInfo?.nearest?.event.id ?? selectedEventId;
-    return id ? (events.find((e) => e.id === id) ?? null) : null;
-  }, [hoveredEventId, scrubInfo, selectedEventId, events]);
-  const focusedMove = focusedEvent
-    ? chartCatalystMove(focusedEvent, chartTicker, edges, events)
-    : null;
-
-  useEffect(() => {
-    setReadoutExpanded(false);
-  }, [focusedEvent?.id]);
+  const listVisibleEvents = useMemo(() => {
+    if (searchQuery.trim()) return [...panelEvents];
+    return panelEvents.filter((event) => event.timestampMs >= minMs && event.timestampMs <= maxMs);
+  }, [panelEvents, searchQuery, minMs, maxMs]);
 
   const eventsByDay = useMemo(() => {
     const map = new Map<string, MarketEventNode[]>();
-    const sorted = [...visibleEvents].sort((a, b) => b.timestampMs - a.timestampMs);
+    const sorted = [...listVisibleEvents].sort((a, b) => b.timestampMs - a.timestampMs);
     for (const ev of sorted) {
       const day = eventEasternDate(ev);
       const list = map.get(day) ?? [];
@@ -441,9 +312,9 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
       map.set(day, list);
     }
     return Array.from(map.entries());
-  }, [visibleEvents]);
+  }, [listVisibleEvents]);
 
-  const eventMap = useMemo(() => new Map(events.map((e) => [e.id, e])), [events]);
+  const eventMap = useMemo(() => new Map(panelEvents.map((e) => [e.id, e])), [panelEvents]);
 
   useEffect(() => {
     setShowSma200(false);
@@ -477,7 +348,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
 
   return (
     <section
-      className="flex flex-col bg-surface border border-line rounded-xl overflow-hidden"
+      className="flex flex-col bg-surface border border-line rounded-xl overflow-x-clip"
       style={{ minHeight: compact ? 520 : 640 }}
     >
       {/* Header */}
@@ -488,7 +359,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
           </h2>
           <p className="text-xs text-muted tabular-nums min-h-8" data-testid="landing-window">
             {windowLabel ? `${windowLabel} · ` : ''}
-            {chartFeedCaption(chartTicker, visiblePrices.length)} · showing {visibleEvents.length} of{' '}
+            {chartFeedCaption(chartTicker, visiblePrices.length)} · showing {listVisibleEvents.length} of{' '}
             {totalUnfilteredCount} rows ({signalMode === 'all' ? 'unfiltered' : 'quiet rows hidden'})
           </p>
         </div>
@@ -531,13 +402,13 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
           {orientation === 'vertical' ? (
             <div className="flex items-center gap-1.5 flex-1 min-w-[210px] max-w-xs">
               {chartSearchField}
-              {searchQuery.trim() && events.length > 0 && (
+              {searchQuery.trim() && panelEvents.length > 0 && (
                 <button
                   type="button"
                   onClick={fitToFilteredEvents}
                   className="px-2 py-1 text-[11px] font-medium rounded-md bg-brand text-white border border-brand-border hover:bg-brand-hover whitespace-nowrap"
                 >
-                  Zoom ({events.length})
+                  Zoom ({panelEvents.length})
                 </button>
               )}
             </div>
@@ -642,108 +513,32 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
         </div>
       </div>
 
-      {/* Full-Sentence Live Readout Card (zero 3-word truncation on tablet/mobile!) */}
-      <div className="px-4 py-2.5 bg-inset border-b border-line text-xs space-y-1">
-        {chartTicker === DEFAULT_CHART_TICKER && scrubInfo && !scrubInfo.nearest && scrubInfo.btc !== null ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] tabular-nums">
-            <span className="text-muted">{formatEasternClock(scrubInfo.ms)}</span>
-            <span className="font-semibold text-link">
-              Coinbase BTC/USD: {formatBtcPrice(scrubInfo.btc)}
-            </span>
-          </div>
-        ) : focusedEvent ? (
-          <>
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                <span
-                  className="w-2 h-2 rounded-full shrink-0"
-                  style={{ backgroundColor: categoryMeta(focusedEvent.category).color }}
-                />
-                <span className="font-mono text-ink font-medium tabular-nums">
-                  {formatEventTime(focusedEvent, timezone)}
-                </span>
-                <span className="text-muted" aria-hidden="true">·</span>
-                <span className="font-semibold text-ink">
-                  {categoryMeta(focusedEvent.category).shortLabel}
-                </span>
-              </div>
-              {focusedMove ? (
-                <div className="flex items-center gap-3 font-mono text-[11px] tabular-nums">
-                  {focusedMove.price != null && (
-                    <span className="text-ink">
-                      {chartTicker === DEFAULT_CHART_TICKER ? 'BTC ' : `${chartTicker} `}
-                      {formatBtcPrice(focusedMove.price)}
-                    </span>
-                  )}
-                  {chartTicker === DEFAULT_CHART_TICKER && (
-                    <span
-                      className={
-                        (focusedEvent.btcMove1hPct ?? 0) < 0
-                          ? 'move-loss'
-                          : (focusedEvent.btcMove1hPct ?? 0) > 0
-                            ? 'text-link'
-                            : 'text-muted'
-                      }
-                    >
-                      {focusedEvent.btcMove1hPct === null ? '' : `1h ${formatPct(focusedEvent.btcMove1hPct)}`}
-                    </span>
-                  )}
-                  {focusedMove.pct != null && (
-                    <span
-                      className={`font-semibold ${
-                        focusedMove.pct < 0
-                          ? 'move-loss'
-                          : focusedMove.pct > 0
-                            ? 'text-link'
-                            : 'text-muted'
-                      }`}
-                    >
-                      {`24h ${formatPct(focusedMove.pct)}`}
-                    </span>
-                  )}
-                </div>
-              ) : null}
-            </div>
-            {moverTextCanExpand(focusedEvent) ? (
-              <div
-                role="button"
-                tabIndex={0}
-                aria-expanded={readoutExpanded}
-                data-testid="chart-readout-short"
-                onClick={() => setReadoutExpanded((open) => !open)}
-                onKeyDown={(e) => moverExpandKeyDown(e, () => setReadoutExpanded((open) => !open))}
-                className="cursor-pointer rounded-md -mx-1 px-1 py-0.5 hover:bg-raised"
-              >
-                <ExpandableMoverText event={focusedEvent} expanded={readoutExpanded} />
-              </div>
-            ) : (
-              <p className="text-xs font-medium text-ink leading-relaxed" data-testid="chart-readout-short">
-                {moverShortText(focusedEvent)}
-              </p>
-            )}
-          </>
-        ) : (
-          <span className="text-muted">
-            {chartHoverHint(chartTicker)}
-          </span>
-        )}
-      </div>
-
       {orientation === 'horizontal' ? (
-        <div ref={containerRef} className="relative w-full select-none bg-surface">
+        <div
+          className="relative flex min-h-[420px] w-full flex-col bg-surface min-[640px]:h-[560px] min-[640px]:flex-row"
+        >
+          <EventSidePanel
+            events={listVisibleEvents}
+            selectedEventId={selectedEventId}
+            timezone={timezone}
+            searchQuery={searchQuery}
+            onChangeSearchQuery={onChangeSearchQuery}
+            onSelectEvent={onSelectEvent}
+          />
+          <div className="relative min-h-0 min-w-0 flex-1 select-none overflow-y-auto">
           <div
             className="flex flex-wrap items-center gap-2 border-b border-line bg-inset px-4 py-2"
             data-testid="chart-header"
           >
             <div className="flex min-w-[210px] flex-1 items-center gap-1.5">
               {chartSearchField}
-              {searchQuery.trim() && events.length > 0 && (
+              {searchQuery.trim() && panelEvents.length > 0 && (
                 <button
                   type="button"
                   onClick={fitToFilteredEvents}
                   className="whitespace-nowrap rounded-md border border-brand-border bg-brand px-2 py-1 text-[11px] font-medium text-white hover:bg-brand-hover"
                 >
-                  Zoom ({events.length})
+                  Zoom ({panelEvents.length})
                 </button>
               )}
             </div>
@@ -816,91 +611,14 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
             </div>
           )}
 
-          {/* Numbered Full-Sentence Key Catalysts Legend (Readable in full on tablet, phone & desktop!) */}
-          {cleanCallouts.length > 0 && (
-            <div className="border-t border-line bg-inset px-4 py-3 space-y-1.5">
-              <div className="flex items-center justify-between text-[11px] font-mono uppercase tracking-wider text-muted">
-                <span>Key Catalysts Marked on Chart</span>
-                <span>Tap any row to expand</span>
-              </div>
-              <div className="divide-y divide-line">
-                {cleanCallouts.map(({ event }, idx) => {
-                  const isSelected = event.id === selectedEventId;
-                  const cat = categoryMeta(event.category);
-                  const canExpand = moverTextCanExpand(event);
-                  const expanded = expandedEventIds.has(event.id);
-                  const assetMove = chartCatalystMove(event, chartTicker, edges, events);
-                  return (
-                    <button
-                      key={`legend-${event.id}`}
-                      type="button"
-                      aria-expanded={canExpand ? expanded : undefined}
-                      onClick={() => {
-                        onSelectEvent(event.id);
-                        if (canExpand) toggleExpanded(event.id);
-                      }}
-                      onMouseEnter={() => onHoverEvent(event.id)}
-                      onMouseLeave={() => onHoverEvent(null)}
-                      className={`w-full text-left py-2 px-2 -mx-2 rounded-md flex items-start gap-2.5 transition-colors ${
-                        isSelected ? 'bg-raised' : 'hover:bg-raised'
-                      }`}
-                    >
-                      <span
-                        className="mt-0.5 w-5 h-5 rounded-full shrink-0 inline-flex items-center justify-center font-mono text-[10px] font-bold border"
-                        style={{
-                          backgroundColor: isSelected ? cat.color : 'var(--chrome-surface)',
-                          borderColor: cat.color,
-                          color: isSelected ? readableTextOn(cat.color) : 'var(--chrome-ink)',
-                        }}
-                      >
-                        {idx + 1}
-                      </span>
-                      <div className="min-w-0 flex-1 space-y-0.5">
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono tabular-nums">
-                          <span className="font-semibold text-ink">
-                            {formatShortDate(eventEasternDate(event))}
-                          </span>
-                          <span className="text-muted" aria-hidden="true">·</span>
-                          <span className="font-sans font-medium text-ink">
-                            {cat.shortLabel}
-                          </span>
-                          {event.isCommentary && <CommentaryBadge />}
-                          {showsExpectedBadge(event.isForecast, event.timestampMs, pageClockMs) && (
-                            <ExpectedBadge />
-                          )}
-                          {assetMove?.price != null && (
-                            <>
-                              <span className="text-muted" aria-hidden="true">·</span>
-                              <span className="text-muted">
-                                {formatBtcPrice(assetMove.price)}
-                              </span>
-                            </>
-                          )}
-                          {assetMove?.pct != null && (
-                            <>
-                              <span className="text-muted" aria-hidden="true">·</span>
-                              <span
-                                className={`font-semibold ${
-                                  assetMove.pct < 0 ? 'move-loss' : 'text-link'
-                                }`}
-                              >
-                                {formatPct(assetMove.pct)} (24h)
-                              </span>
-                            </>
-                          )}
-                        </div>
-                        <ExpandableMoverText event={event} expanded={expanded} />
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+          </div>
         </div>
       ) : (
         /* Vertical Chronological Event Feed grouped by Date Node */
-        <div className="max-h-[520px] overflow-y-auto divide-y divide-line">
+        <div
+          data-testid="event-feed-scroll"
+          className="max-h-[520px] overflow-y-auto overscroll-y-contain touch-pan-y divide-y divide-line"
+        >
           {eventsByDay.map(([day, dayEvents]) => (
             <div key={day} className="px-4 py-3">
               <div className="flex items-center justify-between mb-2">

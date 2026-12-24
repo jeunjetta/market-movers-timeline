@@ -178,8 +178,25 @@ function fixtureMovers(): FixtureMover[] {
       long: `Scheduled catalyst in the coming week ${E2E_EXPAND_PHRASE}`,
       impact: 'high',
       bar: false,
+    },
+    {
+      id: 'm-coin',
+      start: hoursFromClockIso(-30),
+      title: 'Coinbase (COIN) custody window',
+      impact: 'high',
+      bar: true,
     }
   );
+  for (let i = 1; i <= 16; i += 1) {
+    const n = String(i).padStart(2, '0');
+    rows.push({
+      id: `m-win-${n}`,
+      start: hoursFromClockIso(12 + i * 8),
+      title: `Window desk note ${n}`,
+      impact: 'high',
+      bar: true,
+    });
+  }
   return rows;
 }
 
@@ -189,7 +206,8 @@ export function e2eFixtureTabs(): Record<string, string> {
     actors:
       'id,name,entity_type,created_by,staging,staging_note,ticker\n' +
       'act-fed,Federal Reserve,regulator,Market Hound,,,\n' +
-      'act-hubg,Hub Group,organisation,Market Hound,,,HUBG',
+      'act-hubg,Hub Group,organisation,Market Hound,,,HUBG\n' +
+      'act-coin,Coinbase,organisation,Market Hound,,,COIN',
     movers: [
       'id,start_at,short_text,long_text,type,potential_impact,perceived_impact_pathway,who_benefits,is_commentary,created_by,staging,staging_note',
       ...movers.map(moverLine),
@@ -201,12 +219,14 @@ export function e2eFixtureTabs(): Record<string, string> {
     price_move: [
       'id,ticker,start_at,end_at,price_delta_pct,bounce_back,created_by,staging,staging_note',
       `pm-hubg,HUBG,${hoursFromClockIso(-96)},${hoursFromClockIso(-96)},-11.59,no,Market Hound,,`,
+      `pm-coin,COIN,${hoursFromClockIso(-30)},${hoursFromClockIso(-30)},4.20,no,Market Hound,,`,
       'pm-networks,BTC-USD,2026-10-16T15:00:00Z,2026-10-16T15:00:00Z,-1.20,no,Market Hound,,',
       'pm-sold,BTC-USD,2026-10-17T15:00:00Z,2026-10-17T15:00:00Z,-0.80,no,Market Hound,,',
     ].join('\n'),
     links: [
       'id,from_id,from_type,to_id,to_type,type,skew,created_by,staging,staging_note',
       'e-hubg,pm-hubg,price_move,m-hubg,mover,triggered_by,,Market Hound,,',
+      'e-coin,pm-coin,price_move,m-coin,mover,triggered_by,,Market Hound,,',
       'e-networks,pm-networks,price_move,m-networks,mover,triggered_by,,Market Hound,,',
       'e-sold,pm-sold,price_move,m-sold,mover,triggered_by,,Market Hound,,',
       'e-cause,m-dec1,mover,m-nsa,mover,in_response_to,,Market Hound,,',
@@ -254,6 +274,7 @@ export async function seedE2eDatabase(file: string): Promise<void> {
     let nvdaClose = 140;
     let ethClose = 3_400;
     let hubgClose = 22;
+    let coinClose = 240;
     let netClose = 90;
     let solClose = 180;
     for (let ts = nowMs - 7 * 24 * hourMs; ts <= hourlyEndMs; ts += hourMs) {
@@ -263,6 +284,7 @@ export async function seedE2eDatabase(file: string): Promise<void> {
       solClose += 0.4;
       // A real percent path, not a flat line next to BTC's dollar scale.
       hubgClose += hubgClose * 0.004 * (Math.sin(ts / hourMs) >= 0 ? 1 : -1);
+      coinClose += 0.35;
       await setup.run(
         `INSERT INTO price_bars (ticker, "interval", ts_ms, close, source, fetched_at)
          VALUES ('NVDA', '1h', ${ts}, ${nvdaClose}, 'fixture', ${ts})
@@ -286,6 +308,11 @@ export async function seedE2eDatabase(file: string): Promise<void> {
       await setup.run(
         `INSERT INTO price_bars (ticker, "interval", ts_ms, close, source, fetched_at)
          VALUES ('SOL-USD', '1h', ${ts}, ${solClose}, 'fixture', ${ts})
+         ON CONFLICT DO NOTHING`
+      );
+      await setup.run(
+        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, source, fetched_at)
+         VALUES ('COIN', '1h', ${ts}, ${coinClose}, 'fixture', ${ts})
          ON CONFLICT DO NOTHING`
       );
     }

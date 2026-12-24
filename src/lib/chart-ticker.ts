@@ -59,17 +59,33 @@ export function chartTickerFromAssetFilter(asset: string): string {
   return BY_TICKER.has(upper) ? upper : raw;
 }
 
+function allowedSearchTickers(assetTickers: readonly string[] = []): Set<string> {
+  const allowed = new Set<string>(BY_TICKER.keys());
+  for (const ticker of assetTickers) {
+    const upper = ticker.trim().toUpperCase();
+    if (!upper) continue;
+    allowed.add(upper === 'BTC/USD' ? DEFAULT_CHART_TICKER : upper);
+  }
+  return allowed;
+}
+
 /**
  * When the whole search query is a ticker or short alias, return that ticker.
- * Other queries return null so the Asset filter (or BTC default) stays in charge.
+ * Accepts the curated registry and any ticker already on the Filters Asset list
+ * (for example COIN from a public event price_move). Other queries return null
+ * so the Asset filter (or BTC default) stays in charge.
  */
-export function tickerFromSearchQuery(query: string): string | null {
+export function tickerFromSearchQuery(
+  query: string,
+  assetTickers: readonly string[] = []
+): string | null {
   const raw = query.trim();
   if (!raw) return null;
   const upper = raw.toUpperCase();
   const alias = SEARCH_ALIASES[upper];
   if (alias) return alias;
-  return BY_TICKER.has(upper) ? upper : null;
+  if (upper === 'BTC/USD') return DEFAULT_CHART_TICKER;
+  return allowedSearchTickers(assetTickers).has(upper) ? upper : null;
 }
 
 /**
@@ -83,13 +99,14 @@ export function tickerFromSearchQuery(query: string): string | null {
 export function resolveChartTicker(
   searchQuery: string,
   assetFilter: string,
-  eventTicker?: string | null
+  eventTicker?: string | null,
+  assetTickers: readonly string[] = []
 ): string {
   const followed = eventTicker?.trim();
   if (followed) return chartTickerFromAssetFilter(followed);
   const fromAsset = chartTickerFromAssetFilter(assetFilter);
   if (fromAsset !== DEFAULT_CHART_TICKER) return fromAsset;
-  return tickerFromSearchQuery(searchQuery) ?? DEFAULT_CHART_TICKER;
+  return tickerFromSearchQuery(searchQuery, assetTickers) ?? DEFAULT_CHART_TICKER;
 }
 
 /** Epoch milliseconds as an integer query value. Fractional zooms must not 400 the prices API. */

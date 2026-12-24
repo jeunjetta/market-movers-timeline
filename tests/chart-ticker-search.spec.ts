@@ -61,7 +61,6 @@ test('search, ticker switch, and clear keep the chart on the chosen series', asy
   await chartSearch(page).fill('NVDA');
   await expectTicker(page, 'NVDA');
   await expect(page.getByRole('heading', { name: 'NVIDIA (NVDA) Trend & Market Movers' })).toBeVisible();
-  await expect(page.getByText('Hover or tap along the NVDA series')).toBeVisible();
   expect(Math.abs(Number(await chartCanvas(page).getAttribute('data-min-ms')) - landingMin)).toBeLessThan(5_000);
   expect(Math.abs(Number(await chartCanvas(page).getAttribute('data-max-ms')) - landingMax)).toBeLessThan(5_000);
   await expect(page.getByRole('application')).toHaveAttribute('aria-label', /NVDA\) price chart/);
@@ -129,6 +128,65 @@ test('Filters Asset NVDA updates the chart and clearing search does not freeze i
 
   await page.getByRole('button', { name: 'Clear chart search' }).click();
   await expectTicker(page, 'NVDA');
+});
+
+test('a slow SOL fetch shows loading instead of the empty chart', async ({ page }) => {
+  let release: (() => void) | undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/api/market/prices?**', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.get('tickers') !== 'SOL-USD') {
+      await route.continue();
+      return;
+    }
+    await gate;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        generatedAt: new Date().toISOString(),
+        interval: url.searchParams.get('interval') ?? '1h',
+        from: new Date().toISOString(),
+        to: new Date().toISOString(),
+        series: [
+          {
+            ticker: 'SOL-USD',
+            label: 'Solana',
+            unit: 'usd',
+            session: '24x7',
+            normalize: 'percent',
+            axis: 'primary',
+            interval: url.searchParams.get('interval') ?? '1h',
+            source: 'fixture',
+            fetchedAt: new Date().toISOString(),
+            stale: false,
+            t: [],
+            c: [],
+          },
+        ],
+        errors: [],
+      }),
+    });
+  });
+
+  await openChart(page);
+  await chartSearch(page).fill('SOL-USD');
+  await expect(chartCanvas(page)).toHaveAttribute('data-ticker', 'SOL-USD');
+  await expect(page.getByTestId('price-chart-loading')).toBeVisible();
+  await expect(page.getByTestId('price-chart-loading')).toContainText('Loading SOL-USD prices');
+  await expect(page.getByTestId('price-chart-empty')).toHaveCount(0);
+  await expect(page.getByTestId('price-chart-bar-count')).toHaveText('Loading…');
+  await expect(page.getByText('0 bars')).toHaveCount(0);
+  await expect(chartCanvas(page)).toHaveAttribute('data-load-state', 'loading');
+
+  release?.();
+  await expect(page.getByTestId('price-chart-empty')).toBeVisible();
+  await expect(page.getByTestId('price-chart-empty')).toContainText('No price data for SOL-USD');
+  await expect(page.getByTestId('price-chart-loading')).toHaveCount(0);
+  await expect(chartCanvas(page)).toHaveAttribute('data-bar-count', '0');
+  await expect(chartCanvas(page)).toHaveAttribute('data-load-state', 'empty');
 });
 
 test('an asset with no price data shows an empty state instead of a dead chart', async ({ page }) => {
@@ -375,17 +433,26 @@ test('ledger and catalyst clicks switch the chart to the event ticker', async ({
   await expectHubgOverlay(page);
 
   await chartSearch(page).fill('HUBG');
-  await expect(page.getByText('Key Catalysts Marked on Chart')).toBeVisible();
+  const panel = page.getByTestId('event-side-panel');
+  if ((await panel.getAttribute('data-narrow')) === 'true') {
+    await page.getByTestId('event-panel-toggle').click();
+  }
+  await expect(panel.getByTestId('event-panel-row').filter({ hasText: 'Hub Group (HUBG) auditor exit' })).toBeVisible();
+  if ((await panel.getAttribute('data-narrow')) === 'true') {
+    await page.getByRole('button', { name: 'Close events' }).click();
+  }
   await page.getByRole('button', { name: 'Reset', exact: true }).click();
   await expectTicker(page, 'BTC-USD');
 
   await chartSearch(page).fill('HUBG');
-  await page.getByText('Key Catalysts Marked on Chart').waitFor();
-  await page
-    .getByRole('button', { name: /Hub Group \(HUBG\) auditor exit/ })
-    .filter({ hasText: 'announcement' })
-    .click();
+  if ((await panel.getAttribute('data-narrow')) === 'true') {
+    await page.getByTestId('event-panel-toggle').click();
+  }
+  await panel.getByTestId('event-panel-row').filter({ hasText: 'Hub Group (HUBG) auditor exit' }).click();
   await expectHubgOverlay(page);
+  if ((await panel.getAttribute('data-narrow')) === 'true') {
+    await page.getByRole('button', { name: 'Close events' }).click();
+  }
   await page.getByRole('button', { name: 'Clear chart search' }).click();
   await expectTicker(page, 'BTC-USD');
   await expect(chartCanvas(page)).toHaveAttribute('data-indexed', 'false');

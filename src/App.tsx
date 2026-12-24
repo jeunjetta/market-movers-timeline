@@ -371,9 +371,17 @@ export default function App() {
     heldEventTicker
   );
   const chartTicker = useMemo(
-    () => resolveChartTicker(searchQuery, assetFilter, followedEventTicker),
-    [searchQuery, assetFilter, followedEventTicker]
+    () => resolveChartTicker(searchQuery, assetFilter, followedEventTicker, assetOptions),
+    [searchQuery, assetFilter, followedEventTicker, assetOptions]
   );
+  const chartEvents = useMemo(() => {
+    if (!dataset) return [];
+    return dataset.events.filter((ev) => {
+      if (!isEventMatchingSignal(ev, signalMode)) return false;
+      if (isHiddenByCommentaryFilter(ev, hideCommentary)) return false;
+      return true;
+    });
+  }, [dataset, signalMode, hideCommentary]);
   const overlayBtc = btcOverlayDefaultOn(chartTicker, followedEventTicker);
   const showUpcomingRange = useMemo(
     () => (dataset?.events ?? []).some((event) => isUpcomingStatus(event.status)),
@@ -741,7 +749,8 @@ export default function App() {
                     </Suspense>
                   ) : (
                     <MarketTimeline
-                      events={filteredEvents}
+                      events={chartEvents}
+                      listEvents={filteredEvents}
                       totalUnfilteredCount={dataset.events.length}
                       edges={filteredEdges}
                       prices={dataset.prices}
@@ -818,7 +827,8 @@ export default function App() {
                     </Suspense>
                   ) : (
                     <MarketTimeline
-                      events={filteredEvents}
+                      events={chartEvents}
+                      listEvents={filteredEvents}
                       totalUnfilteredCount={dataset.events.length}
                       edges={filteredEdges}
                       prices={dataset.prices}

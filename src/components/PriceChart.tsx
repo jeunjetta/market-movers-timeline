@@ -417,6 +417,10 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       windowMaxMs
     ).points;
   }, [indexed, plottedOverlays, windowMinMs, windowMaxMs]);
+  const carryPoints = useMemo(() => {
+    const last = selected.bars[selected.bars.length - 1];
+    return futureCarryForward(last, nowMs, windowMaxMs);
+  }, [selected.bars, nowMs, windowMaxMs]);
   const mainPoints = useMemo(() => {
     const priced = indexed
       ? mainPercent.map((point) => ({ time: toUnix(point.tsMs), value: point.value }))
@@ -430,6 +434,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     };
     addGap(windowMinMs);
     addGap(windowMaxMs);
+    for (const point of carryPoints) addGap(point.tsMs);
     for (let ms = windowMinMs; ms <= windowMaxMs; ms += HOUR_MS) addGap(ms);
     for (const event of events) {
       if (event.timestampMs >= windowMinMs && event.timestampMs <= windowMaxMs) addGap(event.timestampMs);
@@ -442,16 +447,12 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       }
     }
     return [...byTime.values()].sort((a, b) => a.time - b.time);
-  }, [indexed, mainPercent, selected.bars, windowMinMs, windowMaxMs, events]);
+  }, [indexed, mainPercent, selected.bars, windowMinMs, windowMaxMs, events, carryPoints]);
 
   const graphics = useMemo(
     () => mapEventsToChartGraphics(events, windowMinMs, windowMaxMs, nowMs),
     [events, windowMinMs, windowMaxMs, nowMs]
   );
-  const carryPoints = useMemo(() => {
-    const last = selected.bars[selected.bars.length - 1];
-    return futureCarryForward(last, nowMs, windowMaxMs);
-  }, [selected.bars, nowMs, windowMaxMs]);
 
   const barTimes = useMemo(() => selected.bars.map((bar) => bar.tsMs), [selected.bars]);
 
@@ -608,6 +609,13 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           carry.setData(carryPoints.map((point) => ({ time: toUnix(point.tsMs), value: point.close })));
           carrySeriesRef.current = carry;
           applySeriesMarkers();
+          // Adding the carry series can snap the scale to the last hour bar.
+          if (!userAdjustedRef.current && chartRef.current === chart) {
+            chart.timeScale().setVisibleRange({
+              from: toUnix(windowMinMs),
+              to: toUnix(windowMaxMs),
+            });
+          }
         });
       }
       // Re-fit after bars arrive. Lightweight Charts clamps an early range to
@@ -912,9 +920,13 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       const bounds = windowRef.current;
       const windowSpan = Math.max(HOUR_MS, bounds.maxMs - bounds.minMs);
       const rangeSpan = range ? (Number(range.to) - Number(range.from)) * 1000 : 0;
-      // A remount or overlay add can report the first hour before the window fit sticks.
-      if (!userAdjustedRef.current && (!range || rangeSpan < windowSpan * 0.5)) {
-        if (!fittingWindowRef.current) {
+      // A remount, overlay, or carry-forward series can snap the range to the last hour.
+      const rangeFromMs = range ? Number(range.from) * 1000 : bounds.minMs;
+      const rangeToMs = range ? Number(range.to) * 1000 : bounds.maxMs;
+      const drifted =
+        Math.abs(rangeFromMs - bounds.minMs) > 5_000 || Math.abs(rangeToMs - bounds.maxMs) > 5_000;
+      if (!userAdjustedRef.current) {
+        if ((!range || rangeSpan < windowSpan * 0.5 || drifted) && !fittingWindowRef.current) {
           fittingWindowRef.current = true;
           try {
             chart.timeScale().setVisibleRange({

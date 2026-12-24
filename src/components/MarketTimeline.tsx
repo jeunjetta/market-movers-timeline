@@ -369,8 +369,14 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   const eventMap = useMemo(() => new Map(panelEvents.map((e) => [e.id, e])), [panelEvents]);
 
   useEffect(() => {
+    // Availability comes from the primary series daily bars. Overlay on/off
+    // must not zero the count: PriceChart does not re-report when only the
+    // BTC percent overlay changes.
     setDailyBarCount(0);
     setVolumeAvailable(false);
+  }, [chartTicker]);
+
+  useEffect(() => {
     if (overlayBtcOnProp === undefined) {
       setLocalOverlayBtcOn(overlayBtc && btcOverlayToggleVisible(chartTicker));
     }

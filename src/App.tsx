@@ -40,7 +40,13 @@ import {
 import { readSelectedEventId } from './lib/comment-draft';
 import { connectDatasetStream } from './lib/dataset-stream';
 import { isChartV2Search } from './lib/chart-v2-flag';
-import { CHART_TICKERS, DEFAULT_CHART_TICKER, resolveChartTicker } from './lib/chart-ticker';
+import {
+  CHART_TICKERS,
+  DEFAULT_CHART_TICKER,
+  isUnresolvedChartSearch,
+  knownChartTicker,
+  resolveChartTicker,
+} from './lib/chart-ticker';
 import { btcOverlayDefaultOn, btcOverlayToggleVisible, heldChartTicker, tickerFromEvent } from './lib/chart-event-ticker';
 import { ledUpToEvents as linkedCausesOf } from './lib/chart-led-up-to';
 import {
@@ -112,6 +118,9 @@ export default function App() {
   const [overlayPref, setOverlayPref] = useState<boolean | null>(landingChartUrl.overlay);
   const historyPushRef = useRef(false);
   const applyingPopStateRef = useRef(false);
+  const chartTickerRef = useRef(DEFAULT_CHART_TICKER);
+  const assetFilterRef = useRef('BTC/USD');
+  const assetOptionsRef = useRef<string[]>([]);
   // Freeze the landing clock once so today ±7 days ET does not drift while the page stays open.
   const [clockMs] = useState(() => Date.now());
 
@@ -222,7 +231,15 @@ export default function App() {
   }, []);
 
   const handleSearchQuery = useCallback((query: string) => {
-    historyPushRef.current = true;
+    const nextTicker = resolveChartTicker(
+      query,
+      assetFilterRef.current,
+      null,
+      assetOptionsRef.current,
+      null
+    );
+    // Intermediate keystrokes such as "N" / "NE" must not enter history.
+    if (nextTicker !== chartTickerRef.current) historyPushRef.current = true;
     setRestoredTicker(null);
     setSearchQuery(query);
     // A typed query, including a whole-query ticker, leaves event-following.
@@ -430,6 +447,13 @@ export default function App() {
       ),
     [searchQuery, assetFilter, followedEventTicker, assetOptions, restoredTicker]
   );
+  chartTickerRef.current = chartTicker;
+  assetFilterRef.current = assetFilter;
+  assetOptionsRef.current = assetOptions;
+  useEffect(() => {
+    if (!dataset || !restoredTicker) return;
+    if (!knownChartTicker(restoredTicker, assetOptions)) setRestoredTicker(null);
+  }, [dataset, restoredTicker, assetOptions]);
   const chartEvents = useMemo(() => {
     if (!dataset) return [];
     return dataset.events.filter((ev) => {
@@ -454,7 +478,17 @@ export default function App() {
   // Keep chart header state on the URL so a shared link and back/forward reproduce the view.
   // Landing auto-select still replaceStates `?event=`; reader changes push a history entry.
   useEffect(() => {
-    if (typeof window === 'undefined' || applyingPopStateRef.current) return;
+    if (typeof window === 'undefined') return;
+    if (applyingPopStateRef.current) {
+      applyingPopStateRef.current = false;
+      historyPushRef.current = false;
+      return;
+    }
+    // Leave the last committed URL alone while a search is still unresolved.
+    if (!chartFollowsSelection && isUnresolvedChartSearch(searchQuery, assetOptions)) {
+      historyPushRef.current = false;
+      return;
+    }
     const overlayParam = btcOverlayToggleVisible(chartTicker) ? overlayBtcOn : null;
     const nextSearch = writeChartUrlState(window.location.search, {
       eventId: selectedEventId,
@@ -472,26 +506,39 @@ export default function App() {
     if (historyPushRef.current) window.history.pushState(window.history.state, '', href);
     else window.history.replaceState(window.history.state, '', href);
     historyPushRef.current = false;
-  }, [selectedEventId, chartTicker, chartIndicators, overlayBtcOn, statusFilter]);
+  }, [
+    selectedEventId,
+    chartTicker,
+    chartIndicators,
+    overlayBtcOn,
+    statusFilter,
+    searchQuery,
+    assetOptions,
+    chartFollowsSelection,
+  ]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onPopState = () => {
       applyingPopStateRef.current = true;
       const url = readChartUrlState(window.location.search);
+      const safeTicker = url.ticker
+        ? knownChartTicker(url.ticker, assetOptionsRef.current)
+        : null;
       setSelectedEventId(url.eventId);
-      setRestoredTicker(url.ticker);
+      setRestoredTicker(safeTicker);
       setChartIndicators(url.indicators);
       setOverlayPref(url.overlay);
       setStatusFilter(url.range ?? 'all');
-      setSearchQuery('');
       setAssetFilter('BTC/USD');
       const eventTicker = url.eventId
         ? tickerFromEvent(dataset?.events.find((event) => event.id === url.eventId))
         : null;
-      setChartFollowsSelection(chartFollowsEventOnLoad(url.eventId, url.ticker, eventTicker));
+      const follows = chartFollowsEventOnLoad(url.eventId, safeTicker, eventTicker);
+      setChartFollowsSelection(follows);
+      // Restore the ticker search so Back keeps the search window, not only the series.
+      setSearchQuery(!follows && safeTicker ? safeTicker : '');
       urlFollowHydrated.current = true;
-      applyingPopStateRef.current = false;
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);

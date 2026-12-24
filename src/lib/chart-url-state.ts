@@ -4,7 +4,11 @@
  * followed event ticker; that override is stored as `ticker`.
  */
 
-import { DEFAULT_CHART_TICKER, chartTickerFromAssetFilter } from './chart-ticker';
+import {
+  DEFAULT_CHART_TICKER,
+  chartTickerFromAssetFilter,
+  knownChartTicker,
+} from './chart-ticker';
 import { isEventId, readSelectedEventId } from './comment-draft';
 
 export const CHART_INDICATOR_KEYS = ['sma50', 'ema20', 'sma200', 'volume'] as const;
@@ -64,6 +68,16 @@ export function parseChartTickerParam(raw: string | null): string | null {
   if (!TICKER_PARAM.test(trimmed) || trimmed.includes('..')) return null;
   if (trimmed.includes('/') && !/^(BTC|ETH|SOL)\/USD$/i.test(trimmed)) return null;
   return chartTickerFromAssetFilter(trimmed);
+}
+
+/** URL ticker that the chart can restore. Unknown symbols fall back to no ticker. */
+export function parseKnownChartTickerParam(
+  raw: string | null,
+  assetTickers: readonly string[] = []
+): string | null {
+  const parsed = parseChartTickerParam(raw);
+  if (!parsed) return null;
+  return knownChartTicker(parsed, assetTickers);
 }
 
 export function parseChartRangeParam(raw: string | null): ChartRangeFilter | null {

@@ -9,6 +9,7 @@ import {
   parseChartOverlayParam,
   parseChartRangeParam,
   parseChartTickerParam,
+  parseKnownChartTickerParam,
   readChartUrlState,
   writeChartUrlState,
 } from '../src/lib/chart-url-state.js';
@@ -59,6 +60,10 @@ describe('chart URL state', () => {
   it('rejects unsafe ticker and unknown range values', () => {
     assert.equal(parseChartTickerParam('../etc'), null);
     assert.equal(parseChartTickerParam('btc/usd'), 'BTC-USD');
+    assert.equal(parseKnownChartTickerParam('DOGE-USD'), null);
+    assert.equal(parseKnownChartTickerParam('NSANY'), null);
+    assert.equal(parseKnownChartTickerParam('NET'), 'NET');
+    assert.equal(parseKnownChartTickerParam('COIN', ['COIN']), 'COIN');
     assert.equal(parseChartRangeParam('yesterday'), null);
     assert.equal(parseChartOverlayParam('maybe'), null);
     assert.deepEqual(parseChartIndicatorsParam('sma50,nope,SMA200'), {

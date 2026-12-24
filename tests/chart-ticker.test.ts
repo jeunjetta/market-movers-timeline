@@ -10,6 +10,8 @@ import {
   chartSeriesTitle,
   chartTickerFromAssetFilter,
   integerPriceQueryMs,
+  isUnresolvedChartSearch,
+  knownChartTicker,
   resolveChartTicker,
   tickerFromSearchQuery,
 } from '../src/lib/chart-ticker.js';
@@ -84,6 +86,17 @@ describe('chart ticker resolution', () => {
     assert.equal(resolveChartTicker('SOL', 'BTC/USD', null), 'SOL-USD');
     assert.equal(resolveChartTicker('NET', 'BTC/USD'), 'NET');
     assert.equal(resolveChartTicker('SOL', 'BTC/USD'), 'SOL-USD');
+  });
+
+  it('treats partial ticker typing as unresolved and rejects unknown URL tickers', () => {
+    assert.equal(isUnresolvedChartSearch('N'), true);
+    assert.equal(isUnresolvedChartSearch('NE'), true);
+    assert.equal(isUnresolvedChartSearch('NET'), false);
+    assert.equal(isUnresolvedChartSearch(''), false);
+    assert.equal(knownChartTicker('NET'), 'NET');
+    assert.equal(knownChartTicker('NSANY'), null);
+    assert.equal(knownChartTicker('NSANY', ['NSANY']), 'NSANY');
+    assert.equal(knownChartTicker('DOGE-USD'), null);
   });
 
   it('restores a shared-link ticker when search and Asset are still default', () => {

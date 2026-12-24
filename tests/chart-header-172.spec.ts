@@ -152,6 +152,74 @@ test('indicator toggles write the URL and back/forward restore them', async ({ p
   await expect(chartCanvas(page)).toHaveAttribute('data-ema20', '20');
 });
 
+test('BTC overlay toggle keeps SMA, EMA, and Volume available on a stock event', async ({
+  page,
+}) => {
+  await page.clock.install({ time: E2E_CLOCK_MS });
+  await mockDailyBars(page, 200, true);
+  await openChart(page, '/?event=m-hubg');
+  await expect(chartCanvas(page)).toHaveAttribute('data-ticker', 'HUBG');
+  const header = chartHeader(page);
+  const overlay = header.getByRole('button', { name: 'BTC overlay' });
+  await expect(overlay).toBeVisible();
+  await expect(header.getByRole('button', { name: 'SMA 50' })).toBeEnabled();
+  await expect(header.getByRole('button', { name: 'EMA 20' })).toBeEnabled();
+  await expect(header.getByRole('button', { name: 'SMA 200' })).toBeEnabled();
+  await expect(header.getByRole('button', { name: 'Volume' })).toBeEnabled();
+
+  await overlay.click();
+  await expect(overlay).toHaveAttribute('aria-pressed', 'false');
+  await expect(header.getByRole('button', { name: 'SMA 50' })).toBeEnabled();
+  await expect(header.getByRole('button', { name: 'EMA 20' })).toBeEnabled();
+  await expect(header.getByRole('button', { name: 'SMA 200' })).toBeEnabled();
+  await expect(header.getByRole('button', { name: 'Volume' })).toBeEnabled();
+
+  await overlay.click();
+  await expect(overlay).toHaveAttribute('aria-pressed', 'true');
+  await expect(header.getByRole('button', { name: 'SMA 200' })).toBeEnabled();
+  await expect(header.getByRole('button', { name: 'SMA 200' })).not.toHaveAttribute(
+    'title',
+    /0 loaded/
+  );
+});
+
+test('search history Back restores the prior ticker instead of an unresolved symbol', async ({
+  page,
+}) => {
+  await page.clock.install({ time: E2E_CLOCK_MS });
+  await openChart(page);
+  await chartHeader(page).getByRole('button', { name: 'EMA 20' }).click();
+  await expect(page).toHaveURL(/indicators=ema20/);
+
+  const search = chartHeader(page).getByRole('textbox', { name: 'Filter chart' });
+  await search.pressSequentially('NET');
+  await expect(chartCanvas(page)).toHaveAttribute('data-ticker', 'NET');
+  await expect(page).toHaveURL(/[?&]ticker=NET(?:&|$)/);
+
+  await page.goBack();
+  await expect(chartCanvas(page)).not.toHaveAttribute('data-ticker', 'NSANY');
+  await expect(chartCanvas(page)).toHaveAttribute('data-ticker', 'BTC-USD');
+  await expect(page).toHaveURL(/indicators=ema20/);
+  await expect(page).not.toHaveURL(/ticker=NSANY/);
+  await expect(chartCanvas(page)).toHaveAttribute('data-ema20', '20');
+
+  await page.goForward();
+  await expect(chartCanvas(page)).toHaveAttribute('data-ticker', 'NET');
+
+  await search.fill('SOL');
+  await expect(chartCanvas(page)).toHaveAttribute('data-ticker', 'SOL-USD');
+  await page.goBack();
+  await expect(chartCanvas(page)).toHaveAttribute('data-ticker', 'NET');
+  await expect(page).toHaveURL(/[?&]ticker=NET(?:&|$)/);
+});
+
+test('unknown URL tickers fall back to the default chart series', async ({ page }) => {
+  await page.clock.install({ time: E2E_CLOCK_MS });
+  await openChart(page, '/?ticker=DOGE-USD');
+  await expect(chartCanvas(page)).toHaveAttribute('data-ticker', 'BTC-USD');
+  await expect(page.getByText('No price data for DOGE-USD in this window.')).toHaveCount(0);
+});
+
 test('?event= still selects the event and Filters Asset overrides the followed ticker', async ({
   page,
 }) => {

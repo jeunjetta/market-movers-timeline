@@ -213,6 +213,31 @@ test('search history Back restores the prior ticker instead of an unresolved sym
   await expect(page).toHaveURL(/[?&]ticker=NET(?:&|$)/);
 });
 
+test('load / then search then Back restores the original landing ticker', async ({ page }) => {
+  await page.clock.install({ time: E2E_CLOCK_MS });
+  await openChart(page, '/');
+  await expect(chartCanvas(page)).toHaveAttribute('data-ticker', 'BTC-USD');
+  await expect(page).toHaveURL(/[?&]event=/);
+  await expect(page).toHaveURL(/[?&]ticker=BTC-USD(?:&|$)/);
+  await expect
+    .poll(async () => Number(await chartCanvas(page).getAttribute('data-bar-count')))
+    .toBeGreaterThan(0);
+  const originalTicker = await chartCanvas(page).getAttribute('data-ticker');
+
+  await chartHeader(page).getByRole('textbox', { name: 'Filter chart' }).fill('NET');
+  await expect(chartCanvas(page)).toHaveAttribute('data-ticker', 'NET');
+  await expect(page).toHaveURL(/[?&]ticker=NET(?:&|$)/);
+
+  await page.goBack();
+  await expect(chartCanvas(page)).toHaveAttribute('data-ticker', originalTicker ?? 'BTC-USD');
+  await expect(chartCanvas(page)).not.toHaveAttribute('data-ticker', 'NSANY');
+  await expect(page).not.toHaveURL(/ticker=NSANY/);
+  await expect(page.getByTestId('price-chart-empty')).toHaveCount(0);
+  await expect
+    .poll(async () => Number(await chartCanvas(page).getAttribute('data-bar-count')))
+    .toBeGreaterThan(0);
+});
+
 test('unknown URL tickers fall back to the default chart series', async ({ page }) => {
   await page.clock.install({ time: E2E_CLOCK_MS });
   await openChart(page, '/?ticker=DOGE-USD');

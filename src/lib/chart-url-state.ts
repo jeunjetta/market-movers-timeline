@@ -5,7 +5,6 @@
  */
 
 import {
-  DEFAULT_CHART_TICKER,
   chartTickerFromAssetFilter,
   knownChartTicker,
 } from './chart-ticker';
@@ -134,7 +133,9 @@ export function writeChartUrlState(search: string, next: ChartUrlWrite): string 
   }
   if (next.ticker !== undefined) {
     const ticker = next.ticker ? parseChartTickerParam(next.ticker) : null;
-    if (ticker && ticker !== DEFAULT_CHART_TICKER) params.set('ticker', ticker);
+    // BTC-USD is written when the chart is not following the selected event,
+    // so Back to a landing `?event=` entry does not start following that event.
+    if (ticker) params.set('ticker', ticker);
     else params.delete('ticker');
   }
   if (next.indicators !== undefined) {

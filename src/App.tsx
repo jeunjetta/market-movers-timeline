@@ -282,6 +282,28 @@ export default function App() {
     setWindowAnchorMs(timestampMs != null && Number.isFinite(timestampMs) ? timestampMs : null);
   }, [dataset, pickDefaultEventId]);
 
+  const handleEmptyTicker = useCallback(
+    (ticker: string) => {
+      if (!ticker || ticker === DEFAULT_CHART_TICKER) return;
+      // An explicit search or Asset choice may show the empty state. History
+      // and a followed landing event must not leave the chart blank.
+      if (!restoredTicker && !chartFollowsSelection) return;
+      const eventTicker = selectedEventId
+        ? tickerFromEvent(dataset?.events.find((event) => event.id === selectedEventId))
+        : null;
+      const eventFallback =
+        eventTicker && eventTicker !== ticker
+          ? knownChartTicker(eventTicker, assetOptionsRef.current) ?? eventTicker
+          : null;
+      const next =
+        eventFallback && eventFallback !== ticker ? eventFallback : DEFAULT_CHART_TICKER;
+      setChartFollowsSelection(false);
+      setSearchQuery('');
+      setRestoredTicker(next === DEFAULT_CHART_TICKER ? null : next);
+    },
+    [dataset, selectedEventId, restoredTicker, chartFollowsSelection]
+  );
+
   const handleClearSelection = useCallback(() => {
     historyPushRef.current = true;
     setSelectedEventId(null);
@@ -490,9 +512,14 @@ export default function App() {
       return;
     }
     const overlayParam = btcOverlayToggleVisible(chartTicker) ? overlayBtcOn : null;
+    // Landing auto-select does not follow the event. Record the chart ticker,
+    // including BTC-USD, so Back restores that series instead of the event ticker.
+    const persistTicker =
+      chartTicker !== DEFAULT_CHART_TICKER ||
+      (!chartFollowsSelection && Boolean(selectedEventId));
     const nextSearch = writeChartUrlState(window.location.search, {
       eventId: selectedEventId,
-      ticker: chartTicker === DEFAULT_CHART_TICKER ? null : chartTicker,
+      ticker: persistTicker ? chartTicker : null,
       indicators: chartIndicators,
       overlay: overlayParam,
       range: statusFilter as ChartRangeFilter,
@@ -537,7 +564,9 @@ export default function App() {
       const follows = chartFollowsEventOnLoad(url.eventId, safeTicker, eventTicker);
       setChartFollowsSelection(follows);
       // Restore the ticker search so Back keeps the search window, not only the series.
-      setSearchQuery(!follows && safeTicker ? safeTicker : '');
+      setSearchQuery(
+        !follows && safeTicker && safeTicker !== DEFAULT_CHART_TICKER ? safeTicker : ''
+      );
       urlFollowHydrated.current = true;
     };
     window.addEventListener('popstate', onPopState);
@@ -939,6 +968,7 @@ export default function App() {
                       overlayBtc={overlayBtc}
                       overlayBtcOn={overlayBtcOn}
                       onChangeOverlayBtcOn={handleOverlayBtcOn}
+                      onEmptyTicker={handleEmptyTicker}
                       indicators={chartIndicators}
                       onChangeIndicators={handleChartIndicators}
                       ledUpToEvents={ledUpTo}
@@ -1022,6 +1052,7 @@ export default function App() {
                       overlayBtc={overlayBtc}
                       overlayBtcOn={overlayBtcOn}
                       onChangeOverlayBtcOn={handleOverlayBtcOn}
+                      onEmptyTicker={handleEmptyTicker}
                       indicators={chartIndicators}
                       onChangeIndicators={handleChartIndicators}
                       ledUpToEvents={ledUpTo}

@@ -47,14 +47,22 @@ describe('chart URL state', () => {
     assert.equal(params.get('range'), 'upcoming');
   });
 
-  it('omits default BTC, empty indicators, and range=all', () => {
+  it('omits a null ticker, empty indicators, and range=all', () => {
     const next = writeChartUrlState('?ticker=NVDA&indicators=sma50&overlay=1&range=occurred', {
-      ticker: 'BTC-USD',
+      ticker: null,
       indicators: { sma50: false, ema20: false, sma200: false, volume: false },
       overlay: null,
       range: 'all',
     });
     assert.equal(next, '');
+  });
+
+  it('pins BTC-USD when the landing chart is not following the selected event', () => {
+    const next = writeChartUrlState('?event=m-nsa', {
+      ticker: 'BTC-USD',
+    });
+    assert.equal(new URLSearchParams(next.slice(1)).get('ticker'), 'BTC-USD');
+    assert.equal(new URLSearchParams(next.slice(1)).get('event'), 'm-nsa');
   });
 
   it('rejects unsafe ticker and unknown range values', () => {

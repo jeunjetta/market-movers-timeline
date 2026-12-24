@@ -98,6 +98,8 @@ export interface PriceChartProps {
   onDailyBarCount?: (count: number) => void;
   /** True when the plotted bars include real upstream volume. */
   onVolumeAvailable?: (available: boolean) => void;
+  /** Fired when a completed fetch leaves a non-BTC ticker with no bars. */
+  onEmptyTicker?: (ticker: string) => void;
   /** Earlier causes of the selected event, drawn in a distinct data colour. */
   linkedCauseIds?: ReadonlySet<string>;
 }
@@ -192,6 +194,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   showVolume = false,
   onDailyBarCount,
   onVolumeAvailable,
+  onEmptyTicker,
   linkedCauseIds,
 }) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -217,6 +220,8 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   onDailyCountRef.current = onDailyBarCount;
   const onVolumeAvailableRef = useRef(onVolumeAvailable);
   onVolumeAvailableRef.current = onVolumeAvailable;
+  const onEmptyTickerRef = useRef(onEmptyTicker);
+  onEmptyTickerRef.current = onEmptyTicker;
   const labelId = useId();
 
   const [hourly, setHourly] = useState<ChartBar[] | null>(null);
@@ -312,6 +317,10 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     return selectChartBars([], barsFromPricePoints(fallbackPrices), windowMinMs, windowMaxMs);
   }, [hourly, daily, fallbackPrices, windowMinMs, windowMaxMs, allowBtcFallback]);
   const loadState = chartPriceLoadState(hourly, daily, selected.bars.length);
+  useEffect(() => {
+    if (loadState !== 'empty' || ticker === DEFAULT_CHART_TICKER) return;
+    onEmptyTickerRef.current?.(ticker);
+  }, [loadState, ticker]);
   const showLoading = loadState === 'loading';
   const showEmpty = loadState === 'empty';
   const btcOverlayBars = useMemo(() => {

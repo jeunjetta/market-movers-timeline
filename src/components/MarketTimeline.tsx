@@ -116,6 +116,8 @@ export interface MarketTimelineProps {
   /** BTC overlay switch. When omitted, the timeline keeps local state. */
   overlayBtcOn?: boolean;
   onChangeOverlayBtcOn?: (on: boolean) => void;
+  /** A history ticker with no bars falls back to the event ticker or BTC-USD. */
+  onEmptyTicker?: (ticker: string) => void;
   /** Earlier causes of the selected event, including rows the Key Movers filter hid. */
   ledUpToEvents?: readonly MarketEventNode[];
 }
@@ -153,6 +155,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   onChangeIndicators,
   overlayBtcOn: overlayBtcOnProp,
   onChangeOverlayBtcOn,
+  onEmptyTicker,
   ledUpToEvents = [],
 }) => {
   const [mountedClockMs] = useState(() => Date.now());
@@ -704,6 +707,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
             showVolume={activeIndicators.volume && volumeAvailable}
             onDailyBarCount={setDailyBarCount}
             onVolumeAvailable={setVolumeAvailable}
+            onEmptyTicker={onEmptyTicker}
             linkedCauseIds={linkedCauseIds}
           />
 

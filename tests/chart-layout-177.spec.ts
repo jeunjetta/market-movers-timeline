@@ -74,6 +74,105 @@ test('tapping the left-most chart dot selects that event', async ({ page }) => {
   await expect(page).toHaveURL(new RegExp(`[?&]event=${eventId}(?:&|$)`));
 });
 
+test('a touch tap on the left-most dot selects that event at wider tablet widths', async ({ page }) => {
+  for (const width of [820, 1024]) {
+    await page.setViewportSize({ width, height: 900 });
+    await openChart(page);
+    const markers = timelineSection(page).getByTestId('price-chart-marker');
+    const count = await markers.count();
+    expect(count).toBeGreaterThan(1);
+    let leftMostId = '';
+    let leftMostX = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < count; i += 1) {
+      const marker = markers.nth(i);
+      const x = Number(await marker.getAttribute('data-marker-x'));
+      const eventId = await marker.getAttribute('data-event-id');
+      if (Number.isFinite(x) && x < leftMostX && eventId) {
+        leftMostX = x;
+        leftMostId = eventId;
+      }
+    }
+    expect(leftMostId).toBeTruthy();
+    await tapMarkerCentre(page, leftMostId);
+    await expect(page).toHaveURL(new RegExp(`[?&]event=${leftMostId}(?:&|$)`));
+  }
+});
+
+test('a retargeted touch click still selects the dot under the pointer-up point', async ({ page }) => {
+  await openChart(page);
+  const canvas = timelineSection(page).getByTestId('price-chart-canvas');
+  await expect(canvas).toHaveAttribute('data-load-state', 'ready');
+  const markers = timelineSection(page).getByTestId('price-chart-marker');
+  const count = await markers.count();
+  expect(count).toBeGreaterThan(1);
+  const ordered: { eventId: string; x: number; y: number }[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const marker = markers.nth(i);
+    const eventId = await marker.getAttribute('data-event-id');
+    const x = Number(await marker.getAttribute('data-marker-x'));
+    const y = Number(await marker.getAttribute('data-marker-y'));
+    expect(eventId).toBeTruthy();
+    expect(Number.isFinite(x)).toBe(true);
+    expect(Number.isFinite(y)).toBe(true);
+    ordered.push({ eventId: eventId!, x, y });
+  }
+  let first = ordered[0]!;
+  let second = ordered[1]!;
+  let closest = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < ordered.length; i += 1) {
+    for (let j = i + 1; j < ordered.length; j += 1) {
+      const gap = Math.hypot(ordered[i]!.x - ordered[j]!.x, ordered[i]!.y - ordered[j]!.y);
+      if (gap > 0 && gap < closest) {
+        closest = gap;
+        first = ordered[i]!;
+        second = ordered[j]!;
+      }
+    }
+  }
+  expect(closest).toBeLessThan(44);
+  // MouseEvent client coordinates are integers, so a 3px gap needs the click
+  // on the neighbour centre or rounding can leave it nearer the pointer-up dot.
+  expect(closest).toBeGreaterThan(2);
+  await canvas.scrollIntoViewIfNeeded();
+  const box = await canvas.boundingBox();
+  expect(box).not.toBeNull();
+  const upX = box!.x + first.x;
+  const upY = box!.y + first.y;
+  const clickX = box!.x + second.x;
+  const clickY = box!.y + second.y;
+  const roundedClickX = Math.trunc(clickX);
+  const roundedClickY = Math.trunc(clickY);
+  const clickToFirst = Math.hypot(roundedClickX - upX, roundedClickY - upY);
+  const clickToSecond = Math.hypot(roundedClickX - (box!.x + second.x), roundedClickY - (box!.y + second.y));
+  expect(clickToSecond).toBeLessThan(clickToFirst);
+  await page.evaluate(
+    ({ eventId, upX, upY, clickX, clickY }) => {
+      const marker = document.querySelector(
+        `[data-testid="price-chart-marker"][data-event-id="${eventId}"]`
+      );
+      if (!(marker instanceof HTMLElement)) throw new Error(`missing marker ${eventId}`);
+      marker.dispatchEvent(
+        new PointerEvent('pointerup', {
+          bubbles: true,
+          clientX: upX,
+          clientY: upY,
+          pointerType: 'touch',
+        })
+      );
+      marker.dispatchEvent(
+        new MouseEvent('click', {
+          bubbles: true,
+          clientX: clickX,
+          clientY: clickY,
+          detail: 1,
+        })
+      );
+    },
+    { eventId: first.eventId, upX, upY, clickX, clickY }
+  );
+  await expect(page).toHaveURL(new RegExp(`[?&]event=${first.eventId}(?:&|$)`));
+});
+
 test('tapping later chart dots selects those events, not the first dot', async ({ page }) => {
   await openChart(page);
   const markers = timelineSection(page).getByTestId('price-chart-marker');
@@ -129,7 +228,7 @@ async function tapMarkerCentre(page: Page, eventId: string) {
   const y = Number(await marker.getAttribute('data-marker-y'));
   expect(Number.isFinite(x)).toBe(true);
   expect(Number.isFinite(y)).toBe(true);
-  await page.mouse.click(box!.x + x, box!.y + y);
+  await page.touchscreen.tap(box!.x + x, box!.y + y);
 }
 
 test('the event list scrolls and a later row can be selected', async ({ page }) => {

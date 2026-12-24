@@ -24,7 +24,7 @@ import {
   integerPriceQueryMs,
 } from '../lib/chart-ticker';
 import { simpleMovingAverage, SMA_200_PERIOD } from '../lib/chart-sma';
-import { markerHitBoxes, markerIsOnPlot, nearestMarkerId } from '../lib/chart-marker-hit';
+import { markerHitBoxes, markerIsOnPlot, markerTapPoint, nearestMarkerId } from '../lib/chart-marker-hit';
 import { chartPriceLoadState } from '../lib/chart-price-load';
 
 const DAY_MS = 86_400_000;
@@ -178,6 +178,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   const markerPayloadRef = useRef<readonly Record<string, unknown>[]>([]);
   const userAdjustedRef = useRef(false);
   const fittingWindowRef = useRef(false);
+  const tapPointRef = useRef<{ x: number; y: number } | null>(null);
   const spanRef = useRef(Math.max(HOUR_MS, windowMaxMs - windowMinMs));
   const windowRef = useRef({ minMs: windowMinMs, maxMs: windowMaxMs });
   windowRef.current = { minMs: windowMinMs, maxMs: windowMaxMs };
@@ -878,6 +879,12 @@ export const PriceChart: React.FC<PriceChartProps> = ({
         data-series-markers={graphics.markers.length}
         data-daily-bars={daily?.length ?? 0}
         data-testid="price-chart-canvas"
+        onPointerDown={() => {
+          tapPointRef.current = null;
+        }}
+        onPointerUp={(event) => {
+          tapPointRef.current = { x: event.clientX, y: event.clientY };
+        }}
       >
         <div
           ref={canvasRef}
@@ -936,9 +943,16 @@ export const PriceChart: React.FC<PriceChartProps> = ({
                   return;
                 }
                 const rect = host.getBoundingClientRect();
+                const tap = markerTapPoint(
+                  tapPointRef.current?.x ?? null,
+                  tapPointRef.current?.y ?? null,
+                  event.clientX,
+                  event.clientY
+                );
+                tapPointRef.current = null;
                 const nearest = nearestMarkerId(
-                  event.clientX - rect.left,
-                  event.clientY - rect.top,
+                  tap.x - rect.left,
+                  tap.y - rect.top,
                   placed.markers.map((item) => ({ id: item.eventId, x: item.x, y: item.y }))
                 );
                 onSelectEvent(nearest ?? marker.eventId);

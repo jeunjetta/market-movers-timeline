@@ -96,7 +96,7 @@ test('clicking a marker selects that event', async ({ page }) => {
   expect(box).not.toBeNull();
   const x = Number(await marker.getAttribute('data-marker-x'));
   const y = Number(await marker.getAttribute('data-marker-y'));
-  await page.mouse.click(box!.x + x, box!.y + y);
+  await page.touchscreen.tap(box!.x + x, box!.y + y);
   await expect(page).toHaveURL(new RegExp(`[?&]event=${eventId}(?:&|$)`));
   await expect(page.locator('aside').getByRole('heading', { level: 2 })).toBeVisible();
 });

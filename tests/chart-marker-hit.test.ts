@@ -5,6 +5,7 @@ import {
   markerHitBox,
   markerHitBoxes,
   markerIsOnPlot,
+  markerTapPoint,
   nearestMarkerId,
 } from '../src/lib/chart-marker-hit.js';
 
@@ -74,6 +75,12 @@ describe('chart marker hit targets', () => {
     assert.equal(hits[1]!.size, MARKER_HIT_PX);
     assert.equal(hits[1]!.left, 0);
     assert.ok(hits[0]!.size < MARKER_HIT_PX);
+  });
+
+  it('uses the pointer-up point when a touch click lands a few pixels off', () => {
+    assert.deepEqual(markerTapPoint(293, 80, 296, 80), { x: 293, y: 80 });
+    assert.deepEqual(markerTapPoint(null, null, 296, 80), { x: 296, y: 80 });
+    assert.deepEqual(markerTapPoint(Number.NaN, 80, 296, 81), { x: 296, y: 81 });
   });
 
   it('resolves a tap to the nearest dot centre inside the 44px radius', () => {

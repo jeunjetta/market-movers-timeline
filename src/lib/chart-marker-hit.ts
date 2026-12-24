@@ -74,6 +74,27 @@ export function markerHitBoxes(
 }
 
 /**
+ * Touch clicks can be retargeted a few pixels toward a neighbour.
+ * The pointer-up point is where the finger actually lifted.
+ */
+export function markerTapPoint(
+  pointerUpX: number | null,
+  pointerUpY: number | null,
+  clickX: number,
+  clickY: number
+): { x: number; y: number } {
+  if (
+    pointerUpX !== null &&
+    pointerUpY !== null &&
+    Number.isFinite(pointerUpX) &&
+    Number.isFinite(pointerUpY)
+  ) {
+    return { x: pointerUpX, y: pointerUpY };
+  }
+  return { x: clickX, y: clickY };
+}
+
+/**
  * Resolve a tap to the marker whose centre is nearest, when that centre is
  * within `radiusPx`. Enlarged hit boxes never win over a closer dot.
  */

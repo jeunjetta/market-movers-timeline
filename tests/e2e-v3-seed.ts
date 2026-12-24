@@ -93,6 +93,20 @@ function fixtureMovers(): FixtureMover[] {
       bar: true,
     },
     {
+      id: 'm-networks',
+      start: '2026-10-16T15:00:00Z',
+      title: 'Payment networks settlement window',
+      impact: 'medium',
+      bar: true,
+    },
+    {
+      id: 'm-sold',
+      start: '2026-10-17T15:00:00Z',
+      title: 'Desk sold the hedge into the close',
+      impact: 'medium',
+      bar: true,
+    },
+    {
       id: 'm-dec1',
       start: '2026-12-01T15:00:00Z',
       title: UPSTREAM_TITLE,
@@ -144,6 +158,20 @@ function fixtureMovers(): FixtureMover[] {
       bar: true,
     },
     {
+      id: 'm-hubg',
+      start: hoursFromClockIso(-96),
+      title: 'Hub Group (HUBG) auditor exit',
+      impact: 'high',
+      bar: true,
+    },
+    {
+      id: 'm-desk-note',
+      start: hoursFromClockIso(-132),
+      title: 'Desk note with no linked ticker',
+      impact: 'high',
+      bar: false,
+    },
+    {
       id: 'm-now-next',
       start: hoursFromClockIso(48),
       title: 'Scheduled catalyst in the coming week',
@@ -160,7 +188,8 @@ export function e2eFixtureTabs(): Record<string, string> {
   return {
     actors:
       'id,name,entity_type,created_by,staging,staging_note,ticker\n' +
-      'act-fed,Federal Reserve,regulator,Market Hound,,,',
+      'act-fed,Federal Reserve,regulator,Market Hound,,,\n' +
+      'act-hubg,Hub Group,organisation,Market Hound,,,HUBG',
     movers: [
       'id,start_at,short_text,long_text,type,potential_impact,perceived_impact_pathway,who_benefits,is_commentary,created_by,staging,staging_note',
       ...movers.map(moverLine),
@@ -169,8 +198,17 @@ export function e2eFixtureTabs(): Record<string, string> {
       'id,id_mover,confidence,conclusion,short_text,long_text,verified_by,verified_at,created_by,staging,staging_note',
       'ver-nsa,m-nsa,80,confirmed,Checked,Checked details,Market Hound,2026-12-03T18:00:00Z,Market Hound,,',
     ].join('\n'),
+    price_move: [
+      'id,ticker,start_at,end_at,price_delta_pct,bounce_back,created_by,staging,staging_note',
+      `pm-hubg,HUBG,${hoursFromClockIso(-96)},${hoursFromClockIso(-96)},-11.59,no,Market Hound,,`,
+      'pm-networks,BTC-USD,2026-10-16T15:00:00Z,2026-10-16T15:00:00Z,-1.20,no,Market Hound,,',
+      'pm-sold,BTC-USD,2026-10-17T15:00:00Z,2026-10-17T15:00:00Z,-0.80,no,Market Hound,,',
+    ].join('\n'),
     links: [
       'id,from_id,from_type,to_id,to_type,type,skew,created_by,staging,staging_note',
+      'e-hubg,pm-hubg,price_move,m-hubg,mover,triggered_by,,Market Hound,,',
+      'e-networks,pm-networks,price_move,m-networks,mover,triggered_by,,Market Hound,,',
+      'e-sold,pm-sold,price_move,m-sold,mover,triggered_by,,Market Hound,,',
       'e-cause,m-dec1,mover,m-nsa,mover,in_response_to,,Market Hound,,',
       'e-now,m-now-past,mover,m-now,mover,in_response_to,,Market Hound,,',
       'e-quiet,m-now,mover,m-now-quiet,mover,in_response_to,,Market Hound,,',
@@ -203,11 +241,51 @@ export async function seedE2eDatabase(file: string): Promise<void> {
     }
     const hourMs = 3_600_000;
     const nowMs = E2E_CLOCK_MS;
-    for (let ts = nowMs - 7 * 24 * hourMs; ts <= nowMs; ts += hourMs) {
+    const hourlyEndMs = nowMs + 8 * 24 * hourMs;
+    for (let ts = nowMs - 7 * 24 * hourMs; ts <= hourlyEndMs; ts += hourMs) {
       close += 5;
       await setup.run(
         `INSERT INTO price_bars (ticker, "interval", ts_ms, close, source, fetched_at)
          VALUES ('BTC-USD', '1h', ${ts}, ${close}, 'fixture', ${ts})
+         ON CONFLICT DO NOTHING`
+      );
+    }
+    // Distinct fixture closes so a ticker switch cannot be mistaken for the BTC series.
+    let nvdaClose = 140;
+    let ethClose = 3_400;
+    let hubgClose = 22;
+    let netClose = 90;
+    let solClose = 180;
+    for (let ts = nowMs - 7 * 24 * hourMs; ts <= hourlyEndMs; ts += hourMs) {
+      nvdaClose += 0.15;
+      ethClose += 2;
+      netClose += 0.2;
+      solClose += 0.4;
+      // A real percent path, not a flat line next to BTC's dollar scale.
+      hubgClose += hubgClose * 0.004 * (Math.sin(ts / hourMs) >= 0 ? 1 : -1);
+      await setup.run(
+        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, source, fetched_at)
+         VALUES ('NVDA', '1h', ${ts}, ${nvdaClose}, 'fixture', ${ts})
+         ON CONFLICT DO NOTHING`
+      );
+      await setup.run(
+        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, source, fetched_at)
+         VALUES ('ETH-USD', '1h', ${ts}, ${ethClose}, 'fixture', ${ts})
+         ON CONFLICT DO NOTHING`
+      );
+      await setup.run(
+        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, source, fetched_at)
+         VALUES ('HUBG', '1h', ${ts}, ${hubgClose}, 'fixture', ${ts})
+         ON CONFLICT DO NOTHING`
+      );
+      await setup.run(
+        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, source, fetched_at)
+         VALUES ('NET', '1h', ${ts}, ${netClose}, 'fixture', ${ts})
+         ON CONFLICT DO NOTHING`
+      );
+      await setup.run(
+        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, source, fetched_at)
+         VALUES ('SOL-USD', '1h', ${ts}, ${solClose}, 'fixture', ${ts})
          ON CONFLICT DO NOTHING`
       );
     }

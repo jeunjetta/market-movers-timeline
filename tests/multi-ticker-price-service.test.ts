@@ -543,6 +543,10 @@ describe('interval, TTL and query helpers', () => {
     assert.equal(ok.query.interval, 'auto');
     const epoch = q('tickers=SPY&from=1000&to=2000&interval=1d');
     assert.ok(epoch.ok && epoch.query.fromMs === 1000 && epoch.query.interval === '1d');
+    const hubg = parsePricesQuery(new URLSearchParams('tickers=HUBG'), NOW, new Set(['HUBG']));
+    assert.ok(hubg.ok);
+    assert.equal(hubg.query.tickers[0]?.ticker, 'HUBG');
+    assert.equal(hubg.query.tickers[0]?.provider, 'yahoo');
     for (const bad of [
       'tickers=AAPL',
       'tickers=',

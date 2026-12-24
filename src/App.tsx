@@ -40,6 +40,8 @@ import {
 import { readSelectedEventId, withEventSearch } from './lib/comment-draft';
 import { connectDatasetStream } from './lib/dataset-stream';
 import { isChartV2Search } from './lib/chart-v2-flag';
+import { CHART_TICKERS, resolveChartTicker } from './lib/chart-ticker';
+import { btcOverlayDefaultOn, heldChartTicker, tickerFromEvent } from './lib/chart-event-ticker';
 
 // ECharts 6 spike (#39): only fetched when the page is opened with ?chart=v2
 const MarketTimelineV2Spike = lazy(() => import('./components/MarketTimelineV2Spike'));
@@ -99,6 +101,11 @@ export default function App() {
   // Capture the landing query before the selection effect writes ?event= for the auto-picked row.
   const [deepLinkEventId] = useState<string | null>(() =>
     typeof window === 'undefined' ? null : readSelectedEventId(window.location.search)
+  );
+  // Landing auto-select and search auto-select must not move the chart.
+  // A reader click, catalyst click, or ?event= deep link does.
+  const [chartFollowsSelection, setChartFollowsSelection] = useState(() =>
+    typeof window === 'undefined' ? false : Boolean(readSelectedEventId(window.location.search))
   );
   const [selectedEntityName, setSelectedEntityName] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
@@ -172,6 +179,7 @@ export default function App() {
   const handleSelectEvent = useCallback(
     (id: string) => {
       setSelectedEventId(id);
+      setChartFollowsSelection(true);
       setSelectedEntityName(null);
       setSelectedDate(null);
       const timestampMs = dataset?.events.find((event) => event.id === id)?.timestampMs;
@@ -181,15 +189,30 @@ export default function App() {
   );
 
   const handleSearchSelectEvent = useCallback((id: string) => {
+    // Auto-selecting a substring match must not chart that event's ticker.
+    // "NET" matches "networks" and "SOL" matches "sold"; those rows are often BTC.
     setSelectedEventId(id);
     setSelectedEntityName(null);
     setSelectedDate(null);
+  }, []);
+
+  const handleSearchQuery = useCallback((query: string) => {
+    setSearchQuery(query);
+    // A typed query, including a whole-query ticker, leaves event-following.
+    setChartFollowsSelection(false);
+  }, []);
+
+  const handleAssetChange = useCallback((asset: string) => {
+    setAssetFilter(asset);
+    // An explicit Filters Asset choice overrides a followed ?event= ticker.
+    setChartFollowsSelection(false);
   }, []);
 
   const handleResetLanding = useCallback(() => {
     if (!dataset) return;
     const id = pickDefaultEventId(dataset);
     setSelectedEventId(id);
+    setChartFollowsSelection(false);
     setSelectedEntityName(null);
     setSelectedDate(null);
     const timestampMs = id ? dataset.events.find((event) => event.id === id)?.timestampMs : null;
@@ -198,6 +221,7 @@ export default function App() {
 
   const handleClearSelection = useCallback(() => {
     setSelectedEventId(null);
+    setChartFollowsSelection(false);
   }, []);
 
   // Keep the selected event on the URL so a Clerk OAuth return lands on the same event.
@@ -321,6 +345,9 @@ export default function App() {
   }, [dataset, networkEventIdSet]);
   const assetOptions = useMemo(() => {
     const tickers = new Set<string>(['BTC/USD']);
+    for (const item of CHART_TICKERS) {
+      if (item.ticker !== 'BTC-USD') tickers.add(item.ticker);
+    }
     for (const event of dataset?.events ?? []) {
       for (const move of event.priceMoves ?? []) {
         if (move.ticker) tickers.add(move.ticker === 'BTC-USD' ? 'BTC/USD' : move.ticker);
@@ -328,6 +355,26 @@ export default function App() {
     }
     return [...tickers];
   }, [dataset]);
+  const selectedEventTicker = useMemo(() => {
+    if (!chartFollowsSelection || !selectedEventId || !dataset) return null;
+    return tickerFromEvent(dataset.events.find((event) => event.id === selectedEventId));
+  }, [chartFollowsSelection, selectedEventId, dataset]);
+  const [heldEventTicker, setHeldEventTicker] = useState<string | null>(null);
+  useEffect(() => {
+    setHeldEventTicker((previous) =>
+      heldChartTicker(chartFollowsSelection, selectedEventTicker, previous)
+    );
+  }, [chartFollowsSelection, selectedEventTicker]);
+  const followedEventTicker = heldChartTicker(
+    chartFollowsSelection,
+    selectedEventTicker,
+    heldEventTicker
+  );
+  const chartTicker = useMemo(
+    () => resolveChartTicker(searchQuery, assetFilter, followedEventTicker),
+    [searchQuery, assetFilter, followedEventTicker]
+  );
+  const overlayBtc = btcOverlayDefaultOn(chartTicker, followedEventTicker);
   const showUpcomingRange = useMemo(
     () => (dataset?.events ?? []).some((event) => isUpcomingStatus(event.status)),
     [dataset]
@@ -343,7 +390,7 @@ export default function App() {
       onEventTypeChange={setCategoryGroup}
       asset={assetFilter}
       assets={assetOptions}
-      onAssetChange={setAssetFilter}
+      onAssetChange={handleAssetChange}
       showUpcoming={showUpcomingRange}
     />
   );
@@ -679,6 +726,7 @@ export default function App() {
                     windowMinMs={networkWindow.minMs}
                     windowMaxMs={networkWindow.maxMs}
                     clockMs={clockMs}
+                    chartTicker={chartTicker}
                     compact
                   />
 
@@ -700,7 +748,7 @@ export default function App() {
                       timezone={timezone}
                       signalMode={signalMode}
                       searchQuery={searchQuery}
-                      onChangeSearchQuery={setSearchQuery}
+                      onChangeSearchQuery={handleSearchQuery}
                       selectedEventId={selectedEventId}
                       hoveredEventId={hoveredEventId}
                       compareEventIds={compareEventIds}
@@ -718,6 +766,8 @@ export default function App() {
                       clockMs={clockMs}
                       filtersMenu={filtersMenu}
                       windowLabel={landingWindowLabel}
+                      chartTicker={chartTicker}
+                      overlayBtc={overlayBtc}
                     />
                   )}
                 </div>
@@ -727,6 +777,7 @@ export default function App() {
                     selectedEvent={selectedEvent}
                     canMutate={canMutate}
                     clockMs={clockMs}
+                    chartTicker={chartTicker}
                     selectedEntityName={selectedEntityName}
                     selectedDate={selectedDate}
                     allEvents={dataset.events}
@@ -774,7 +825,7 @@ export default function App() {
                       timezone={timezone}
                       signalMode={signalMode}
                       searchQuery={searchQuery}
-                      onChangeSearchQuery={setSearchQuery}
+                      onChangeSearchQuery={handleSearchQuery}
                       selectedEventId={selectedEventId}
                       hoveredEventId={hoveredEventId}
                       compareEventIds={compareEventIds}
@@ -791,6 +842,8 @@ export default function App() {
                       clockMs={clockMs}
                       filtersMenu={filtersMenu}
                       windowLabel={landingWindowLabel}
+                      chartTicker={chartTicker}
+                      overlayBtc={overlayBtc}
                     />
                   )}
                 </div>
@@ -799,6 +852,7 @@ export default function App() {
                     selectedEvent={selectedEvent}
                     canMutate={canMutate}
                     clockMs={clockMs}
+                    chartTicker={chartTicker}
                     selectedEntityName={selectedEntityName}
                     selectedDate={selectedDate}
                     allEvents={dataset.events}
@@ -844,6 +898,7 @@ export default function App() {
                     windowMinMs={networkWindow.minMs}
                     windowMaxMs={networkWindow.maxMs}
                     clockMs={clockMs}
+                    chartTicker={chartTicker}
                     filtersMenu={filtersMenu}
                   />
                 </div>
@@ -852,6 +907,7 @@ export default function App() {
                     selectedEvent={selectedEvent}
                     canMutate={canMutate}
                     clockMs={clockMs}
+                    chartTicker={chartTicker}
                     selectedEntityName={selectedEntityName}
                     selectedDate={selectedDate}
                     allEvents={dataset.events}
@@ -901,6 +957,7 @@ export default function App() {
                     selectedEvent={selectedEvent}
                     canMutate={canMutate}
                     clockMs={clockMs}
+                    chartTicker={chartTicker}
                     selectedEntityName={selectedEntityName}
                     selectedDate={selectedDate}
                     allEvents={dataset.events}

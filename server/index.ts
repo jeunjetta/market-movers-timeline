@@ -810,7 +810,19 @@ export function createApiHandler(
     }
 
     if (pathname === '/api/market/prices' && method === 'GET') {
-      const parsed = parsePricesQuery(parsedUrl.searchParams, Date.now());
+      const eventTickers = new Set<string>();
+      const siteStore = asV3SiteStore(dbStore);
+      if (siteStore) {
+        try {
+          for (const move of await siteStore.getPublicPriceMoves()) {
+            const ticker = move.ticker?.trim().toUpperCase();
+            if (ticker) eventTickers.add(ticker);
+          }
+        } catch {
+          // A dataset read failure leaves the curated allowlist in charge.
+        }
+      }
+      const parsed = parsePricesQuery(parsedUrl.searchParams, Date.now(), eventTickers);
       if (!parsed.ok) {
         sendJson(res, 400, { error: parsed.error }, req);
         return true;

@@ -29,6 +29,7 @@ import {
   formatShortDate,
 } from '../lib/graph-analytics';
 import { moverShortText, moverShortTooltip } from '../lib/mover-text';
+import { chartCatalystMove } from '../lib/chart-catalyst';
 import {
   cardTitleLineChars,
   fitGraphViewBox,
@@ -61,6 +62,8 @@ export interface CausalGraphViewProps {
   windowMinMs: number;
   windowMaxMs: number;
   clockMs: number;
+  /** Price and 24h change on event cards follow the charted asset. */
+  chartTicker?: string;
 }
 
 interface PositionedCard {
@@ -153,6 +156,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
   windowMinMs,
   windowMaxMs,
   clockMs,
+  chartTicker = 'BTC-USD',
 }) => {
   const [scope, setScope] = useState<GraphScopeMode>('ego');
   const [showDates, setShowDates] = useState<boolean>(true);
@@ -257,10 +261,15 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
       isFocus = false
     ): PositionedCard => {
       const cat = categoryMeta(ev.category);
-      const delta = ev.btcMove24hPct ?? ev.btcMove1hPct;
+      const move = chartCatalystMove(ev, chartTicker, edges, events);
+      const delta = move?.pct ?? null;
       const shortDate = formatShortDate(eventEasternDate(ev));
       const footerParts = [cat.shortLabel];
-      if (ev.btcPriceAtTime) footerParts.push(`BTC ${formatBtcPrice(ev.btcPriceAtTime)}`);
+      if (move?.price != null) {
+        footerParts.push(
+          `${chartTicker === 'BTC-USD' ? 'BTC' : chartTicker} ${formatBtcPrice(move.price)}`
+        );
+      }
       if (ev.status !== 'occurred') footerParts.push(ev.status.toUpperCase());
       return {
         id: ev.id,
@@ -274,8 +283,8 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
         metaRight:
           delta !== null
             ? formatPct(delta)
-            : ev.btcPriceAtTime
-              ? formatBtcPrice(ev.btcPriceAtTime)
+            : move?.price != null
+              ? formatBtcPrice(move.price)
               : ev.status !== 'occurred'
                 ? ev.status.toUpperCase()
                 : undefined,
@@ -863,6 +872,9 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
     eventMap,
     profileMap,
     entityEventCounts,
+    events,
+    edges,
+    chartTicker,
   ]);
 
   const placed = useMemo(() => {

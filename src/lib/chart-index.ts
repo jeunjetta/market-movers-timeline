@@ -3,7 +3,11 @@
  * Uses the existing carry-forward base from `price-normalization.ts`.
  */
 
-import { findRebaseBase, type PriceSeriesLike } from './price-normalization.js';
+import {
+  findRebaseBase,
+  percentChangeFromWindowStart,
+  type PriceSeriesLike,
+} from './price-normalization.js';
 
 export interface IndexedPoint {
   tsMs: number;
@@ -48,6 +52,23 @@ export function rebaseSeriesToIndex100(
     points.push({ tsMs, value: (close / base.value) * 100 });
   }
   return { base: base.value, baseTimestampMs: base.timestampMs, points };
+}
+
+/**
+ * `%` change from the window start for each in-window bar.
+ * Overlay charts share this axis so a stock and BTC stay comparable.
+ */
+export function rebaseSeriesToPercentChange(
+  series: PriceSeriesLike,
+  windowStartMs: number,
+  windowEndMs: number
+): IndexedSeries {
+  const rebased = percentChangeFromWindowStart(series, windowStartMs, windowEndMs);
+  return {
+    base: rebased.base,
+    baseTimestampMs: rebased.baseTimestampMs,
+    points: rebased.t.map((tsMs, index) => ({ tsMs, value: rebased.v[index]! })),
+  };
 }
 
 /** True when two or more priced series should share one indexed axis. */

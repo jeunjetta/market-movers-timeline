@@ -44,6 +44,15 @@ import { CommentaryBadge } from './CommentaryBadge';
 import { ExpectedBadge } from './ExpectedBadge';
 import { ExpandableMoverText, moverExpandKeyDown } from './ExpandableMoverText';
 import { PriceChart } from './PriceChart';
+import {
+  DEFAULT_CHART_TICKER,
+  chartFeedCaption,
+  chartHeading,
+  chartHoverHint,
+} from '../lib/chart-ticker';
+import { SMA_200_PERIOD } from '../lib/chart-sma';
+import { chartCatalystMove } from '../lib/chart-catalyst';
+import { btcOverlayToggleVisible } from '../lib/chart-event-ticker';
 
 export type TimelineOrientation = 'horizontal' | 'vertical';
 
@@ -72,7 +81,7 @@ export interface MarketTimelineProps {
   hoveredEventId: string | null;
   compareEventIds: readonly string[];
   onSelectEvent: (id: string) => void;
-  /** Search may auto-select a match without moving the shared landing window. */
+  /** Search may auto-select a match without moving the chart or the landing window. */
   onSearchSelectEvent?: (id: string) => void;
   /** Reset returns the chart and selection to the page-load landing window. */
   onResetLanding?: () => void;
@@ -92,6 +101,10 @@ export interface MarketTimelineProps {
   filtersMenu?: React.ReactNode;
   /** US Eastern landing window label, shown with the chart rather than above the network. */
   windowLabel?: string;
+  /** Price-feed ticker for the landing chart. Search and the Asset filter set this. */
+  chartTicker?: string;
+  /** Default the BTC overlay on when a selected non-BTC event is charted. */
+  overlayBtc?: boolean;
 }
 
 function nicePriceTicks(minVal: number, maxVal: number): number[] {
@@ -134,8 +147,15 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   clockMs,
   filtersMenu,
   windowLabel,
+  chartTicker = DEFAULT_CHART_TICKER,
+  overlayBtc = false,
 }) => {
   const [mountedClockMs] = useState(() => Date.now());
+  const [showSma200, setShowSma200] = useState(false);
+  const [dailyBarCount, setDailyBarCount] = useState(0);
+  const overlayToggleVisible = btcOverlayToggleVisible(chartTicker);
+  const [overlayBtcOn, setOverlayBtcOn] = useState(overlayBtc);
+  const smaAvailable = dailyBarCount >= SMA_200_PERIOD;
   const pageClockMs = clockMs ?? mountedClockMs;
   const [expandedEventIds, setExpandedEventIds] = useState<ReadonlySet<string>>(() => new Set());
   const [readoutExpanded, setReadoutExpanded] = useState(false);
@@ -220,6 +240,10 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
 
     if (events.length === 0) {
       if (selectedEventIdRef.current) onClearSelectionRef.current?.();
+      // A ticker-only query (NVDA) can match no rows. Keep the landing window
+      // instead of leaving a previous search span on screen.
+      const saved = savedSearchView.current;
+      if (saved !== undefined) setCustomWindow(saved.window);
       return;
     }
     const earliest = events.reduce((best, event) =>
@@ -365,12 +389,15 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     const minSpan = 2 * 86400 * 1000;
     const maxSpan = 520 * 86400 * 1000;
     const clampedHalf = Math.max(minSpan / 2, Math.min(maxSpan / 2, half));
-    setCustomWindow({ minMs: center - clampedHalf, maxMs: center + clampedHalf });
+    setCustomWindow({
+      minMs: Math.round(center - clampedHalf),
+      maxMs: Math.round(center + clampedHalf),
+    });
   };
 
   const panBy = (fraction: number) => {
     const shift = (maxMs - minMs) * fraction;
-    setCustomWindow({ minMs: minMs + shift, maxMs: maxMs + shift });
+    setCustomWindow({ minMs: Math.round(minMs + shift), maxMs: Math.round(maxMs + shift) });
   };
 
   const scrubInfo = useMemo(() => {
@@ -396,6 +423,9 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     const id = hoveredEventId ?? scrubInfo?.nearest?.event.id ?? selectedEventId;
     return id ? (events.find((e) => e.id === id) ?? null) : null;
   }, [hoveredEventId, scrubInfo, selectedEventId, events]);
+  const focusedMove = focusedEvent
+    ? chartCatalystMove(focusedEvent, chartTicker, edges, events)
+    : null;
 
   useEffect(() => {
     setReadoutExpanded(false);
@@ -415,6 +445,36 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
 
   const eventMap = useMemo(() => new Map(events.map((e) => [e.id, e])), [events]);
 
+  useEffect(() => {
+    setShowSma200(false);
+    setDailyBarCount(0);
+    setOverlayBtcOn(overlayBtc && btcOverlayToggleVisible(chartTicker));
+  }, [chartTicker, overlayBtc]);
+
+  const chartSearchField = (
+    <div className="relative flex-1">
+      <Search className="w-3.5 h-3.5 text-muted absolute left-2.5 top-1/2 -translate-y-1/2" />
+      <input
+        type="text"
+        value={searchQuery}
+        onChange={(e) => onChangeSearchQuery(e.target.value)}
+        placeholder="Filter chart: cryptography, RSA, AI, Fed..."
+        aria-label="Filter chart"
+        className="w-full pl-8 pr-7 py-1 text-xs bg-inset border border-line rounded-md text-ink placeholder:text-muted focus:outline-none focus:bg-surface focus:border-brand-border"
+      />
+      {searchQuery && (
+        <button
+          type="button"
+          aria-label="Clear chart search"
+          onClick={() => onChangeSearchQuery('')}
+          className="absolute right-2 top-1/2 -translate-y-1/2 text-muted hover:text-ink"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      )}
+    </div>
+  );
+
   return (
     <section
       className="flex flex-col bg-surface border border-line rounded-xl overflow-hidden"
@@ -424,11 +484,11 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 border-b border-line bg-inset">
         <div className="min-w-0">
           <h2 className="text-sm font-semibold text-ink tracking-tight">
-            Coinbase BTC/USD Trend & Market Movers
+            {chartHeading(chartTicker)}
           </h2>
           <p className="text-xs text-muted tabular-nums min-h-8" data-testid="landing-window">
             {windowLabel ? `${windowLabel} · ` : ''}
-            Real Coinbase candles ({visiblePrices.length} pts) · showing {visibleEvents.length} of{' '}
+            {chartFeedCaption(chartTicker, visiblePrices.length)} · showing {visibleEvents.length} of{' '}
             {totalUnfilteredCount} rows ({signalMode === 'all' ? 'unfiltered' : 'quiet rows hidden'})
           </p>
         </div>
@@ -465,41 +525,25 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
         </div>
       </div>
 
-      {/* Chart search and zoom tools stay with the chart, below the landing title and network. */}
+      {/* Zoom tools stay with the chart. The ticker search lives in the chart header below. */}
       <div className="px-4 py-2 border-b border-line bg-surface">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 flex-1 min-w-[210px] max-w-xs">
-            <div className="relative flex-1">
-              <Search className="w-3.5 h-3.5 text-muted absolute left-2.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => onChangeSearchQuery(e.target.value)}
-                placeholder="Filter chart: cryptography, RSA, AI, Fed..."
-                aria-label="Filter chart"
-                className="w-full pl-8 pr-7 py-1 text-xs bg-inset border border-line rounded-md text-ink placeholder:text-muted focus:outline-none focus:bg-surface focus:border-brand-border"
-              />
-              {searchQuery && (
+          {orientation === 'vertical' ? (
+            <div className="flex items-center gap-1.5 flex-1 min-w-[210px] max-w-xs">
+              {chartSearchField}
+              {searchQuery.trim() && events.length > 0 && (
                 <button
                   type="button"
-                  aria-label="Clear chart search"
-                  onClick={() => onChangeSearchQuery('')}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted hover:text-ink"
+                  onClick={fitToFilteredEvents}
+                  className="px-2 py-1 text-[11px] font-medium rounded-md bg-brand text-white border border-brand-border hover:bg-brand-hover whitespace-nowrap"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  Zoom ({events.length})
                 </button>
               )}
             </div>
-            {searchQuery.trim() && events.length > 0 && (
-              <button
-                type="button"
-                onClick={fitToFilteredEvents}
-                className="px-2 py-1 text-[11px] font-medium rounded-md bg-brand text-white border border-brand-border hover:bg-brand-hover whitespace-nowrap"
-              >
-                Zoom ({events.length})
-              </button>
-            )}
-          </div>
+          ) : (
+            <div className="flex-1" />
+          )}
 
           {orientation === 'horizontal' && (
             <div className="flex flex-wrap items-center gap-1.5">
@@ -600,7 +644,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
 
       {/* Full-Sentence Live Readout Card (zero 3-word truncation on tablet/mobile!) */}
       <div className="px-4 py-2.5 bg-inset border-b border-line text-xs space-y-1">
-        {scrubInfo && !scrubInfo.nearest && scrubInfo.btc !== null ? (
+        {chartTicker === DEFAULT_CHART_TICKER && scrubInfo && !scrubInfo.nearest && scrubInfo.btc !== null ? (
           <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] tabular-nums">
             <span className="text-muted">{formatEasternClock(scrubInfo.ms)}</span>
             <span className="font-semibold text-link">
@@ -623,33 +667,42 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                   {categoryMeta(focusedEvent.category).shortLabel}
                 </span>
               </div>
-              <div className="flex items-center gap-3 font-mono text-[11px] tabular-nums">
-                <span className="text-ink">
-                  BTC {formatBtcPrice(focusedEvent.btcPriceAtTime)}
-                </span>
-                <span
-                  className={
-                    (focusedEvent.btcMove1hPct ?? 0) < 0
-                      ? 'move-loss'
-                      : (focusedEvent.btcMove1hPct ?? 0) > 0
-                        ? 'text-link'
-                        : 'text-muted'
-                  }
-                >
-                  {focusedEvent.btcMove1hPct === null ? '' : `1h ${formatPct(focusedEvent.btcMove1hPct)}`}
-                </span>
-                <span
-                  className={`font-semibold ${
-                    (focusedEvent.btcMove24hPct ?? 0) < 0
-                      ? 'move-loss'
-                      : (focusedEvent.btcMove24hPct ?? 0) > 0
-                        ? 'text-link'
-                        : 'text-muted'
-                  }`}
-                >
-                  {focusedEvent.btcMove24hPct === null ? '' : `24h ${formatPct(focusedEvent.btcMove24hPct)}`}
-                </span>
-              </div>
+              {focusedMove ? (
+                <div className="flex items-center gap-3 font-mono text-[11px] tabular-nums">
+                  {focusedMove.price != null && (
+                    <span className="text-ink">
+                      {chartTicker === DEFAULT_CHART_TICKER ? 'BTC ' : `${chartTicker} `}
+                      {formatBtcPrice(focusedMove.price)}
+                    </span>
+                  )}
+                  {chartTicker === DEFAULT_CHART_TICKER && (
+                    <span
+                      className={
+                        (focusedEvent.btcMove1hPct ?? 0) < 0
+                          ? 'move-loss'
+                          : (focusedEvent.btcMove1hPct ?? 0) > 0
+                            ? 'text-link'
+                            : 'text-muted'
+                      }
+                    >
+                      {focusedEvent.btcMove1hPct === null ? '' : `1h ${formatPct(focusedEvent.btcMove1hPct)}`}
+                    </span>
+                  )}
+                  {focusedMove.pct != null && (
+                    <span
+                      className={`font-semibold ${
+                        focusedMove.pct < 0
+                          ? 'move-loss'
+                          : focusedMove.pct > 0
+                            ? 'text-link'
+                            : 'text-muted'
+                      }`}
+                    >
+                      {`24h ${formatPct(focusedMove.pct)}`}
+                    </span>
+                  )}
+                </div>
+              ) : null}
             </div>
             {moverTextCanExpand(focusedEvent) ? (
               <div
@@ -671,13 +724,65 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
           </>
         ) : (
           <span className="text-muted">
-            Hover or tap along the Coinbase BTC curve or any numbered pin below to read the full event details.
+            {chartHoverHint(chartTicker)}
           </span>
         )}
       </div>
 
       {orientation === 'horizontal' ? (
         <div ref={containerRef} className="relative w-full select-none bg-surface">
+          <div
+            className="flex flex-wrap items-center gap-2 border-b border-line bg-inset px-4 py-2"
+            data-testid="chart-header"
+          >
+            <div className="flex min-w-[210px] flex-1 items-center gap-1.5">
+              {chartSearchField}
+              {searchQuery.trim() && events.length > 0 && (
+                <button
+                  type="button"
+                  onClick={fitToFilteredEvents}
+                  className="whitespace-nowrap rounded-md border border-brand-border bg-brand px-2 py-1 text-[11px] font-medium text-white hover:bg-brand-hover"
+                >
+                  Zoom ({events.length})
+                </button>
+              )}
+            </div>
+            {overlayToggleVisible ? (
+              <button
+                type="button"
+                aria-pressed={overlayBtcOn}
+                title="Toggle the BTC-USD percent overlay"
+                data-testid="btc-overlay-toggle"
+                onClick={() => setOverlayBtcOn((on) => !on)}
+                className={`whitespace-nowrap rounded-md border px-2 py-1 text-[11px] font-medium ${
+                  overlayBtcOn
+                    ? 'border-brand-border bg-brand text-white'
+                    : 'border-line bg-surface text-muted'
+                }`}
+              >
+                BTC overlay
+              </button>
+            ) : null}
+            <button
+              type="button"
+              aria-pressed={showSma200 && smaAvailable}
+              aria-disabled={!smaAvailable}
+              disabled={!smaAvailable}
+              title={
+                smaAvailable
+                  ? 'Toggle the 200-day simple moving average'
+                  : `Needs ${SMA_200_PERIOD} daily bars (${dailyBarCount} loaded)`
+              }
+              onClick={() => setShowSma200((on) => !on)}
+              className={`whitespace-nowrap rounded-md border px-2 py-1 text-[11px] font-medium ${
+                showSma200 && smaAvailable
+                  ? 'border-brand-border bg-brand text-white'
+                  : 'border-line bg-surface text-muted disabled:opacity-60'
+              }`}
+            >
+              SMA 200
+            </button>
+          </div>
           <PriceChart
             events={events}
             fallbackPrices={prices}
@@ -686,6 +791,10 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
             windowMinMs={minMs}
             windowMaxMs={maxMs}
             focusTimestampMs={focusTimestampMs}
+            ticker={chartTicker}
+            overlayBtc={overlayToggleVisible && overlayBtcOn}
+            showSma200={showSma200 && smaAvailable}
+            onDailyBarCount={setDailyBarCount}
           />
 
 
@@ -720,6 +829,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                   const cat = categoryMeta(event.category);
                   const canExpand = moverTextCanExpand(event);
                   const expanded = expandedEventIds.has(event.id);
+                  const assetMove = chartCatalystMove(event, chartTicker, edges, events);
                   return (
                     <button
                       key={`legend-${event.id}`}
@@ -758,23 +868,23 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                           {showsExpectedBadge(event.isForecast, event.timestampMs, pageClockMs) && (
                             <ExpectedBadge />
                           )}
-                          {event.btcPriceAtTime && (
+                          {assetMove?.price != null && (
                             <>
                               <span className="text-muted" aria-hidden="true">·</span>
                               <span className="text-muted">
-                                {formatBtcPrice(event.btcPriceAtTime)}
+                                {formatBtcPrice(assetMove.price)}
                               </span>
                             </>
                           )}
-                          {event.btcMove24hPct !== null && (
+                          {assetMove?.pct != null && (
                             <>
                               <span className="text-muted" aria-hidden="true">·</span>
                               <span
                                 className={`font-semibold ${
-                                  event.btcMove24hPct < 0 ? 'move-loss' : 'text-link'
+                                  assetMove.pct < 0 ? 'move-loss' : 'text-link'
                                 }`}
                               >
-                                {formatPct(event.btcMove24hPct)} (24h)
+                                {formatPct(assetMove.pct)} (24h)
                               </span>
                             </>
                           )}
@@ -810,6 +920,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                   const outgoing = edges.filter((e) => e.source === ev.id);
                   const canExpand = moverTextCanExpand(ev);
                   const expanded = expandedEventIds.has(ev.id);
+                  const assetMove = chartCatalystMove(ev, chartTicker, edges, events);
                   const activate = () => {
                     onSelectEvent(ev.id);
                     if (canExpand) toggleExpanded(ev.id);
@@ -858,21 +969,21 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
                           )}
                         </div>
                         <div className="flex items-center gap-2 font-mono tabular-nums">
-                          {ev.btcPriceAtTime && (
-                            <span className="text-ink">{formatBtcPrice(ev.btcPriceAtTime)}</span>
+                          {assetMove?.price != null && (
+                            <span className="text-ink">{formatBtcPrice(assetMove.price)}</span>
                           )}
-                          {ev.btcMove24hPct !== null && (
+                          {assetMove?.pct != null && (
                             <span
                               className={`inline-flex items-center gap-0.5 font-medium ${
-                                ev.btcMove24hPct < 0 ? 'move-loss' : 'text-link'
+                                assetMove.pct < 0 ? 'move-loss' : 'text-link'
                               }`}
                             >
-                              {ev.btcMove24hPct < 0 ? (
+                              {assetMove.pct < 0 ? (
                                 <ArrowDownRight className="w-3 h-3" />
                               ) : (
                                 <ArrowUpRight className="w-3 h-3" />
                               )}
-                              {formatPct(ev.btcMove24hPct)} (24h)
+                              {formatPct(assetMove.pct)} (24h)
                             </span>
                           )}
                           <button

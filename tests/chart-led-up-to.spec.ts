@@ -38,7 +38,7 @@ test('selecting an event lists earlier causes and stretches the chart window', a
   const canvas = timelineSection(page).getByTestId('price-chart-canvas');
   await expect(canvas).toBeVisible();
   const minMs = Number(await canvas.getAttribute('data-min-ms'));
-  const causeMs = Date.parse('2026-12-08T15:00:00Z');
+  const causeMs = Date.parse('2026-11-08T15:00:00Z');
   expect(minMs).toBeLessThanOrEqual(causeMs);
 
   const causeMarker = timelineSection(page).locator(

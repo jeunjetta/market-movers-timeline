@@ -115,14 +115,14 @@ function fixtureMovers(): FixtureMover[] {
     },
     {
       id: 'm-led-cause',
-      start: '2026-12-08T15:00:00Z',
+      start: '2026-11-08T15:00:00Z',
       title: 'Earlier ETF outflow driver',
       impact: 'high',
       bar: true,
     },
     {
       id: 'm-led-effect',
-      start: '2026-12-20T15:00:00Z',
+      start: '2026-11-22T15:00:00Z',
       title: 'BTC dip after the outflow driver',
       impact: 'high',
       bar: true,
@@ -232,7 +232,7 @@ export function e2eFixtureTabs(): Record<string, string> {
     ].join('\n'),
     event_groups: [
       'id,short_text,long_text,group_type,start_at,end_at,created_by,staging,staging_note',
-      'g-led,December dip drivers,Drivers of the fixture dip,narrative,2026-12-08T15:00:00Z,2026-12-20T15:00:00Z,Market Hound,,',
+      'g-led,November dip drivers,Drivers of the fixture dip,narrative,2026-11-08T15:00:00Z,2026-11-22T15:00:00Z,Market Hound,,',
     ].join('\n'),
     price_move: [
       'id,ticker,start_at,end_at,price_delta_pct,bounce_back,created_by,staging,staging_note',

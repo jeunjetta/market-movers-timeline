@@ -1,5 +1,7 @@
 # Market Movers Timeline: rebuild schema decisions (r5, 19 Dec 2026)
 
+> Frozen log of the v3 schema rebuild (D1–D15). New data rules go in `docs/DESIGN_CHOICES.md` as ADRs.
+
 Nothing has been applied to the live database, the sheet or the repo.
 Final schema: v3-rebuild-draft-r5.sql (earlier: r3). Data checked against /workspace/sc27/final.xlsx (19 Dec 06:10 AEDT).
 

@@ -88,6 +88,23 @@ export function tickerFromSearchQuery(
   return allowedSearchTickers(assetTickers).has(upper) ? upper : null;
 }
 
+/** True while the reader is typing a query that is not yet a chart ticker. */
+export function isUnresolvedChartSearch(
+  query: string,
+  assetTickers: readonly string[] = []
+): boolean {
+  return query.trim().length > 0 && tickerFromSearchQuery(query, assetTickers) === null;
+}
+
+/** Keep a URL ticker only when it is a registry, alias, or Asset-list ticker. */
+export function knownChartTicker(
+  raw: string | null | undefined,
+  assetTickers: readonly string[] = []
+): string | null {
+  if (!raw?.trim()) return null;
+  return tickerFromSearchQuery(raw, assetTickers);
+}
+
 /**
  * Chart series for the current search, Asset filter, and followed event.
  * A followed event ticker wins while the reader is following that selection.
@@ -100,13 +117,18 @@ export function resolveChartTicker(
   searchQuery: string,
   assetFilter: string,
   eventTicker?: string | null,
-  assetTickers: readonly string[] = []
+  assetTickers: readonly string[] = [],
+  urlTicker?: string | null
 ): string {
   const followed = eventTicker?.trim();
   if (followed) return chartTickerFromAssetFilter(followed);
   const fromAsset = chartTickerFromAssetFilter(assetFilter);
   if (fromAsset !== DEFAULT_CHART_TICKER) return fromAsset;
-  return tickerFromSearchQuery(searchQuery, assetTickers) ?? DEFAULT_CHART_TICKER;
+  const fromSearch = tickerFromSearchQuery(searchQuery, assetTickers);
+  if (fromSearch) return fromSearch;
+  const restored = urlTicker?.trim();
+  if (restored) return chartTickerFromAssetFilter(restored);
+  return DEFAULT_CHART_TICKER;
 }
 
 /** Epoch milliseconds as an integer query value. Fractional zooms must not 400 the prices API. */

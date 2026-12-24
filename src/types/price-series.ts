@@ -53,6 +53,8 @@ export interface PriceSeries {
   stale: boolean;
   t: number[];
   c: number[];
+  /** Parallel volumes when the upstream candles included them. */
+  v?: number[];
 }
 
 export interface PriceSeriesError {

@@ -14,7 +14,7 @@ The public site reads live v3 rows from MotherDuck (`market-movers-db`). Times a
 ## What the site shows
 
 - Landing price chart (vendored TradingView Lightweight Charts) with a default window of today ±7 US Eastern days
-- Chart header: ticker search, BTC overlay toggle, and a 200-day SMA toggle
+- Chart header: ticker search, BTC overlay toggle, and SMA 50 / EMA 20 / SMA 200 / volume toggles. Shared links keep the ticker, indicators, overlay, Filters range, and `?event=` in the URL
 - Selecting an event switches the chart to that event's ticker. A non-BTC event overlays BTC-USD as percent change from the window start
 - A reader click, side-panel click, or `?event=` deep link lists earlier linked causes under **Led up to this** and stretches the chart window to include them
 - Resizable side panel of compact event rows (US Eastern time · ticker · short text); a narrow screen uses a collapsible bottom sheet. #178 is merged and live (build `00080-vkt`)

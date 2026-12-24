@@ -101,6 +101,10 @@ describe('bar adapters', () => {
       { tsMs: T0, close: 1 },
       { tsMs: T0 + HOUR, close: 2 },
     ]);
+    assert.deepEqual(barsFromColumnar([T0, T0 + HOUR], [1, 2], [10, 20]), [
+      { tsMs: T0, close: 1, volume: 10 },
+      { tsMs: T0 + HOUR, close: 2, volume: 20 },
+    ]);
     assert.deepEqual(barsFromPricePoints([{ timestampMs: T0, btc: 42 }]), [{ tsMs: T0, close: 42 }]);
   });
 });

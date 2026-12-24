@@ -1,6 +1,6 @@
 # Handoff — Market Movers Timeline
 
-Snapshot for the next agent or reviewer. GitHub `main` is the source of truth. This file describes the live site plus the work on the PR that closes #134, #135, and #88.
+Snapshot for the next agent or reviewer. GitHub `main` is the source of truth. This file describes the live site plus the work on the PR that closes #172. #134, #135, and #88 are already on `main`.
 
 ## Live site and data
 
@@ -20,7 +20,7 @@ The live 16 Dec 2026 BTC dip (`mov-20261216-btc-dips-42450-lowest-since-5-dec`) 
 - Server: Node HTTP + SSE (`server.ts`). Public dataset: `server/site-dataset.ts` maps live v3 rows with `mapV3ToDataset`.
 - Store: DuckDB locally / in CI, MotherDuck in production (`server/duckdb-store.ts`). Schema: `db/schema-v3.sql`. Loader: `server/v3-sheet-loader.ts`.
 - Chart window: today ±7 US Eastern days, or that span centred on a deep-linked event outside it. A reader selection also stretches the window to linked earlier causes (#176).
-- Chart header on `main`: ticker search, BTC overlay toggle, 200-day SMA toggle. SMA 50, EMA 20, volume, and URL persistence stay in #172.
+- Chart header: ticker search, BTC overlay toggle, SMA 50, EMA 20, SMA 200, and a volume histogram in a pane below price. SMA 50 needs 50 daily bars, EMA 20 needs 20, SMA 200 needs 200. Volume uses real Coinbase/Yahoo candle volume. Indicator availability follows the primary series daily bars and stays put when the BTC overlay toggles. The URL stores `ticker`, `indicators`, `overlay`, Filters `range` when it is not `all`, and `?event=`. Back/forward restore that view. Unresolved search keystrokes do not enter history, and an unknown URL ticker falls back to the default series. Landing auto-select `replaceState`s the chart ticker, including BTC-USD, so Back from a search restores the original landing series. A history ticker with no bars falls back to the event ticker or BTC-USD. Filters Asset still overrides a followed `?event=` ticker.
 - Event list: #178 is merged and live (build `00080-vkt`). A resizable side panel lists compact one-line rows (US Eastern time · ticker · short text). The panel width is remembered across reloads. A narrow screen uses a collapsible bottom sheet. A chart tap selects the nearest dot from the pointer-up point. The event detail panel still shows long text, sources, verification, and comments. A reader selection also lists earlier causes under **Led up to this**.
 - Public routes: `GET /api/market/graph`, `GET /api/market/stream`, `GET /api/health`, `GET /api/v3/movers`, `/api/v3/event-groups`, `/api/v3/edges`, `/api/v3/sources`, `/api/v3/price-moves`, `/api/v3/verified`, `/api/v3/movers/:id/verification`, `GET /api/market/prices`, `GET /api/market/tickers`.
 - `GET /api/v2/movers` returns HTTP 404. Operator JSON writes and `POST /api/v2/import` remain until #123.
@@ -82,7 +82,7 @@ Labels on many issues are empty. Priority below follows the labels that exist, t
 
 ### Chart, UAT, and public site
 
-- #172 Chart header remainder: SMA 50, EMA 20, volume, and URL persistence. Ticker search and the 200-day SMA toggle are already on `main`.
+- #172 Chart header remainder: SMA 50, EMA 20, volume, and URL persistence. Closed by the current PR once merged.
 - #173 Wishlist: hidden feedback mode, click any element to leave a note.
 - #177 is closed. PR #178 merged the resizable side panel, compact rows, and pointer-up tap hit-test, and that layout is live on build `00080-vkt`.
 - #62 / #63 / #64 are addressed on the current PR: phone ledger stacks, the network pans and pinch-zooms, search plots matching markers, and compact rows open to wrap the verbatim short title. Vague stored titles stay a data fix; the UI does not rewrite movers text.

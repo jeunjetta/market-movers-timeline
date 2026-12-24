@@ -276,8 +276,8 @@ export async function seedE2eDatabase(file: string): Promise<void> {
       if (!mover.bar) continue;
       close += 80;
       await setup.run(
-        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, source, fetched_at)
-         VALUES ('BTC-USD', '1h', ${Date.parse(mover.start)}, ${close}, 'fixture', ${Date.parse(mover.start)})`
+        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, volume, source, fetched_at)
+         VALUES ('BTC-USD', '1h', ${Date.parse(mover.start)}, ${close}, ${1000 + close}, 'fixture', ${Date.parse(mover.start)})`
       );
     }
     const hourMs = 3_600_000;
@@ -286,8 +286,8 @@ export async function seedE2eDatabase(file: string): Promise<void> {
     for (let ts = nowMs - 7 * 24 * hourMs; ts <= hourlyEndMs; ts += hourMs) {
       close += 5;
       await setup.run(
-        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, source, fetched_at)
-         VALUES ('BTC-USD', '1h', ${ts}, ${close}, 'fixture', ${ts})
+        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, volume, source, fetched_at)
+         VALUES ('BTC-USD', '1h', ${ts}, ${close}, ${800 + (ts / hourMs) % 50}, 'fixture', ${ts})
          ON CONFLICT DO NOTHING`
       );
     }
@@ -307,33 +307,33 @@ export async function seedE2eDatabase(file: string): Promise<void> {
       hubgClose += hubgClose * 0.004 * (Math.sin(ts / hourMs) >= 0 ? 1 : -1);
       coinClose += 0.35;
       await setup.run(
-        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, source, fetched_at)
-         VALUES ('NVDA', '1h', ${ts}, ${nvdaClose}, 'fixture', ${ts})
+        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, volume, source, fetched_at)
+         VALUES ('NVDA', '1h', ${ts}, ${nvdaClose}, ${200 + (ts / hourMs) % 20}, 'fixture', ${ts})
          ON CONFLICT DO NOTHING`
       );
       await setup.run(
-        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, source, fetched_at)
-         VALUES ('ETH-USD', '1h', ${ts}, ${ethClose}, 'fixture', ${ts})
+        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, volume, source, fetched_at)
+         VALUES ('ETH-USD', '1h', ${ts}, ${ethClose}, ${300 + (ts / hourMs) % 20}, 'fixture', ${ts})
          ON CONFLICT DO NOTHING`
       );
       await setup.run(
-        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, source, fetched_at)
-         VALUES ('HUBG', '1h', ${ts}, ${hubgClose}, 'fixture', ${ts})
+        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, volume, source, fetched_at)
+         VALUES ('HUBG', '1h', ${ts}, ${hubgClose}, ${40 + (ts / hourMs) % 10}, 'fixture', ${ts})
          ON CONFLICT DO NOTHING`
       );
       await setup.run(
-        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, source, fetched_at)
-         VALUES ('NET', '1h', ${ts}, ${netClose}, 'fixture', ${ts})
+        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, volume, source, fetched_at)
+         VALUES ('NET', '1h', ${ts}, ${netClose}, ${50 + (ts / hourMs) % 10}, 'fixture', ${ts})
          ON CONFLICT DO NOTHING`
       );
       await setup.run(
-        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, source, fetched_at)
-         VALUES ('SOL-USD', '1h', ${ts}, ${solClose}, 'fixture', ${ts})
+        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, volume, source, fetched_at)
+         VALUES ('SOL-USD', '1h', ${ts}, ${solClose}, ${60 + (ts / hourMs) % 10}, 'fixture', ${ts})
          ON CONFLICT DO NOTHING`
       );
       await setup.run(
-        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, source, fetched_at)
-         VALUES ('COIN', '1h', ${ts}, ${coinClose}, 'fixture', ${ts})
+        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, volume, source, fetched_at)
+         VALUES ('COIN', '1h', ${ts}, ${coinClose}, ${70 + (ts / hourMs) % 10}, 'fixture', ${ts})
          ON CONFLICT DO NOTHING`
       );
     }

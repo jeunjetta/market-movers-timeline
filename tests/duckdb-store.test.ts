@@ -206,6 +206,21 @@ describe('DuckDbStore on a real in-memory database', () => {
     assert.deepEqual((await store.getBars('BTC-USD', '1d', 0, 9 * H)).c, [888]);
   });
 
+  it('stores and returns candle volume when the upsert includes it', async () => {
+    const store = await memoryStore();
+    await store.upsertBars(
+      'BTC-USD',
+      '1h',
+      { t: [H, 2 * H], c: [10, 11], v: [100, 250] },
+      'coinbase',
+      111
+    );
+    const got = await store.getBars('BTC-USD', '1h', 0, 3 * H);
+    assert.deepEqual(got.t, [H, 2 * H]);
+    assert.deepEqual(got.c, [10, 11]);
+    assert.deepEqual(got.v, [100, 250]);
+  });
+
   it('is idempotent: re-upserting replaces rows instead of duplicating them', async () => {
     const store = await memoryStore();
     await store.upsertBars('SPY', '1h', { t: [H, 2 * H], c: [1, 2] }, 'first', 100);

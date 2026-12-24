@@ -181,6 +181,10 @@ export function storeCoversWindow(
   return true;
 }
 
+function storedPriceBars(found: StoredBars): PriceBars {
+  return found.v ? { t: found.t, c: found.c, v: found.v } : { t: found.t, c: found.c };
+}
+
 interface CacheEntry {
   bars: PriceBars;
   source: string;
@@ -291,13 +295,16 @@ export class MultiTickerPriceService {
     const minTs = fromMs - lookbackMs(def, interval);
     const t: number[] = [];
     const c: number[] = [];
+    const v: number[] = [];
+    const hasVolume = Array.isArray(entry.bars.v);
     for (let i = 0; i < entry.bars.t.length; i++) {
       const ts = entry.bars.t[i]!;
       if (ts < minTs || ts > toMs) continue;
       t.push(ts);
       c.push(entry.bars.c[i]!);
+      if (hasVolume) v.push(entry.bars.v![i] ?? 0);
     }
-    return {
+    const series: PriceSeries = {
       ticker: def.ticker,
       label: def.label,
       unit: def.unit,
@@ -311,6 +318,8 @@ export class MultiTickerPriceService {
       t,
       c,
     };
+    if (hasVolume) series.v = v;
+    return series;
   }
 
   /** Fetch several curated tickers; per-ticker failures are reported in `errors` rather than thrown. */
@@ -471,9 +480,9 @@ export class MultiTickerPriceService {
       }
       const deltaFrom = latestTs;
       if (deltaFrom >= fetchTo) {
-        return { deltaFrom: fetchTo, storedBars: { t: found.t, c: found.c } };
+        return { deltaFrom: fetchTo, storedBars: storedPriceBars(found) };
       }
-      return { deltaFrom, storedBars: { t: found.t, c: found.c } };
+      return { deltaFrom, storedBars: storedPriceBars(found) };
     } catch (err) {
       this.warn('[price-store] delta-fetch lookup failed, using full fetch: ' + errorMessage(err));
       return { deltaFrom: fetchFrom, storedBars: { t: [], c: [] } };
@@ -485,24 +494,31 @@ export class MultiTickerPriceService {
    * Newly fetched bars take precedence (more recent data).
    */
   private mergeBars(storedBars: PriceBars, fetchedBars: PriceBars, fromMs: number, toMs: number): PriceBars {
-    const byTs = new Map<number, number>();
-    for (let i = 0; i < storedBars.t.length; i++) {
-      const ts = storedBars.t[i]!;
-      if (ts >= fromMs && ts <= toMs) {
-        byTs.set(ts, storedBars.c[i]!);
+    const byTs = new Map<number, { close: number; volume?: number }>();
+    const take = (bars: PriceBars) => {
+      const hasVolume = Array.isArray(bars.v);
+      for (let i = 0; i < bars.t.length; i++) {
+        const ts = bars.t[i]!;
+        if (ts >= fromMs && ts <= toMs) {
+          const volume = hasVolume ? bars.v![i] : undefined;
+          byTs.set(ts, {
+            close: bars.c[i]!,
+            volume: volume !== undefined && Number.isFinite(volume) ? volume : undefined,
+          });
+        }
       }
-    }
-    for (let i = 0; i < fetchedBars.t.length; i++) {
-      const ts = fetchedBars.t[i]!;
-      if (ts >= fromMs && ts <= toMs) {
-        byTs.set(ts, fetchedBars.c[i]!);
-      }
-    }
-    const entries = [...byTs.entries()].sort((a, b) => a[0] - b[0]);
-    return {
-      t: entries.map(([ts]) => ts),
-      c: entries.map(([, close]) => close),
     };
+    take(storedBars);
+    take(fetchedBars);
+    const entries = [...byTs.entries()].sort((a, b) => a[0] - b[0]);
+    const merged: PriceBars = {
+      t: entries.map(([ts]) => ts),
+      c: entries.map(([, row]) => row.close),
+    };
+    if (entries.some(([, row]) => row.volume !== undefined)) {
+      merged.v = entries.map(([, row]) => row.volume ?? 0);
+    }
+    return merged;
   }
 
   /**
@@ -527,7 +543,7 @@ export class MultiTickerPriceService {
       );
       if (!storeCoversWindow(def, found, fetchFrom, fetchTo, interval)) return null;
       return {
-        bars: { t: found.t, c: found.c },
+        bars: storedPriceBars(found),
         source: found.source as string,
         fetchedAtMs: found.latestFetchedAtMs as number,
         cachedAtMs: nowMs,
@@ -553,12 +569,16 @@ export class MultiTickerPriceService {
     if (!store || !store.isConnected()) return;
     const size = INTERVAL_MS[interval];
     const closed: PriceBars = { t: [], c: [] };
+    const volumes: number[] = [];
+    const hasVolume = Array.isArray(bars.v);
     for (let i = 0; i < bars.t.length; i++) {
       if (bars.t[i]! + size <= fetchedAtMs) {
         closed.t.push(bars.t[i]!);
         closed.c.push(bars.c[i]!);
+        if (hasVolume) volumes.push(bars.v![i] ?? 0);
       }
     }
+    if (hasVolume) closed.v = volumes;
     if (closed.t.length === 0) return;
     const write: Promise<void> = store
       .upsertBars(def.ticker, interval, closed, source, fetchedAtMs)

@@ -13,6 +13,8 @@ import type { PriceInterval, PriceProviderId } from '../src/types/price-series.j
 export interface PriceBars {
   t: number[];
   c: number[];
+  /** Parallel volumes when the upstream candles included them. */
+  v?: number[];
 }
 
 export interface PriceFetchRequest {
@@ -72,9 +74,34 @@ export const INTERVAL_MS: Record<PriceInterval, number> = {
 const BROWSER_USER_AGENT =
   'Mozilla/5.0 (compatible; MarketMoversTimeline/1.0; +https://marketmoverstimeline.com)';
 
+function finiteVolume(raw: unknown): number | undefined {
+  if (raw === null || raw === undefined) return undefined;
+  const volume = Number(raw);
+  if (!Number.isFinite(volume) || volume < 0) return undefined;
+  return volume;
+}
+
+function barsFromMaps(
+  byTs: Map<number, number>,
+  volumeByTs: Map<number, number> | null
+): PriceBars {
+  const sorted = Array.from(byTs.entries()).sort((a, b) => a[0] - b[0]);
+  const t = sorted.map((e) => e[0]);
+  const c = sorted.map((e) => e[1]);
+  if (!volumeByTs) return { t, c };
+  const v = t.map((ts) => volumeByTs.get(ts) ?? Number.NaN);
+  if (v.every((value) => !Number.isFinite(value))) return { t, c };
+  return { t, c, v: v.map((value) => (Number.isFinite(value) ? value : 0)) };
+}
+
 /** Drop non-finite bars, sort by time and keep the last close per timestamp. */
-export function cleanBars(t: readonly unknown[], c: readonly unknown[]): PriceBars {
+export function cleanBars(
+  t: readonly unknown[],
+  c: readonly unknown[],
+  v?: readonly unknown[]
+): PriceBars {
   const byTs = new Map<number, number>();
+  const volumeByTs = v ? new Map<number, number>() : null;
   const n = Math.min(t.length, c.length);
   for (let i = 0; i < n; i++) {
     const rawTs = t[i];
@@ -85,28 +112,36 @@ export function cleanBars(t: readonly unknown[], c: readonly unknown[]): PriceBa
     const close = Number(rawClose);
     if (!Number.isFinite(ts) || !Number.isFinite(close)) continue;
     byTs.set(ts, close);
+    if (volumeByTs && v) {
+      const volume = finiteVolume(v[i]);
+      if (volume !== undefined) volumeByTs.set(ts, volume);
+    }
   }
-  const sorted = Array.from(byTs.entries()).sort((a, b) => a[0] - b[0]);
-  return { t: sorted.map((e) => e[0]), c: sorted.map((e) => e[1]) };
+  return barsFromMaps(byTs, volumeByTs);
 }
 
 /** Keep only the last bar in each UTC bucket of `bucketMs` (no bars are invented for empty buckets). */
 export function downsampleToBuckets(bars: PriceBars, bucketMs: number): PriceBars {
   const t: number[] = [];
   const c: number[] = [];
+  const v: number[] = [];
+  const hasVolume = Array.isArray(bars.v) && bars.v.length === bars.t.length;
   let lastBucket = Number.NaN;
   for (let i = 0; i < bars.t.length; i++) {
     const bucket = Math.floor(bars.t[i]! / bucketMs);
+    const volume = hasVolume ? (bars.v![i] ?? 0) : 0;
     if (bucket === lastBucket) {
       t[t.length - 1] = bars.t[i]!;
       c[c.length - 1] = bars.c[i]!;
+      if (hasVolume) v[v.length - 1] = (v[v.length - 1] ?? 0) + volume;
     } else {
       t.push(bars.t[i]!);
       c.push(bars.c[i]!);
+      if (hasVolume) v.push(volume);
       lastBucket = bucket;
     }
   }
-  return { t, c };
+  return hasVolume ? { t, c, v } : { t, c };
 }
 
 async function guardedFetch(
@@ -194,6 +229,7 @@ export function createCoinbaseProvider(
       const stepMs = granularitySec * 1000;
       const t: number[] = [];
       const c: number[] = [];
+      const v: number[] = [];
       for (let cursor = req.fromMs; cursor < req.toMs; ) {
         const chunkEnd = Math.min(req.toMs, cursor + (maxCandles - 1) * stepMs);
         const url = new URL(
@@ -221,12 +257,15 @@ export function createCoinbaseProvider(
           const timeSec = Number(entry[0]);
           t.push(timeSec * 1000);
           c.push(entry[4] === null ? Number.NaN : Number(entry[4]));
+          v.push(entry.length > 5 && entry[5] !== null ? Number(entry[5]) : Number.NaN);
         }
         cursor = chunkEnd + stepMs;
       }
-      const bars = cleanBars(t, c);
+      const bars = cleanBars(t, c, v);
       const kept = bars.t.map((_, i) => i).filter((i) => bars.c[i]! > 0);
-      return { t: kept.map((i) => bars.t[i]!), c: kept.map((i) => bars.c[i]!) };
+      const next: PriceBars = { t: kept.map((i) => bars.t[i]!), c: kept.map((i) => bars.c[i]!) };
+      if (bars.v) next.v = kept.map((i) => bars.v![i]!);
+      return next;
     },
   };
 }
@@ -236,7 +275,7 @@ interface YahooChartPayload {
     result?:
       | {
           timestamp?: unknown[];
-          indicators?: { quote?: { close?: unknown[] }[] };
+          indicators?: { quote?: { close?: unknown[]; volume?: unknown[] }[] };
         }[]
       | null;
     error?: { code?: string; description?: string } | null;
@@ -282,9 +321,11 @@ export function createYahooProvider(options: ProviderOptions = {}): PriceProvide
       }
       const timestamps = Array.isArray(result.timestamp) ? result.timestamp : [];
       const closes = result.indicators?.quote?.[0]?.close ?? [];
+      const volumes = result.indicators?.quote?.[0]?.volume;
       const bars = cleanBars(
         timestamps.map((s) => (s === null || s === undefined ? s : Number(s) * 1000)),
-        closes
+        closes,
+        Array.isArray(volumes) ? volumes : undefined
       );
       return req.interval === '6h' ? downsampleToBuckets(bars, INTERVAL_MS['6h']) : bars;
     },

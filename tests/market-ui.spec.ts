@@ -740,21 +740,19 @@ test('primary tabs and the ledger stay reachable at 375px', async ({ page }) => 
   await nav.getByRole('button', { name: 'Ledger', exact: true }).click();
   const region = page.getByRole('region', { name: /Complete Market Events Ledger/ });
   await expect(region).toBeVisible();
+  const category = region.locator('td[data-label="Category"]').first();
+  await expect(category).toBeVisible();
+  const categoryBox = await category.boundingBox();
+  const regionBox = await region.boundingBox();
+  expect(categoryBox).not.toBeNull();
+  expect(regionBox).not.toBeNull();
+  expect(categoryBox!.x).toBeGreaterThanOrEqual(regionBox!.x - 1);
+  expect(categoryBox!.x).toBeLessThan(regionBox!.x + regionBox!.width);
   const metrics = await region.evaluate((el) => ({
     scrollWidth: el.scrollWidth,
     clientWidth: el.clientWidth,
   }));
-  expect(metrics.scrollWidth).toBeGreaterThan(metrics.clientWidth + 8);
-  await region.evaluate((el) => {
-    el.scrollLeft = el.scrollWidth;
-  });
-  const compare = page.getByRole('columnheader', { name: 'Compare' });
-  const compareBox = await compare.boundingBox();
-  const regionBox = await region.boundingBox();
-  expect(compareBox).not.toBeNull();
-  expect(regionBox).not.toBeNull();
-  expect(compareBox!.x).toBeGreaterThanOrEqual(regionBox!.x - 1);
-  expect(compareBox!.x + compareBox!.width).toBeLessThanOrEqual(regionBox!.x + regionBox!.width + 1);
+  expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 2);
 });
 
 test('hides the entity link form while signed out', async ({ page }) => {

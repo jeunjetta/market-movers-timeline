@@ -34,8 +34,14 @@ import {
   cardTitleLineChars,
   fitGraphViewBox,
   truncateCardText,
-  wrapCardTitle,
+  wrapCardTitleLines,
 } from '../lib/graph-card-layout';
+import {
+  graphPanMoved,
+  pinchGraphZoom,
+  pointerDistance,
+  stepGraphZoom,
+} from '../lib/graph-view';
 import {
   eventsInChartWindow,
   includeSelectedWindowEvent,
@@ -166,10 +172,21 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
   const [zoom, setZoom] = useState<number>(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null);
-  const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(
-    null
-  );
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+  } | null>(null);
+  const pointersRef = useRef(new Map<number, { x: number; y: number }>());
+  const pinchRef = useRef<{ distance: number; zoom: number } | null>(null);
+  const movedRef = useRef(false);
   const canvasRef = useRef<HTMLDivElement | null>(null);
+  const zoomRef = useRef(1);
+  const panRef = useRef({ x: 0, y: 0 });
+  zoomRef.current = zoom;
+  panRef.current = pan;
   const [canvasWidth, setCanvasWidth] = useState(880);
   const narrow = canvasWidth > 0 && canvasWidth < 720;
 
@@ -272,14 +289,18 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
         );
       }
       if (ev.status !== 'occurred') footerParts.push(ev.status.toUpperCase());
+      const title = moverShortText(ev);
+      const width = isFocus ? 300 : 280;
+      const titleLines = wrapCardTitleLines(title, cardTitleLineChars(width), isFocus ? 4 : 2);
+      const extraTitle = Math.max(0, titleLines.length - 2) * 14;
       return {
         id: ev.id,
         kind: 'event',
         x,
         y,
-        w: isFocus ? 300 : 280,
-        h: isFocus ? 92 : 84,
-        title: moverShortText(ev),
+        w: width,
+        h: (isFocus ? 92 : 84) + extraTitle,
+        title,
         subtitle: footerParts.join(' · '),
         metaRight:
           delta !== null
@@ -940,9 +961,9 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
     () => fitGraphViewBox(placed.cards, placed.canvasW, placed.canvasH),
     [placed.cards, placed.canvasW, placed.canvasH]
   );
-  const maxCanvasH = compact ? 430 : 560;
+  const maxCanvasH = compact ? (narrow ? 480 : 430) : 560;
   const fittedH = viewBox.w > 0 ? (canvasWidth * viewBox.h) / viewBox.w : maxCanvasH;
-  const viewH = Math.max(narrow ? 280 : 220, Math.min(maxCanvasH, Math.round(fittedH)));
+  const viewH = Math.max(narrow ? 320 : 220, Math.min(maxCanvasH, Math.round(fittedH)));
   const viewCx = viewBox.x + viewBox.w / 2;
   const viewCy = viewBox.y + viewBox.h / 2;
 
@@ -1029,7 +1050,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
             <button
               type="button"
               aria-label="Zoom out graph"
-              onClick={() => setZoom((z) => Math.max(0.55, Number((z - 0.15).toFixed(2))))}
+              onClick={() => setZoom((z) => stepGraphZoom(z, -1, narrow))}
               className="p-1.5 text-muted hover:bg-raised hover:text-ink"
             >
               <ZoomOut className="w-3.5 h-3.5" />
@@ -1037,7 +1058,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
             <button
               type="button"
               aria-label="Zoom in graph"
-              onClick={() => setZoom((z) => Math.min(1.6, Number((z + 0.15).toFixed(2))))}
+              onClick={() => setZoom((z) => stepGraphZoom(z, 1, narrow))}
               className="p-1.5 text-muted hover:bg-raised hover:text-ink border-l border-line"
             >
               <ZoomIn className="w-3.5 h-3.5" />
@@ -1115,7 +1136,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
 
           {scope === 'chains' && (
             <span className="text-[11px] text-muted">
-              Chronological left-to-right sequence · drag canvas to pan
+              Chronological left-to-right sequence · drag or swipe to pan
             </span>
           )}
         </div>
@@ -1139,27 +1160,70 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
       {/* Crisp Pan & Zoom Architectural SVG Canvas */}
       <div
         ref={canvasRef}
-        className="relative w-full overflow-hidden bg-inset cursor-grab active:cursor-grabbing select-none"
-        style={{ height: `${viewH}px` }}
-        onMouseDown={(e) => {
+        data-testid="causal-network-stage"
+        data-zoom={zoom.toFixed(2)}
+        data-pan-x={String(Math.round(pan.x))}
+        data-pan-y={String(Math.round(pan.y))}
+        className="relative w-full overflow-hidden bg-inset cursor-grab active:cursor-grabbing select-none touch-none"
+        style={{ height: `${viewH}px`, touchAction: 'none' }}
+        onPointerDown={(e) => {
+          if (e.button !== 0 && e.pointerType === 'mouse') return;
+          pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          movedRef.current = false;
+          if (pointersRef.current.size >= 2) {
+            const pts = [...pointersRef.current.values()];
+            pinchRef.current = {
+              distance: pointerDistance(pts[0]!, pts[1]!),
+              zoom: zoomRef.current,
+            };
+            dragRef.current = null;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            return;
+          }
           dragRef.current = {
+            pointerId: e.pointerId,
             startX: e.clientX,
             startY: e.clientY,
-            origX: pan.x,
-            origY: pan.y,
+            origX: panRef.current.x,
+            origY: panRef.current.y,
           };
         }}
-        onMouseMove={(e) => {
-          if (!dragRef.current) return;
+        onPointerMove={(e) => {
+          if (!pointersRef.current.has(e.pointerId)) return;
+          pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          if (pinchRef.current && pointersRef.current.size >= 2) {
+            const pts = [...pointersRef.current.values()];
+            setZoom(
+              pinchGraphZoom(
+                pinchRef.current.zoom,
+                pinchRef.current.distance,
+                pointerDistance(pts[0]!, pts[1]!),
+                narrow
+              )
+            );
+            movedRef.current = true;
+            return;
+          }
+          const drag = dragRef.current;
+          if (!drag || drag.pointerId !== e.pointerId) return;
+          if (!graphPanMoved(drag.startX, drag.startY, e.clientX, e.clientY)) return;
+          movedRef.current = true;
+          if (!e.currentTarget.hasPointerCapture(e.pointerId)) {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          }
           setPan({
-            x: dragRef.current.origX + (e.clientX - dragRef.current.startX),
-            y: dragRef.current.origY + (e.clientY - dragRef.current.startY),
+            x: drag.origX + (e.clientX - drag.startX),
+            y: drag.origY + (e.clientY - drag.startY),
           });
         }}
-        onMouseUp={() => {
-          dragRef.current = null;
+        onPointerUp={(e) => {
+          pointersRef.current.delete(e.pointerId);
+          if (pointersRef.current.size < 2) pinchRef.current = null;
+          if (dragRef.current?.pointerId === e.pointerId) dragRef.current = null;
         }}
-        onMouseLeave={() => {
+        onPointerCancel={(e) => {
+          pointersRef.current.delete(e.pointerId);
+          pinchRef.current = null;
           dragRef.current = null;
         }}
       >
@@ -1305,7 +1369,11 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
               const left = card.x - card.w / 2;
               const top = card.y - card.h / 2;
               const isHovered = card.kind === 'event' && hoveredEventId === card.id;
-              const [line1, line2] = wrapCardTitle(card.title, cardTitleLineChars(card.w));
+              const titleLines = wrapCardTitleLines(
+                card.title,
+                cardTitleLineChars(card.w),
+                card.kind === 'event' && card.isFocus ? 4 : 2
+              );
 
               const cardBg =
                 card.isFocus
@@ -1350,6 +1418,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
                   }}
                   onClick={(e) => {
                     e.stopPropagation();
+                    if (movedRef.current) return;
                     if (card.kind === 'event') {
                       onSelectEvent(card.id);
                       if (scope !== 'ego') setScope('ego');
@@ -1425,25 +1494,21 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
                     </text>
                   )}
 
-                  {/* Crisp Card Title (1 or 2 clean wrapped lines) */}
-                  <text
-                    x={left + 11}
-                    y={top + 35}
-                    className={`text-[11.5px] ${
-                      card.isFocus ? 'font-bold fill-ink' : 'font-semibold fill-ink'
-                    }`}
-                  >
-                    {line1}
-                  </text>
-                  {line2 && (
+                  {/* Card title wraps to the card width; the focused event can use extra lines. */}
+                  {titleLines.map((line, idx) => (
                     <text
+                      key={`${card.id}-title-${idx}`}
                       x={left + 11}
-                      y={top + 49}
-                      className="text-[11px] font-medium fill-muted"
+                      y={top + 35 + idx * 14}
+                      className={
+                        idx === 0
+                          ? `text-[11.5px] ${card.isFocus ? 'font-bold fill-ink' : 'font-semibold fill-ink'}`
+                          : 'text-[11px] font-medium fill-muted'
+                      }
                     >
-                      {line2}
+                      {line}
                     </text>
-                  )}
+                  ))}
 
                   {/* Footer Subtitle (well below line 2 with generous breathing room) */}
                   <text
@@ -1461,7 +1526,7 @@ export const CausalGraphView: React.FC<CausalGraphViewProps> = ({
       </div>
       <div className="flex items-center gap-2 px-3 py-2 text-[11px] text-muted border-t border-line bg-surface">
         <User className="w-3 h-3 text-link" />
-        <span>Click any card to pivot network · Drag canvas to pan</span>
+        <span>Click any card to pivot network · Drag or swipe to pan · Pinch to zoom</span>
       </div>
     </section>
   );

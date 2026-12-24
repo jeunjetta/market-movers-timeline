@@ -52,6 +52,7 @@ test('chart and graph stay on short text while a catalyst row expands', async ({
   await page.goto('/');
   const timeline = timelineSection(page);
   await expect(timeline.getByRole('heading', { name: 'Coinbase BTC/USD Trend & Market Movers' })).toBeVisible();
+  await expect(timeline.getByTestId('price-chart-marker').first()).toBeVisible();
 
   await expect(timeline.getByTestId('chart-readout-short')).toHaveCount(0);
 

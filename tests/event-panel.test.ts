@@ -10,6 +10,7 @@ import {
   compactEventRowLabel,
   compactEventRowTime,
   compactEventTime,
+  compactRowCanExpand,
   eventPanelIsNarrow,
   eventPanelTicker,
   readStoredEventPanelWidth,
@@ -49,6 +50,26 @@ describe('event side panel', () => {
     assert.equal(eventPanelTicker(event), 'COIN');
     assert.equal(compactEventRowLabel(event), `${time} · COIN · Coinbase (COIN) custody window`);
     assert.equal(compactEventRowLabel(event).includes('\n'), false);
+    assert.equal(compactRowCanExpand(event), true);
+  });
+
+  it('lets a compact row open even when short text already equals long text', () => {
+    const event = {
+      title: 'Oracle license guidance',
+      shortLabel: 'Oracle license guidance',
+      summary: 'Oracle license guidance',
+      timestampMs: Date.UTC(2026, 9, 15, 15, 0, 0),
+    };
+    assert.equal(compactRowCanExpand(event), true);
+    assert.equal(
+      compactRowCanExpand({
+        title: '',
+        shortLabel: '',
+        summary: '',
+        timestampMs: Date.UTC(2026, 9, 15, 15, 0, 0),
+      }),
+      false
+    );
   });
 
   it('keeps the compact row tooltip on the same clock as the visible timezone', () => {

@@ -29,6 +29,7 @@ import {
   type SignalFilterMode,
 } from '../lib/graph-analytics';
 import { ET_ZONE } from '../lib/et-ticks';
+import { plottedChartEvents } from '../lib/chart-plotted-events';
 import { searchChartWindow, type ChartTimeWindow } from '../lib/chart-search-window';
 import {
   formatChartWindowEtLabel,
@@ -271,11 +272,10 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     [prices, minMs, maxMs]
   );
 
-  const chartEvents = useMemo(() => {
-    const byId = new Map(events.map((event) => [event.id, event]));
-    for (const cause of ledUpToEvents) byId.set(cause.id, cause);
-    return [...byId.values()];
-  }, [events, ledUpToEvents]);
+  const chartEvents = useMemo(
+    () => plottedChartEvents(searchQuery, events, panelEvents, ledUpToEvents),
+    [searchQuery, events, panelEvents, ledUpToEvents]
+  );
   const linkedCauseIds = useMemo(
     () => new Set(ledUpToEvents.map((event) => event.id)),
     [ledUpToEvents]

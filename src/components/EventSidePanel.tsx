@@ -13,6 +13,7 @@ import {
   clampEventPanelWidth,
   compactEventRowLabel,
   compactEventRowTime,
+  compactRowCanExpand,
   eventPanelIsNarrow,
   eventPanelTicker,
   readStoredEventPanelWidth,
@@ -186,7 +187,8 @@ export const EventSidePanel: React.FC<EventSidePanelProps> = ({
         <ul className="divide-y divide-line">
           {sorted.map((event) => {
             const expanded = expandedIds.has(event.id);
-            const canExpand = moverTextCanExpand(event);
+            const canExpand = compactRowCanExpand(event);
+            const showLong = moverTextCanExpand(event);
             const selected = event.id === selectedEventId;
             const timeLabel = compactEventRowTime(event, timezone);
             const activate = () => {
@@ -211,12 +213,20 @@ export const EventSidePanel: React.FC<EventSidePanelProps> = ({
                 >
                   {expanded ? (
                     <span className="space-y-1">
-                      <span className="block truncate text-[11px] font-mono tabular-nums text-muted">
+                      <span className="block text-[11px] font-mono tabular-nums text-muted">
                         {timeLabel} · {eventPanelTicker(event)}
                       </span>
-                      <span className="block text-xs font-medium leading-snug text-ink" data-testid="mover-long-text">
-                        {moverLongText(event)}
+                      <span
+                        className="block break-words text-xs font-medium leading-snug text-ink"
+                        data-testid="mover-short-text"
+                      >
+                        {moverShortText(event)}
                       </span>
+                      {showLong ? (
+                        <span className="block break-words text-xs leading-snug text-muted" data-testid="mover-long-text">
+                          {moverLongText(event)}
+                        </span>
+                      ) : null}
                     </span>
                   ) : (
                     <span

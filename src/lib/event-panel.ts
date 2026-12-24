@@ -111,3 +111,11 @@ export function compactEventRowLabel(
 ): string {
   return `${compactEventRowTime(event, timezone)} · ${eventPanelTicker(event)} · ${moverShortText(event)}`;
 }
+
+/**
+ * Every compact row can open. Collapsed rows stay one line; opening wraps the
+ * verbatim short title, and long text when it differs.
+ */
+export function compactRowCanExpand(event: EventPanelRowSource): boolean {
+  return Boolean(moverShortText(event) || event.summary.trim());
+}

@@ -13,6 +13,7 @@ import { afterEach, describe, it } from 'node:test';
 import { DuckDBInstance } from '@duckdb/node-api';
 import { DuckDbStore, type DuckDbStoreConfig, type InstanceLike } from '../server/duckdb-store.js';
 import { loadV3Sheet } from '../server/v3-sheet-loader.js';
+import { containsPublicEmail, EMAIL_REDACTION } from '../src/lib/public-email.js';
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt-v3-api-'));
 process.env.NODE_ENV = 'test';
@@ -403,5 +404,73 @@ describe('public /api/v3 routes', () => {
       const body = await (await fetch(`${base}${pathName}`)).text();
       assertPublicPayload(body, pathName);
     }
+  });
+
+  it('strips emails from verified text, sources, and other public payloads', async () => {
+    const { store, instance } = await openLoadedStore();
+    const extra = await instance.connect();
+    await extra.run(`
+      INSERT INTO actors (id, name, entity_type, tags, created_by, staging)
+      VALUES ('act-mail', 'desk@example.com', 'person', ['registered_user'], 'act-system-import', NULL)
+    `);
+    await extra.run(`
+      UPDATE movers
+      SET long_text = 'Contact desk@example.com for the note',
+          who_benefits = 'Reach jane [at] example.com',
+          created_by = 'act-karin'
+      WHERE id = 'm-human'
+    `);
+    await extra.run(`
+      UPDATE verified
+      SET short_text = 'Byline desk＠theblock.co',
+          long_text = 'Reporter wrote from newsroom@theblock.co and desk [at] example.com',
+          other_motive = 'tip: editor@example.com',
+          verified_by = 'act-karin',
+          created_by = 'act-karin'
+      WHERE id = 'ver-human'
+    `);
+    await extra.run(`
+      UPDATE sources
+      SET title = 'Story by desk@example.com',
+          publisher = 'news [at] example.com',
+          url = 'https://example.com/story?author=desk@example.com'
+      WHERE id = 'src-live'
+    `);
+    extra.closeSync();
+
+    const base = await listen(createAskHttpServer({ dbStore: store }));
+    const paths = [...V3_PATHS, '/api/market/graph', '/api/health'];
+    for (const pathName of paths) {
+      const body = await (await fetch(`${base}${pathName}`)).text();
+      assert.equal(containsPublicEmail(body), false, pathName);
+      assert.equal(body.includes('desk@example.com'), false, pathName);
+      assert.equal(body.includes('theblock.co'), false, pathName);
+      assert.equal(body.includes('newsroom@'), false, pathName);
+      assertPublicPayload(body, pathName);
+    }
+
+    const verified = (await (await fetch(`${base}/api/v3/verified`)).json()) as {
+      verified: Array<{
+        id: string;
+        short_text: string;
+        long_text: string;
+        other_motive: string | null;
+        verified_by_name: string | null;
+        created_by_name: string | null;
+      }>;
+    };
+    const human = verified.verified.find((row) => row.id === 'ver-human');
+    assert.equal(human?.verified_by_name, 'Karin');
+    assert.equal(human?.created_by_name, 'Karin');
+    assert.match(human?.short_text ?? '', new RegExp(EMAIL_REDACTION.replace(/[[\]]/g, '\\$&')));
+    assert.match(human?.long_text ?? '', new RegExp(EMAIL_REDACTION.replace(/[[\]]/g, '\\$&')));
+
+    const movers = (await (await fetch(`${base}/api/v3/movers`)).json()) as {
+      movers: Array<{ id: string; created_by_name: string | null; long_text: string }>;
+    };
+    const mover = movers.movers.find((row) => row.id === 'm-human');
+    assert.equal(mover?.created_by_name, 'Karin');
+    assert.equal(mover?.long_text.includes('desk@example.com'), false);
+    assert.match(mover?.long_text ?? '', /email redacted/);
   });
 });

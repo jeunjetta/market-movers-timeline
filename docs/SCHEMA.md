@@ -10,9 +10,10 @@ Production-ready DDL for the Market Movers Timeline persistence layer. The schem
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `MOTHERDUCK_TOKEN` | No | — | MotherDuck Cloud API token. When set, the store connects to `md:<MOTHERDUCK_DB>`. **Never logged, serialized, or exposed in `/api/health` or client bundles** (see `server/duckdb-store.ts` `redactSecrets`). |
-| `MOTHERDUCK_DB` | No | `market-movers-db` | MotherDuck database name (plain name, no `md:` prefix). Ignored unless `MOTHERDUCK_TOKEN` is set. |
-| `DUCKDB_PATH` | No | `:memory:` | Local DuckDB file path. Ignored when `MOTHERDUCK_TOKEN` is set. Use `:memory:` or omit for in-memory (tests, CI). |
+| `MOTHERDUCK_TOKEN` | No | — | MotherDuck Cloud API token. On Cloud Run (`K_SERVICE` set) the store connects to `md:<MOTHERDUCK_DB>`. **Never logged, serialized, or exposed in `/api/health` or client bundles** (see `server/duckdb-store.ts` `redactSecrets`). |
+| `MOTHERDUCK_DB` | No | `market-movers-db` | MotherDuck database name (plain name, no `md:` prefix). Used only when the MotherDuck backend is selected. |
+| `DUCKDB_PATH` | No | `:memory:` | Local DuckDB file path. When set, it wins over `MOTHERDUCK_TOKEN`. Use `:memory:` or omit for in-memory (tests, CI). |
+| `MMT_ALLOW_PROD` | No | — | Set to `1` only when a non-Cloud-Run process must reach MotherDuck. Local and CI runs otherwise fail if they would connect to prod. |
 | `V2_SHEET_ID` | No | — | Google Sheet id used by `npm run import:v2` when `--sheet-id` is omitted. Must be a separate public spreadsheet; see the sharing rule below. |
 | `V2_IMPORT_ADMIN_TOKEN` | No | — | Bearer token for `POST /api/v2/import`. When unset or blank, the endpoint rejects every request with HTTP 503. On Cloud Run, mount it from Secret Manager only if that endpoint should be enabled. Never commit the token. |
 | `VITE_CLERK_PUBLISHABLE_KEY` | No | — | Public Clerk publishable key (`pk_…`). Safe for the browser. Read at Vite build time and, on Cloud Run, from the process environment via `GET /api/auth/config`. |
@@ -20,9 +21,11 @@ Production-ready DDL for the Market Movers Timeline persistence layer. The schem
 | `CLERK_SECRET_KEY` | No | — | Server-only Clerk secret (`sk_…`). Required to verify visitor session tokens. On Cloud Run, mount it from Secret Manager. Never logged, never returned by `/api/health` or `/api/auth/config`, and never bundled into the client. When it is unset, protected visitor writes fail closed with HTTP 401. |
 
 **Backend selection order:**
-1. `MOTHERDUCK_TOKEN` set → MotherDuck Cloud (`md:<MOTHERDUCK_DB>`)
-2. `DUCKDB_PATH` set and not `:memory:` → local DuckDB file
-3. Otherwise → in-memory DuckDB (`:memory:`)
+1. `DUCKDB_PATH` set to a local file → that file. `:memory:` → in-memory DuckDB. `md:` / `motherduck:` → MotherDuck, and only on Cloud Run or with `MMT_ALLOW_PROD=1`.
+2. Else Cloud Run (`K_SERVICE`) and `MOTHERDUCK_TOKEN` set → MotherDuck Cloud (`md:<MOTHERDUCK_DB>`).
+3. Else `MOTHERDUCK_TOKEN` set and `MMT_ALLOW_PROD=1` → MotherDuck Cloud.
+4. Else `MOTHERDUCK_TOKEN` set → refuse to start. Local and CI must never open prod.
+5. Otherwise → in-memory DuckDB (`:memory:`).
 
 **`V2_SHEET_ID` sharing (issue #1):** `npm run import:v2` and `POST /api/v2/import` download tabs from `https://docs.google.com/spreadsheets/d/<sheetId>/gviz/tq?tqx=out:csv&sheet=<tab>`. That URL works only when the spreadsheet is shared publicly, and a public share exposes **every** tab in the file, not only the seven tabs the importer reads (`movers`, `verified`, `price_move`, `event_groups`, `actors`, `links`, `sources`). Point `V2_SHEET_ID` at a **separate** spreadsheet that holds only those public tabs and no personal rows or other tabs. Do not publish a workbook that also contains personal trading data.
 
@@ -59,6 +62,46 @@ Several tables (`movers`, `price_move`) include `start_variance` and `end_varian
 - Plain integers are treated as seconds
 
 The `parseVarianceSeconds()` helper in `server/duckdb-store.ts` performs this conversion, strictly rejecting malformed input.
+
+---
+
+## v3 staging and audit columns
+
+Live DDL is [`db/schema-v3.sql`](../db/schema-v3.sql). Column intent is also in [`docs/COLUMNS.md`](./COLUMNS.md). The v2 `CREATE TABLE` blocks later in this file are the older store shape; public reads use v3.
+
+Every editorial table ends with the same staging block and six audit columns: `actors`, `movers`, `price_move`, `event_groups`, `sources`, `verified`, `edges`, and `pending_submissions`. `price_bars` has neither block.
+
+### Staging
+
+Placed just before the audit block.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| `staging` | `VARCHAR` | `NULL` means live. Allowed non-null values: `new`, `review`, `edit`, `delete`, `archive`. Soft delete keeps the row and sets `staging='delete'`. |
+| `staging_note` | `VARCHAR` | Free note, flag, or comment link for whoever checks the row. Never served on public routes. |
+
+Public reads keep only `staging IS NULL`. There is no index on `staging`: almost every row is live, so the filter is not selective.
+
+### Audit (six columns)
+
+`*_by` values are `actors.id`. Blank `created_by` loads as `act-system-import`. Names such as "Market Hound" resolve to actor ids. D15 named the edit columns `updated_by` / `updated_at`.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| `created_by` | `VARCHAR NOT NULL` | Actor who created the row. |
+| `updated_by` | `VARCHAR` | Actor who last edited the row. |
+| `verified_by` | `VARCHAR` | Actor who checked the row. Required on `verified`. |
+| `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Created time, UTC. |
+| `updated_at` | `TIMESTAMPTZ` | Last edit time, UTC. |
+| `verified_at` | `TIMESTAMPTZ` | Check time, UTC. Required on `verified`. |
+
+### Keys and deletes
+
+The v3 database has **zero foreign keys** (D12). The loader checks that every `created_by` / `updated_by` / `verified_by` exists in `actors`, every `verified.id_mover` exists in `movers`, and every `edges.from_id` / `to_id` exists in the table named by its `*_type`.
+
+Deletes always cascade to edges, soft or hard (D14). Setting a node to `staging='delete'` also marks its edges `delete`. Hard-deleting a node removes its edges. A live edge is hidden when either end is not live.
+
+`sources` is one row per sheet source id. Duplicate URLs are allowed. Citations are `cites` edges with `context_title` and `context_at`. The `links` tab loads into `edges`.
 
 ---
 
@@ -397,8 +440,9 @@ ORDER BY pb.ts_ms;
 
 ## Notes
 
-- **Logical Foreign Keys**: DuckDB supports `FOREIGN KEY` constraints, but MotherDuck Cloud performance is better with app-enforced referential integrity. All FK relationships are enforced by application code and integration tests.
-- **Graph Compatibility**: The vertex/edge layout (`movers`, `price_move`, `actors`, `event_groups` as vertices; `links` as edges) is 100% compatible with DuckPGQ for local graph queries.
+- **Zero foreign keys (v3, D12)**: `db/schema-v3.sql` declares no `FOREIGN KEY` constraints. The loader validates every reference. See the v3 staging and audit section above.
+- **Cascade to edges (D14)**: A soft or hard delete of a node also deletes or stages its edges.
+- **Graph Compatibility**: The vertex/edge layout (`movers`, `price_move`, `actors`, `event_groups` as vertices; v3 `edges` as edges) is 100% compatible with DuckPGQ for local graph queries.
 - **Time Zone**: All `TIMESTAMPTZ` columns store UTC. Display conversion to US Eastern (with `ET` label, i.e., `EST`/`EDT` as applicable) is handled at the application layer per `AGENTS.md`.
-- **Table Naming**: This schema uses `movers` (not `events`) and `links` (not `causal_links`) as the canonical table names. The in-memory JSON store (`market_graph.json`) uses `events` for backward compatibility; the DuckDB schema is the source of truth for new persistence work.
+- **Table Naming**: v3 uses `movers` (not `events`) and `edges` (not `links`). The older store used `links`. The DuckDB schema is the source of truth for persistence.
 - **Token Security**: `MOTHERDUCK_TOKEN` is read exclusively from environment variables or Secret Manager, held only in private class fields, and is never logged, serialized, returned in health checks, or exposed to client bundles. All error messages pass through `redactSecrets()` before logging.

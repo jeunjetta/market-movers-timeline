@@ -1,12 +1,15 @@
 /**
  * DuckDB / MotherDuck persistence for closed price bars (`server/duckdb-store.ts`).
  *
- * - `MOTHERDUCK_TOKEN` set  -> MotherDuck (`md:<MOTHERDUCK_DB>`, default `market-movers-db`).
- * - else `DUCKDB_PATH` set  -> local DuckDB file.
- * - else                    -> in-memory DuckDB (tests, CI and a bare local run create no files).
+ * Backend selection (#135):
+ * - Explicit `DUCKDB_PATH` always wins (local file, `:memory:`, or `md:` / `motherduck:`).
+ * - Else Cloud Run (`K_SERVICE`) with `MOTHERDUCK_TOKEN` -> MotherDuck, same as today.
+ * - Else a token without `DUCKDB_PATH` is refused unless `MMT_ALLOW_PROD=1`.
+ * - Else in-memory DuckDB (tests, CI and a bare local run create no files).
  *
  * Connecting is lazy and never throws: a bad token or outage leaves the store in a "not connected"
  * state (retried after a cool-down) so the HTTP server and the in-memory price cache keep working.
+ * Resolving a prod target from a local or CI process throws before any connection is opened.
  *
  * Security invariant: the MotherDuck token is held in a JS private field and is never logged,
  * serialized or returned. Every error that leaves this module is passed through `redactSecrets`.
@@ -14,6 +17,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DuckDBInstance, BIGINT, DOUBLE, LIST, VARCHAR, listValue } from '@duckdb/node-api';
+import {
+  isPrivateDisplayName,
+  redactPublicEmails,
+  redactPublicEmailsOrNull,
+} from '../src/lib/public-email.js';
 import { compareVerificationLatest } from '../src/lib/verification-order.js';
 
 export type DbBackend = 'motherduck' | 'duckdb-local' | 'duckdb-memory';
@@ -174,26 +182,83 @@ export function parseVarianceSeconds(input: number | string | null | undefined):
   return result;
 }
 
-/** Resolve the connection target from environment variables. Never throws. */
-export function resolveDuckDbConfig(env: NodeJS.ProcessEnv = process.env): DuckDbStoreConfig {
+export const PROD_OPT_IN_ENV = 'MMT_ALLOW_PROD';
+
+const PROD_REFUSAL =
+  'Refusing to connect to MotherDuck outside production. ' +
+  'Local and CI runs use DUCKDB_PATH or in-memory DuckDB. ' +
+  'Set MMT_ALLOW_PROD=1 only when you explicitly mean to reach prod.';
+
+function isMotherDuckPath(value: string): boolean {
+  const normalized = value.trim().toLowerCase();
+  return normalized.startsWith('md:') || normalized.startsWith('motherduck:');
+}
+
+/** Cloud Run sets `K_SERVICE`. That is the production signal; `NODE_ENV=production` is also used by local e2e. */
+export function isCloudRunProduction(env: NodeJS.ProcessEnv = process.env): boolean {
+  return Boolean(env.K_SERVICE?.trim());
+}
+
+/** Explicit operator opt-in for a non-Cloud-Run process that must reach MotherDuck. */
+export function hasProdOptIn(env: NodeJS.ProcessEnv = process.env): boolean {
+  const raw = env[PROD_OPT_IN_ENV]?.trim().toLowerCase();
+  return raw === '1' || raw === 'true' || raw === 'yes';
+}
+
+export function isProdMotherDuckAllowed(env: NodeJS.ProcessEnv = process.env): boolean {
+  return isCloudRunProduction(env) || hasProdOptIn(env);
+}
+
+function motherDuckConfig(env: NodeJS.ProcessEnv, dbOverride?: string): DuckDbStoreConfig {
   const token = env.MOTHERDUCK_TOKEN?.trim();
-  if (token) {
-    const rawDb = (env.MOTHERDUCK_DB?.trim() || DEFAULT_MOTHERDUCK_DB).replace(/^md:/i, '');
-    const valid = /^[A-Za-z0-9_-]{1,64}$/.test(rawDb);
-    const database = valid ? rawDb : DEFAULT_MOTHERDUCK_DB;
-    return {
-      backend: 'motherduck',
-      database,
-      target: 'md:' + database,
-      token,
-      ...(valid ? {} : { configError: 'MOTHERDUCK_DB must be a plain database name (letters, digits, - and _)' }),
-    };
-  }
-  const filePath = env.DUCKDB_PATH?.trim();
+  const rawDb = (dbOverride || env.MOTHERDUCK_DB?.trim() || DEFAULT_MOTHERDUCK_DB).replace(/^md:/i, '');
+  const valid = /^[A-Za-z0-9_-]{1,64}$/.test(rawDb);
+  const database = valid ? rawDb : DEFAULT_MOTHERDUCK_DB;
+  return {
+    backend: 'motherduck',
+    database,
+    target: 'md:' + database,
+    ...(token ? { token } : {}),
+    ...(!token
+      ? { configError: 'MOTHERDUCK_TOKEN is not set' }
+      : valid
+        ? {}
+        : { configError: 'MOTHERDUCK_DB must be a plain database name (letters, digits, - and _)' }),
+  };
+}
+
+function localOrMemoryConfig(filePath: string | undefined): DuckDbStoreConfig {
   if (filePath && filePath !== ':memory:') {
     return { backend: 'duckdb-local', database: path.basename(filePath), target: filePath };
   }
   return { backend: 'duckdb-memory', database: ':memory:', target: ':memory:' };
+}
+
+/**
+ * Resolve the connection target from environment variables.
+ * Throws when a local, test, or CI process would otherwise open prod MotherDuck.
+ */
+export function resolveDuckDbConfig(env: NodeJS.ProcessEnv = process.env): DuckDbStoreConfig {
+  const filePath = env.DUCKDB_PATH?.trim();
+  if (filePath) {
+    if (isMotherDuckPath(filePath)) {
+      if (!isProdMotherDuckAllowed(env)) throw new Error(PROD_REFUSAL);
+      const name = filePath.replace(/^(md:|motherduck:)/i, '');
+      return motherDuckConfig(env, name || undefined);
+    }
+    return localOrMemoryConfig(filePath);
+  }
+  const token = env.MOTHERDUCK_TOKEN?.trim();
+  if (token) {
+    if (!isProdMotherDuckAllowed(env)) throw new Error(PROD_REFUSAL);
+    return motherDuckConfig(env);
+  }
+  return localOrMemoryConfig(undefined);
+}
+
+/** One-line, token-free description of the resolved store target. */
+export function describeDuckDbTarget(config: DuckDbStoreConfig): string {
+  return config.backend + ' ' + config.database;
 }
 
 export const PRICE_BARS_DDL = `CREATE TABLE IF NOT EXISTS price_bars (
@@ -725,16 +790,19 @@ const AUDIT_NAME_SELECT = `creator.name AS created_by_name,
               updater.name AS updated_by_name,
               verifier.name AS verified_by_name`;
 
-/** True when a public name contains `@` or full-width `＠` and must stay hidden. */
-function looksLikeEmail(value: string): boolean {
-  return value.includes('@') || value.includes('＠');
-}
-
 /** Public display name, or null when the actor is missing, staged, or named like an email. */
 function publicDisplayName(value: unknown): string | null {
   const name = toOptionalString(value);
-  if (name === null || looksLikeEmail(name)) return null;
+  if (name === null || isPrivateDisplayName(name)) return null;
   return name;
+}
+
+function publicText(value: unknown): string {
+  return redactPublicEmails(String(value ?? ''));
+}
+
+function publicOptionalText(value: unknown): string | null {
+  return redactPublicEmailsOrNull(toOptionalString(value));
 }
 
 function auditNames(row: Record<string, unknown>): PublicAuditNames {
@@ -1907,13 +1975,13 @@ export class DuckDbStore implements PriceBarStore {
       start_variance: toOptionalNumber(row.start_variance),
       end_at: toDate(row.end_at),
       end_variance: toOptionalNumber(row.end_variance),
-      short_text: String(row.short_text ?? ''),
-      long_text: String(row.long_text ?? ''),
+      short_text: publicText(row.short_text),
+      long_text: publicText(row.long_text),
       type: String(row.type ?? ''),
       num_views: toOptionalNumber(row.num_views),
       potential_impact: toOptionalString(row.potential_impact) as Mover['potential_impact'],
-      perceived_impact_pathway: toOptionalString(row.perceived_impact_pathway),
-      who_benefits: toOptionalString(row.who_benefits),
+      perceived_impact_pathway: publicOptionalText(row.perceived_impact_pathway),
+      who_benefits: publicOptionalText(row.who_benefits),
       is_commentary: toBooleanFlag(row.is_commentary),
       is_forecast: toBooleanFlag(row.is_forecast),
       created_at: toDate(row.created_at) ?? new Date(0),
@@ -1967,9 +2035,9 @@ export class DuckDbStore implements PriceBarStore {
       id_mover: String(row.id_mover),
       confidence: toNumber(row.confidence),
       conclusion: String(row.conclusion) as PublicVerified['conclusion'],
-      short_text: String(row.short_text ?? ''),
-      long_text: String(row.long_text ?? ''),
-      other_motive: toOptionalString(row.other_motive),
+      short_text: publicText(row.short_text),
+      long_text: publicText(row.long_text),
+      other_motive: publicOptionalText(row.other_motive),
       verified_at: toDate(row.verified_at) ?? new Date(0),
       ...auditNames(row),
     };
@@ -2018,9 +2086,9 @@ export class DuckDbStore implements PriceBarStore {
     );
     return result.getRowObjectsJS().map((row) => ({
       id: String(row.id),
-      short_text: String(row.short_text ?? ''),
-      long_text: toOptionalString(row.long_text),
-      group_type: toOptionalString(row.group_type),
+      short_text: publicText(row.short_text),
+      long_text: publicOptionalText(row.long_text),
+      group_type: publicOptionalText(row.group_type),
       start_at: toDate(row.start_at) ?? new Date(0),
       end_at: toDate(row.end_at) ?? new Date(0),
       ...auditNames(row),
@@ -2043,9 +2111,9 @@ export class DuckDbStore implements PriceBarStore {
       id: String(row.id),
       name: publicDisplayName(row.name),
       entity_type: String(row.entity_type ?? ''),
-      tags: toStringList(row.tags) ?? [],
+      tags: (toStringList(row.tags) ?? []).map((tag) => redactPublicEmails(tag)),
       credibility: toOptionalString(row.credibility),
-      bio: toOptionalString(row.bio),
+      bio: publicOptionalText(row.bio),
       ...auditNames(row),
     }));
   }
@@ -2075,7 +2143,7 @@ export class DuckDbStore implements PriceBarStore {
       type: String(row.type),
       skew: toOptionalString(row.skew),
       confidence: toOptionalNumber(row.confidence),
-      context_title: toOptionalString(row.context_title),
+      context_title: publicOptionalText(row.context_title),
       context_at: toDate(row.context_at),
       ...auditNames(row),
     }));
@@ -2095,10 +2163,10 @@ export class DuckDbStore implements PriceBarStore {
     );
     return result.getRowObjectsJS().map((row) => ({
       id: String(row.id),
-      url: String(row.url ?? ''),
-      publisher: toOptionalString(row.publisher),
+      url: publicText(row.url),
+      publisher: publicOptionalText(row.publisher),
       source_type: toOptionalString(row.source_type),
-      title: toOptionalString(row.title),
+      title: publicOptionalText(row.title),
       published_at: toDate(row.published_at),
       ...auditNames(row),
     }));
@@ -2152,7 +2220,9 @@ let defaultStore: DuckDbStore | null = null;
 /** Process-wide store configured from the environment; starts connecting in the background. */
 export function getDefaultDuckDbStore(): DuckDbStore {
   if (!defaultStore) {
-    defaultStore = new DuckDbStore(resolveDuckDbConfig());
+    const config = resolveDuckDbConfig();
+    console.log('[duckdb-store] using ' + describeDuckDbTarget(config));
+    defaultStore = new DuckDbStore(config);
     void defaultStore.ready();
   }
   return defaultStore;

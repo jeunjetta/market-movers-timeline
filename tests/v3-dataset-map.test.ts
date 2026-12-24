@@ -136,6 +136,7 @@ describe('v3 dataset map helpers', () => {
     assert.equal(publicActorName('Federal Reserve'), 'Federal Reserve');
     assert.equal(publicActorName('desk@example.com'), null);
     assert.equal(publicActorName('desk＠example.com'), null);
+    assert.equal(publicActorName('desk [at] example.com'), null);
     assert.equal(publicActorName('  '), null);
     assert.equal(publicActorName(null), null);
   });

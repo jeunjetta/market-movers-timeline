@@ -190,6 +190,7 @@ describe('resolveBackfillDbConfig', () => {
     const blank = resolveBackfillDbConfig({
       DUCKDB_PATH: '   ',
       MOTHERDUCK_TOKEN: TOKEN,
+      MMT_ALLOW_PROD: '1',
     });
     assert.equal(blank.backend, 'motherduck');
     assert.equal(blank.target, 'md:market-movers-db');
@@ -200,6 +201,7 @@ describe('resolveBackfillDbConfig', () => {
     const named = resolveBackfillDbConfig({
       DUCKDB_PATH: 'motherduck:other_db',
       MOTHERDUCK_TOKEN: TOKEN,
+      MMT_ALLOW_PROD: '1',
     });
     assert.equal(named.backend, 'motherduck');
     assert.equal(named.database, 'other_db');
@@ -582,8 +584,7 @@ describe('backfill:bars command', () => {
       }
     );
     assert.equal(refused.code, 1);
-    assert.match(refused.stderr, /Pass --prod/);
-    assert.match(refused.stderr, /md:market-movers-db/);
+    assert.match(refused.stderr, /Refusing to connect to MotherDuck outside production/);
     assert.equal(refused.stderr.includes(TOKEN), false);
     assert.equal(refused.stdout, '');
     assert.equal(fetched, 0);
@@ -868,7 +869,7 @@ describe('backfill:bars process', () => {
       MOTHERDUCK_DB: '',
     });
     assert.equal(result.code, 1, result.stdout + result.stderr);
-    assert.match(result.stderr, /--prod/);
+    assert.match(result.stderr, /Refusing to connect to MotherDuck outside production/);
     assert.equal((result.stdout + result.stderr).includes(TOKEN), false);
   });
 

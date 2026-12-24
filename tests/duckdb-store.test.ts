@@ -75,8 +75,18 @@ describe('resolveDuckDbConfig', () => {
     assert.equal(cfg.database, 'market_movers.duckdb');
   });
 
-  it('connects to MotherDuck when a token is set, defaulting the database name', () => {
-    const cfg = resolveDuckDbConfig({ MOTHERDUCK_TOKEN: ' ' + TOKEN + ' ', DUCKDB_PATH: './ignored.duckdb' });
+  it('lets an explicit DUCKDB_PATH win over MOTHERDUCK_TOKEN', () => {
+    const cfg = resolveDuckDbConfig({ MOTHERDUCK_TOKEN: ' ' + TOKEN + ' ', DUCKDB_PATH: './local.duckdb' });
+    assert.equal(cfg.backend, 'duckdb-local');
+    assert.equal(cfg.target, './local.duckdb');
+    assert.equal(cfg.token, undefined);
+  });
+
+  it('connects to MotherDuck on Cloud Run when a token is set, defaulting the database name', () => {
+    const cfg = resolveDuckDbConfig({
+      MOTHERDUCK_TOKEN: ' ' + TOKEN + ' ',
+      K_SERVICE: 'marketmoverstimeline',
+    });
     assert.equal(cfg.backend, 'motherduck');
     assert.equal(cfg.target, 'md:market-movers-db');
     assert.equal(cfg.database, 'market-movers-db');
@@ -84,10 +94,32 @@ describe('resolveDuckDbConfig', () => {
     assert.equal(cfg.configError, undefined);
   });
 
+  it('refuses a token-only MotherDuck target outside production', () => {
+    assert.throws(
+      () => resolveDuckDbConfig({ MOTHERDUCK_TOKEN: TOKEN }),
+      /Refusing to connect to MotherDuck outside production/
+    );
+    assert.throws(
+      () => resolveDuckDbConfig({ MOTHERDUCK_TOKEN: TOKEN, NODE_ENV: 'test' }),
+      /MMT_ALLOW_PROD=1/
+    );
+    assert.throws(
+      () => resolveDuckDbConfig({ DUCKDB_PATH: 'md:market-movers-db', MOTHERDUCK_TOKEN: TOKEN }),
+      /outside production/
+    );
+  });
+
+  it('allows MotherDuck when MMT_ALLOW_PROD is set', () => {
+    const cfg = resolveDuckDbConfig({ MOTHERDUCK_TOKEN: TOKEN, MMT_ALLOW_PROD: '1' });
+    assert.equal(cfg.backend, 'motherduck');
+    assert.equal(cfg.target, 'md:market-movers-db');
+  });
+
   it('accepts MOTHERDUCK_DB with or without the md: prefix and rejects odd names', () => {
-    assert.equal(resolveDuckDbConfig({ MOTHERDUCK_TOKEN: 't', MOTHERDUCK_DB: 'md:other_db' }).target, 'md:other_db');
-    assert.equal(resolveDuckDbConfig({ MOTHERDUCK_TOKEN: 't', MOTHERDUCK_DB: 'plain' }).target, 'md:plain');
-    const bad = resolveDuckDbConfig({ MOTHERDUCK_TOKEN: 't', MOTHERDUCK_DB: 'db?motherduck_token=x&y' });
+    const prod = { MOTHERDUCK_TOKEN: 't', K_SERVICE: 'marketmoverstimeline' };
+    assert.equal(resolveDuckDbConfig({ ...prod, MOTHERDUCK_DB: 'md:other_db' }).target, 'md:other_db');
+    assert.equal(resolveDuckDbConfig({ ...prod, MOTHERDUCK_DB: 'plain' }).target, 'md:plain');
+    const bad = resolveDuckDbConfig({ ...prod, MOTHERDUCK_DB: 'db?motherduck_token=x&y' });
     assert.equal(bad.target, 'md:market-movers-db');
     assert.match(bad.configError ?? '', /MOTHERDUCK_DB/);
   });

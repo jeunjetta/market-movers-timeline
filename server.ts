@@ -14,6 +14,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadServerConfig } from './server/config.js';
+import { describeDuckDbTarget, resolveDuckDbConfig } from './server/duckdb-store.js';
 import { createApiHandler } from './server/index.js';
 import { publicSeoDocument } from './src/lib/site-seo.js';
 
@@ -74,6 +75,8 @@ function resolvePortAndHost(): { port: number; host: string } {
 
 async function startFullStackServer(): Promise<void> {
   const config = loadServerConfig();
+  const db = resolveDuckDbConfig();
+  console.log('[duckdb-store] using ' + describeDuckDbTarget(db));
   const { port, host } = resolvePortAndHost();
   const handleApi = createApiHandler({ config });
 

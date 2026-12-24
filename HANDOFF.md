@@ -1,6 +1,6 @@
 # Handoff — Market Movers Timeline
 
-Snapshot for the next agent or reviewer. GitHub `main` is the source of truth. This file describes the live site plus the work on the PR that closes #176 and #175.
+Snapshot for the next agent or reviewer. GitHub `main` is the source of truth. This file describes the live site plus the work on the PR that closes #134, #135, and #88.
 
 ## Live site and data
 
@@ -58,7 +58,7 @@ Never commit `.env` files or keys.
 
 `GEMINI_API_KEY` (also `MODEL_API_KEY`, `API_KEY`), `PORT`, `HOST`, `NODE_ENV`, `APP_URL`, `DISABLE_HMR`, `MOTHERDUCK_TOKEN`, `MOTHERDUCK_DB`, `DUCKDB_PATH`, `V2_SHEET_ID`, `V2_IMPORT_ADMIN_TOKEN`, `VITE_CLERK_PUBLISHABLE_KEY`, `CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`.
 
-Current backend selection (`docs/SCHEMA.md`): `MOTHERDUCK_TOKEN` wins over `DUCKDB_PATH`. Issue #135 asks that a local `DUCKDB_PATH` win so a local run never touches prod.
+Backend selection (#135): an explicit `DUCKDB_PATH` always wins. Local and CI default to in-memory DuckDB. Cloud Run (`K_SERVICE`) still opens MotherDuck from `MOTHERDUCK_TOKEN`. Any other process that would connect to MotherDuck without `DUCKDB_PATH` fails unless `MMT_ALLOW_PROD=1`. Startup logs the resolved backend and database name; the token is never printed. Public reads (#134) strip email addresses from served text, sources, and name fields; ordinary creator and verifier display names stay public. Stored rows stay verbatim.
 
 ## CI, QC, and merge
 
@@ -95,13 +95,13 @@ Labels on many issues are empty. Priority below follows the labels that exist, t
 
 - #107 is closed. The site already reads v3 only. The remainder is #123.
 - #123 Remove `MMT_READ_V3` flag and v2/JSON read path after v3 cutover. Operator JSON writes and `POST /api/v2/import` are the leftover path.
-- #134 Strip email addresses from served verified data (`/api/v3/verified`).
-- #135 Local runs must never touch prod: `DUCKDB_PATH` should win over `MOTHERDUCK_TOKEN`.
+- #134 Strip email addresses from served verified data (`/api/v3/verified`). Closed by the current PR once merged.
+- #135 Local runs must never touch prod: `DUCKDB_PATH` should win over `MOTHERDUCK_TOKEN`. Closed by the current PR once merged.
 - #147 Later: evaluate TradingView MCP / open-source repo as a finer-grained price source. Parked.
 - #175 Loader merges sources by URL, losing per-event labels. Closed by the current PR once merged. Production reload is a later go.
 - #176 Selected event: show its linked earlier causes even outside the chart window. Closed by the current PR once merged.
 - #86 v2 importer follow-ups from #85 QC.
-- #88 Docs: record 19 Dec rebuild schema decisions (ADR-010). ADR-010 is already in `docs/DESIGN_CHOICES.md`; close or retitle after a docs check.
+- #88 Docs: record 19 Dec rebuild schema decisions. Closed by the current PR once merged: `docs/SCHEMA.md` now documents the v3 `staging` / `staging_note` block, the six audit columns, zero foreign keys, and cascade-to-edges (D14).
 
 ### Persistence, auth, and older backlog
 

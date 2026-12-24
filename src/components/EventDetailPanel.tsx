@@ -36,6 +36,7 @@ import { formatSydneyClock } from '../lib/time-format';
 import { moverLongText, moverShortText, moverShortTooltip } from '../lib/mover-text';
 import { showsExpectedBadge } from '../lib/v3-dataset-map';
 import { chartCatalystMove } from '../lib/chart-catalyst';
+import { LedUpToList } from './LedUpToList';
 import { EventCommentForm } from './EventCommentForm';
 import { CommentaryBadge } from './CommentaryBadge';
 import { ExpectedBadge } from './ExpectedBadge';
@@ -79,6 +80,8 @@ export interface EventDetailPanelProps {
   clockMs?: number;
   /** Price and 24h change follow the charted asset. */
   chartTicker?: string;
+  /** Earlier causes of the selected event (#176). */
+  ledUpToEvents?: readonly MarketEventNode[];
 }
 
 function formatVerificationTime(check: EventVerificationCheck, timezone: DisplayTimezone): string {
@@ -188,6 +191,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
   canMutate = false,
   clockMs,
   chartTicker = 'BTC-USD',
+  ledUpToEvents = [],
 }) => {
   const [mountedClockMs] = useState(() => Date.now());
   const pageClockMs = clockMs ?? mountedClockMs;
@@ -723,6 +727,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
       </div>
 
       <div className="p-4 space-y-4 overflow-y-auto max-h-[680px]">
+        <LedUpToList events={ledUpToEvents} timezone={timezone} onSelectEvent={onSelectEvent} />
         {/* Market Reaction Snapshot: price and 24h change only for the charted asset. */}
         {selectedMove ? (
           <div className="grid grid-cols-3 gap-2 p-3 rounded-lg bg-inset border border-line font-mono tabular-nums">

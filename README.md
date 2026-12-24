@@ -2,21 +2,53 @@
 
 Market Movers Timeline is an interactive timeline of market-moving events, shown against a live Coinbase BTC/USD price backdrop, with a causal knowledge graph that links related events. It is live at https://marketmoverstimeline.com/.
 
+The public site reads live v3 rows from MotherDuck (`market-movers-db`). Times are stored in UTC and shown to readers in US Eastern (`ET`).
+
 ## Stack
 
-- React 19, TypeScript, Vite 6 and Tailwind CSS v4 for the client (`src/`)
+- React 19, TypeScript, Vite and Tailwind CSS v4 for the client (`src/`)
 - A Node HTTP server with server-sent events for live updates (`server.ts`, `server/`)
+- DuckDB / MotherDuck for the v3 tables, price bars, and pending submissions (`db/schema-v3.sql`)
 - Gemini for online event research (`server/market-research.ts`)
-- A seed spreadsheet bundled in `public/assets/aistudio/`, loaded into `data/market_graph.json`
+
+## What the site shows
+
+- Landing price chart (vendored TradingView Lightweight Charts) with a default window of today ±7 US Eastern days
+- Chart header: ticker search, BTC overlay toggle, and a 200-day SMA toggle
+- Selecting an event switches the chart to that event's ticker. A non-BTC event overlays BTC-USD as percent change from the window start
+- A reader click, side-panel click, or `?event=` deep link lists earlier linked causes under **Led up to this** and stretches the chart window to include them
+- Resizable side panel of compact event rows (US Eastern time · ticker · short text); a narrow screen uses a collapsible bottom sheet. #178 is merged and live (build `00080-vkt`)
+- Event detail panel with long text, sources, verification, and comments
+- Timeline, Network, and Ledger views
+
+## Public routes
+
+The site dataset is `GET /api/market/graph`. Live updates use `GET /api/market/stream`. Health is `GET /api/health`.
+
+Public v3 reads (UTC ISO times, display names only):
+
+- `GET /api/v3/movers`
+- `GET /api/v3/event-groups`
+- `GET /api/v3/edges`
+- `GET /api/v3/sources`
+- `GET /api/v3/price-moves`
+- `GET /api/v3/verified`
+- `GET /api/v3/movers/:id/verification`
+
+Prices: `GET /api/market/prices` and `GET /api/market/tickers`.
+
+`/api/market/graph`, the SSE init payload, and `/api/health` always read live v3 rows. A failed v3 read makes `/api/health` return HTTP 503. `GET /api/v2/movers` returns HTTP 404. Public reads keep only rows with `staging IS NULL` and hide an edge whose other end is not live.
 
 ## Run locally
 
 Requires Node 22 and npm.
 
 ```bash
-npm ci        # or `npm install` if there is no package-lock.json yet
+npm ci
 npm run dev   # http://localhost:3000
 ```
+
+Local runs and CI use in-memory DuckDB unless `DUCKDB_PATH` or `MOTHERDUCK_TOKEN` is set. See [HANDOFF.md](HANDOFF.md) for the current backend-selection rule and issue #135.
 
 ## Build and test
 
@@ -25,11 +57,12 @@ npm run typecheck
 npm run lint
 npm test             # unit suite
 npm run test:coverage
+npm run test:e2e     # Playwright tablet/mobile UI
 npm run build        # typecheck + client build into dist/
 npm start            # serve the production build
 ```
 
-`npm test` runs the unit suite. `npm run test:coverage` is what CI runs, and it fails below 90% lines, 80% branches, or 88% functions on `server/**` and `src/lib/**`. Playwright UI tests are still open in [docs/TASKS.md](docs/TASKS.md).
+`npm run test:coverage` is what CI runs, and it fails below 90% lines, 80% branches, or 88% functions on `server/**` and `src/lib/**`. CI also runs Playwright (`verify` and `e2e` jobs).
 
 ## Environment variables
 
@@ -43,14 +76,17 @@ Names only. Never commit `.env` files or keys.
 | `NODE_ENV` | Set to `production` to serve the built `dist/` instead of the Vite dev server. |
 | `APP_URL` | Public URL of the app, used for CORS. |
 | `DISABLE_HMR` | Set to `true` to turn off Vite hot reload in development. |
-| `GOOGLE_DRIVE_API_KEY` | Google Drive API key. Only the template's Drive routes read it, and those are removed in #14, so the timeline app does not need it. |
 | `MOTHERDUCK_TOKEN` | Selects the MotherDuck database for the public v3 read. Unset locally and in CI, which use in-memory DuckDB. |
-
-`/api/market/graph`, the SSE init payload, and `/api/health` always read live v3 rows. A failed v3 read makes `/api/health` return HTTP 503. `MMT_READ_V3` is no longer read. `GET /api/v2/movers` returns HTTP 404.
+| `MOTHERDUCK_DB` | MotherDuck database name. Default `market-movers-db`. |
+| `DUCKDB_PATH` | Local DuckDB file. See #135: local runs must never touch prod. |
+| `V2_SHEET_ID` | Public spreadsheet id for `npm run import:v2` and `npm run reset:v3` when `--sheet-id` is omitted. Must be a separate spreadsheet with only the public tabs (#1). |
+| `VITE_CLERK_PUBLISHABLE_KEY` | Public Clerk key for the browser. |
+| `CLERK_PUBLISHABLE_KEY` | Optional runtime alias for the same public key. |
+| `CLERK_SECRET_KEY` | Server-only Clerk key. Secret Manager on Cloud Run. |
 
 ## Deployment
 
-The app runs on Google Cloud Run and is built from the root `Dockerfile` (Node 22, `npm ci`, `npm run build`, `npm start`). See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for data-only updates (Paths A1, A2, A3) and code deploys (Path B).
+The app runs on Google Cloud Run and is built from the root `Dockerfile`. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for data-only updates and code deploys. Sheet-to-MotherDuck rebuild steps are in [HANDOFF.md](HANDOFF.md) and `docs/DEPLOYMENT.md` Option A5. Do not run a production rebuild until Karin says go.
 
 ## Making changes
 
@@ -60,4 +96,4 @@ GitHub is the source of truth: https://github.com/jeunjetta/market-movers-timeli
 2. Make the change on a branch and open a pull request against `main` that links the issue.
 3. Big Boss reviews the PR and posts a verdict but does not merge. The repository owner merges it.
 
-Project rules for agents are in [AGENTS.md](AGENTS.md). The backlog is in [docs/TASKS.md](docs/TASKS.md).
+Project rules for agents are in [AGENTS.md](AGENTS.md). Current live state, architecture, and the open-issue backlog are in [HANDOFF.md](HANDOFF.md). The longer task list is in [docs/TASKS.md](docs/TASKS.md).

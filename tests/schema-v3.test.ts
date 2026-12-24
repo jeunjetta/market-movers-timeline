@@ -224,7 +224,8 @@ describe('schema-v3 DDL', () => {
     await conn.run(`
       INSERT INTO sources (id, url, created_by) VALUES
         ('src-a', 'https://example.com/a', 'act-system-import'),
-        ('src-b', 'https://example.com/b', 'act-system-import')
+        ('src-b', 'https://example.com/b', 'act-system-import'),
+        ('src-c', 'https://example.com/a', 'act-system-import')
     `);
     await conn.run(`
       INSERT INTO edges (id, from_id, from_type, to_id, to_type, type, created_by) VALUES

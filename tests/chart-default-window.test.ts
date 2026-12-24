@@ -123,6 +123,15 @@ describe('selectionChartWindow', () => {
     assert.deepEqual(next, defaultChartWindow(cpiMs));
     assert.ok(next.maxMs < defaultChartWindow(CLOCK_MS).minMs);
   });
+
+  it('stretches the selection window to include an earlier linked cause', () => {
+    const selectedMs = Date.UTC(2026, 11, 16, 12, 30, 0);
+    const causeMs = Date.UTC(2026, 11, 1, 15, 0, 0);
+    const next = selectionChartWindow(CLOCK_MS, selectedMs, [causeMs]);
+    assert.ok(next.minMs <= causeMs);
+    assert.ok(causeMs >= next.minMs && causeMs <= next.maxMs);
+    assert.ok(selectedMs >= next.minMs && selectedMs <= next.maxMs);
+  });
 });
 
 describe('defaultLandingEventId', () => {

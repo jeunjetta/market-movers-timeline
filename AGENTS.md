@@ -1,6 +1,6 @@
 # AGENTS.md — MarketMoversTimeline
 
-Interactive Coinbase BTC/USD market timeline, causal knowledge graph, and live event research workbench (`React 19`, `Vite`, `Tailwind CSS v4`, `TypeScript`, `Node HTTP + SSE`).
+Interactive Coinbase BTC/USD market timeline, causal knowledge graph, and live event research workbench (`React 19`, `Vite`, `Tailwind CSS v4`, `TypeScript`, `Node HTTP + SSE`). The public site reads live v3 DuckDB / MotherDuck rows. Current live state, architecture, reload steps, and the open-issue backlog are in [`HANDOFF.md`](./HANDOFF.md).
 
 ## Quick Commands
 - `npm run dev` — Run full-stack dev server (`server.ts` on port `3000`, Vite middleware + `/api/*`).
@@ -9,15 +9,16 @@ Interactive Coinbase BTC/USD market timeline, causal knowledge graph, and live e
 - `npm run lint` — Run ESLint across the repo.
 - `npm test` — Run the unit suite (`tests/*.test.ts` and `server/*.test.ts`) with `NODE_ENV=test`.
 - `npm run test:coverage` — Same suite with coverage gates (90% lines, 80% branches, 88% functions) on `server/**` and `src/lib/**`.
+- `npm run test:e2e` — Playwright tablet/mobile UI suite. CI runs this in the `e2e` job.
 
 ## Non-Negotiable Guardrails
 - **Privacy (P0, #1)**: Karin's own trades, holdings, stop levels and personal coin positions must **never** appear on the public site, in published sheets, or in any file served from it (including the seed spreadsheet in `public/assets/` and the `/api/market/graph` data). Before publishing a Google Sheet, keep personal rows out of the published tab, or in a separate unpublished spreadsheet. Before using `docs/DEPLOYMENT.md` **Option A1 (Live Auto-Sync Feed)**, publish **only the public timeline tab**, never "Entire document", because publishing to the web can expose every tab (see the comment on #1). If you find personal trading data in public content, flag it on #1; do not republish it.
 - **Palette**: Dark gunmetal chrome on one blue-grey scale (`#1E242C` page, `#252C36` / `#2A313B` surfaces), steel indigo (`#2546A6`) primary buttons, and crimson (`#BE123C`) kept as-is. **No green or teal in page chrome** (backgrounds, surfaces, buttons, nav, borders, text). **No orange or yellow** anywhere. Charts and data series (price lines, up/down moves, markers, edge types) may use any colours that read clearly on the dark background, green included.
 - **Time zone**: Charts, axes, event times and timestamps shown to readers use **US Eastern (New York) time**, with the zone written next to the time (`ET`, i.e. `EST`/`EDT` as applicable). See #3.
 - **Readability**: Zero overlapping labels on tablet/mobile viewports; use `tabular-nums` for dates, prices, and percentages; avoid static metadata pills or `border-l-4` accent strips.
-- **Real Data Only**: BTC prices come from live Coinbase Exchange candles (`server/btc-price-feed.ts`) blended with real spreadsheet quotes (`server/seed-market-data.ts`). Never fabricate placeholder prices or events.
-- **Active vs Legacy Code**: Active app lives in `server.ts`, `server/market-*`, `server/seed-market-data.ts`, `server/btc-price-feed.ts`, `src/App.tsx`, `src/components/`, `src/lib/graph-analytics.ts`, and `src/types/market-graph.ts`. The unused `sam-2025-year-in-money` template leftovers have been removed.
-- **GitHub Source of Truth**: Canonical repo is `https://github.com/jeunjetta/market-movers-timeline`; GitHub `main` is the source of truth for code and docs. All changes (human or bot PRs) must target `main` via PR using `.github/pull_request_template.md` and pass `.github/workflows/ci.yml` (`typecheck`, `lint`, `test:coverage`, `build`). Never commit `.env` files, API keys, or runtime cache artifacts.
+- **Real Data Only**: BTC prices come from live Coinbase Exchange candles (`server/btc-price-feed.ts`) and stored `price_bars`. Public events come from live v3 rows (`staging IS NULL`). Never fabricate placeholder prices or events.
+- **Active vs Legacy Code**: Active app lives in `server.ts`, `server/market-*`, `server/site-dataset.ts`, `server/v3-*`, `server/btc-price-feed.ts`, `src/App.tsx`, `src/components/`, `src/lib/`, and `src/types/market-graph.ts`. Public reads: `/api/market/graph`, `/api/market/stream`, `/api/health`, and `/api/v3/*`. The unused `sam-2025-year-in-money` template leftovers have been removed. Operator JSON writes and `POST /api/v2/import` remain until #123.
+- **GitHub Source of Truth**: Canonical repo is `https://github.com/jeunjetta/market-movers-timeline`; GitHub `main` is the source of truth for code and docs. All changes (human or bot PRs) must target `main` via PR using `.github/pull_request_template.md` and pass `.github/workflows/ci.yml` (`verify`: `typecheck`, `lint`, `test:coverage`, `build`; `e2e`: Playwright). Never commit `.env` files, API keys, or runtime cache artifacts.
 
 ## How Changes Get Made
 1. **Every change links a GitHub issue.** If there isn't one, open it first (issue forms under "New issue", or an agent files it on Karin's behalf from chat).
@@ -28,8 +29,10 @@ Interactive Coinbase BTC/USD market timeline, causal knowledge graph, and live e
 
 ## Progressive Disclosure (Read Only When Relevant)
 Load these topic files on demand rather than guessing:
+- **Current live state, architecture, reload steps, open issues** → `HANDOFF.md`
 - **Domain vocabulary & code symbols** → `docs/GLOSSARY.md`
 - **Architecture, visual system & ADRs** → `docs/DESIGN_CHOICES.md`
+- **v3 column intent** → `docs/COLUMNS.md`
 - **Completed work & prioritized backlog (tests, persistence, cleanup)** → `docs/TASKS.md`
 - **Deployment & GitHub sync runbook (Data-only vs Code updates)** → `docs/DEPLOYMENT.md`
 
@@ -45,4 +48,4 @@ Five triage states (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-
 
 ### Domain docs
 
-Single-context. Glossary: `docs/GLOSSARY.md`. Architecture decisions: ADR-001…ADR-009 in `docs/DESIGN_CHOICES.md`. Every future data-definition or calculation decision is recorded there the same way, as an ADR. See `docs/agents/domain.md`.
+Single-context. Glossary: `docs/GLOSSARY.md`. Architecture decisions: ADR-001 onward in `docs/DESIGN_CHOICES.md`, including ADR-016 (forecast flag and citation labels) and ADR-017 (selected-event causes). Every future data-definition or calculation decision is recorded there the same way, as an ADR. See `docs/agents/domain.md`.

@@ -129,13 +129,12 @@ CREATE TABLE event_groups (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ, verified_at TIMESTAMPTZ
 );
 
--- (a) Sources are nodes: one row per distinct URL (298 distinct URLs in today's 387 rows).
--- Old target_id/target_type move to edges as type = 'cites'.
--- title/published_at hold the canonical source metadata. Per-citation context (the old per-row
--- title and published_at, which differ for all 48 repeated URLs) lives on the cites edge.
+-- (a) Sources are nodes: one row per sheet source id. Duplicate URLs are allowed so each
+-- sheet row keeps its own id and label (#175). Old target_id/target_type move to edges as
+-- type = 'cites'. Per-citation title and published_at also live on the cites edge.
 CREATE TABLE sources (
   id           VARCHAR PRIMARY KEY,
-  url          VARCHAR NOT NULL UNIQUE CHECK (url LIKE 'https://%' OR url LIKE 'http://%'),
+  url          VARCHAR NOT NULL CHECK (url LIKE 'https://%' OR url LIKE 'http://%'),
   publisher    VARCHAR,                          -- domain, e.g. 'coindesk.com' (Market Hound's optional column)
   source_type  VARCHAR CHECK (source_type IS NULL OR source_type IN
                  ('article','tweet','filing','video','press_release','report','blog','forum','data_feed')),
@@ -178,7 +177,7 @@ CREATE TABLE edges (
   to_id         VARCHAR NOT NULL,
   to_type       VARCHAR NOT NULL CHECK (to_type   IN ('mover','price_move','event_group','actor','verified','source')),
   type          VARCHAR NOT NULL CHECK (type IN
-                  ('triggered_by','in_response_to','in_anticipation_of','member_of','involves',
+                  ('triggered_by','contributes_to','in_response_to','in_anticipation_of','member_of','involves',
                    'friend_of','motivated_by','cites','other')),
   skew          VARCHAR CHECK (skew IS NULL OR skew IN ('positive','negative','neutral','mixed')),
   confidence    SMALLINT CHECK (confidence IS NULL OR confidence BETWEEN 0 AND 100),
@@ -189,7 +188,11 @@ CREATE TABLE edges (
        (type = 'cites'              AND to_type = 'source')
     OR (type = 'member_of'          AND from_type IN ('mover','price_move') AND to_type = 'event_group')
     OR (type = 'involves'           AND from_type IN ('mover','event_group') AND to_type = 'actor')
-    OR (type = 'triggered_by'       AND from_type = 'price_move' AND to_type = 'mover')
+    OR (type = 'triggered_by'       AND (
+          (from_type = 'price_move' AND to_type = 'mover')
+          OR (from_type = 'mover' AND to_type = 'mover')
+        ))
+    OR (type = 'contributes_to'     AND from_type = 'mover' AND to_type = 'mover')
     OR (type = 'in_anticipation_of' AND from_type IN ('mover','price_move') AND to_type = 'mover')
     OR (type IN ('in_response_to','friend_of','motivated_by','other'))
   ),
@@ -267,7 +270,7 @@ CREATE INDEX idx_pending_submitter      ON pending_submissions (submitter_id);
 --   2. movers
 --   3. event_groups
 --   4. price_move        (mark_for_delete = DELETE -> staging = 'delete'; row kept; scratch column N ignored)
---   5. sources           (one row per distinct URL; keep the lowest old src id per URL)
+--   5. sources           (one row per sheet source id; duplicate URLs allowed)
 --   6. verified
 --   7. edges             (all old links, DELETE -> staging = 'delete', plus 387 cites edges from old sources)
 --   8. pending_submissions (copy from the live table if any rows exist; not in the sheet)

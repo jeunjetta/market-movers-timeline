@@ -39,3 +39,8 @@ Final schema: v3-rebuild-draft-r5.sql (earlier: r3). Data checked against /works
 - **QC gates (Audit Metsuke, 6:55 AM), required before any reload:** the new loader keeps the P0 privacy guard from the current importer (#80, #83, #81 cases), with existing privacy tests carried over unchanged; tests show the loader rejects orphan edges and live edges pointing at a row marked delete (a load failure, not a warning).
 - **Sheet tidy (Code Ninja, ~6:28 AM):** mark_for_delete removed; every tab ends with staging, staging_note (blank = live). staging_shinycoin_events tab kept as reference only, never loaded; its rogue record is left alone.
 - **Repo plan:** ADR-010 in docs/DESIGN_CHOICES.md + SCHEMA.md/GLOSSARY.md updates; then schema DDL, new loader, reset script, prod rebuild on redboxie (Karin's go; done when verified = 209, price_move = 174, sources = 298, edges = 1,352), as sub-issues of #47.
+
+## Later decisions (24 Dec 2026)
+
+- **Sources keyed by sheet id (#175, Code Ninja):** the v3 loader no longer collapses `sources` by URL. Each sheet source row keeps its own id and label. Duplicate URLs are allowed. `db/schema-v3.sql` drops `UNIQUE` on `sources.url`. Production is not reloaded in that change; the next `reset:v3` applies it.
+- **Selected event causes (#176):** selecting an event lists earlier live causes linked by `triggered_by` or `contributes_to`, and earlier members of the event groups that contain it. The chart window stretches to include those events. See ADR-017.

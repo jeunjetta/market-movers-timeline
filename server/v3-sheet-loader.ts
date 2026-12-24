@@ -8,7 +8,8 @@
  * - `staging` / `staging_note` are loaded; blank staging is live (NULL).
  * - `created_by` / `updated_by` / `verified_by` names map to actor ids (D15).
  * - Blank `created_by` becomes `act-system-import`.
- * - Old `sources` rows become unique `sources` nodes plus `cites` edges.
+ * - Each sheet `sources` row becomes its own `sources` node plus a `cites` edge.
+ *   Duplicate URLs are allowed; sources are keyed by sheet id (#175).
  * - Live edges pointing at a `staging='delete'` row fail the load.
  * - Deletes cascade to edges, soft or hard (D14).
  * - The `staging_shinycoin_events` tab is never loaded.
@@ -64,7 +65,7 @@ const SOURCE_TYPES = new Set([
 const SOURCE_TARGET_TYPES = new Set(['mover', 'verified']);
 const EDGE_NODE_TYPES = new Set(['mover', 'price_move', 'event_group', 'actor', 'verified', 'source']);
 const EDGE_TYPES = new Set([
-  'triggered_by', 'in_response_to', 'in_anticipation_of', 'member_of', 'involves',
+  'triggered_by', 'contributes_to', 'in_response_to', 'in_anticipation_of', 'member_of', 'involves',
   'friend_of', 'motivated_by', 'cites', 'other',
 ]);
 const EDGE_SKEW = new Set(['positive', 'negative', 'neutral', 'mixed']);
@@ -426,8 +427,15 @@ function edgeShapeError(edge: Pick<EdgeRow, 'from_id' | 'from_type' | 'to_id' | 
   if (edge.type === 'involves' && (!(edge.from_type === 'mover' || edge.from_type === 'event_group') || edge.to_type !== 'actor')) {
     return 'involves edges must run from mover or event_group to actor';
   }
-  if (edge.type === 'triggered_by' && (edge.from_type !== 'price_move' || edge.to_type !== 'mover')) {
-    return 'triggered_by edges must run from price_move to mover';
+  if (edge.type === 'triggered_by') {
+    const priceMoveToMover = edge.from_type === 'price_move' && edge.to_type === 'mover';
+    const moverToMover = edge.from_type === 'mover' && edge.to_type === 'mover';
+    if (!priceMoveToMover && !moverToMover) {
+      return 'triggered_by edges must run from price_move to mover, or from mover to mover';
+    }
+  }
+  if (edge.type === 'contributes_to' && (edge.from_type !== 'mover' || edge.to_type !== 'mover')) {
+    return 'contributes_to edges must run from mover to mover';
   }
   if (edge.type === 'in_anticipation_of' && (!(edge.from_type === 'mover' || edge.from_type === 'price_move') || edge.to_type !== 'mover')) {
     return 'in_anticipation_of edges must run from mover or price_move to mover';
@@ -961,61 +969,65 @@ function parseRawSources(
   return sources;
 }
 
-function collapseSources(raw: RawSource[]): { sources: SourceRow[]; cites: EdgeRow[] } {
-  const byUrl = new Map<string, RawSource[]>();
-  for (const source of raw) {
-    const list = byUrl.get(source.url) ?? [];
-    list.push(source);
-    byUrl.set(source.url, list);
-  }
+function sourcesFromSheetRows(
+  raw: RawSource[],
+  errors: V3LoadError[]
+): { sources: SourceRow[]; cites: EdgeRow[] } {
   const sources: SourceRow[] = [];
   const cites: EdgeRow[] = [];
-  for (const group of byUrl.values()) {
-    const canonical = [...group].sort((a, b) => compareSourceIds(a.id, b.id))[0]!;
-    const live = group.some((row) => row.staging !== 'delete');
-    sources.push({
-      id: canonical.id,
-      url: canonical.url,
-      publisher: publisherFromUrl(canonical.url),
-      source_type: canonical.source_type,
-      title: canonical.title,
-      published_at: canonical.published_at,
-      staging: live ? canonical.staging === 'delete' ? null : canonical.staging : 'delete',
-      staging_note: canonical.staging_note,
-      created_by: canonical.audit.created_by,
-      updated_by: canonical.audit.updated_by,
-      verified_by: canonical.audit.verified_by,
-      created_at: canonical.audit.created_at,
-      updated_at: canonical.audit.updated_at,
-      verified_at: canonical.audit.verified_at,
-    });
-    for (const citation of group) {
-      const fromId = citation.target_type === 'verified' && !citation.target_id.startsWith('ver-')
-        ? `ver-${citation.target_id}`
-        : citation.target_id;
-      cites.push({
-        id: `cite-${citation.id}`,
-        from_id: fromId,
-        from_type: citation.target_type,
-        to_id: canonical.id,
-        to_type: 'source',
-        type: 'cites',
-        skew: null,
-        confidence: null,
-        context_title: citation.title,
-        context_at: citation.published_at,
-        staging: citation.staging,
-        staging_note: citation.staging_note,
-        created_by: citation.audit.created_by,
-        updated_by: citation.audit.updated_by,
-        verified_by: citation.audit.verified_by,
-        created_at: citation.audit.created_at,
-        updated_at: citation.audit.updated_at,
-        verified_at: citation.audit.verified_at,
-        sheetTab: 'sources',
-        sheetRow: citation.rowNum,
+  const seen = new Set<string>();
+  for (const citation of raw) {
+    if (seen.has(citation.id)) {
+      errors.push({
+        tab: 'sources',
+        row: citation.rowNum,
+        field: 'id',
+        message: `Duplicate source id "${citation.id}"`,
       });
+      continue;
     }
+    seen.add(citation.id);
+    sources.push({
+      id: citation.id,
+      url: citation.url,
+      publisher: publisherFromUrl(citation.url),
+      source_type: citation.source_type,
+      title: citation.title,
+      published_at: citation.published_at,
+      staging: citation.staging,
+      staging_note: citation.staging_note,
+      created_by: citation.audit.created_by,
+      updated_by: citation.audit.updated_by,
+      verified_by: citation.audit.verified_by,
+      created_at: citation.audit.created_at,
+      updated_at: citation.audit.updated_at,
+      verified_at: citation.audit.verified_at,
+    });
+    const fromId = citation.target_type === 'verified' && !citation.target_id.startsWith('ver-')
+      ? `ver-${citation.target_id}`
+      : citation.target_id;
+    cites.push({
+      id: `cite-${citation.id}`,
+      from_id: fromId,
+      from_type: citation.target_type,
+      to_id: citation.id,
+      to_type: 'source',
+      type: 'cites',
+      skew: null,
+      confidence: null,
+      context_title: citation.title,
+      context_at: citation.published_at,
+      staging: citation.staging,
+      staging_note: citation.staging_note,
+      created_by: citation.audit.created_by,
+      updated_by: citation.audit.updated_by,
+      verified_by: citation.audit.verified_by,
+      created_at: citation.audit.created_at,
+      updated_at: citation.audit.updated_at,
+      verified_at: citation.audit.verified_at,
+      sheetTab: 'sources',
+      sheetRow: citation.rowNum,
+    });
   }
   sources.sort((a, b) => compareSourceIds(a.id, b.id));
   return { sources, cites };
@@ -1373,7 +1385,7 @@ export function parseV3Tabs(
   const eventGroups = parseEventGroups(data.event_groups ?? [], index, loadedIso, errors, privacy);
   const priceMoves = parsePriceMoves(data.price_move ?? [], index, loadedIso, errors, privacy);
   const rawSources = parseRawSources(data.sources ?? [], index, loadedIso, errors, privacy);
-  const { sources, cites } = collapseSources(rawSources);
+  const { sources, cites } = sourcesFromSheetRows(rawSources, errors);
   const verified = parseVerified(data.verified ?? [], index, loadedIso, errors, privacy);
   const links = parseLinks(data.links ?? [], index, loadedIso, errors, privacy);
   const edges = [...links, ...cites];

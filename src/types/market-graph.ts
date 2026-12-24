@@ -78,7 +78,8 @@ export type RelationType =
   | 'other'
   | 'cites'
   | 'member_of'
-  | 'triggered_by';
+  | 'triggered_by'
+  | 'contributes_to';
 
 export type DisplayTimezone = 'UTC' | 'AEDT' | 'ET';
 
@@ -510,4 +511,5 @@ export const RELATION_LABELS: Record<RelationType, string> = {
   cites: 'cites',
   member_of: 'member_of',
   triggered_by: 'triggered_by',
+  contributes_to: 'contributes_to',
 };

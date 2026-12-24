@@ -56,25 +56,52 @@ export function truncateCardText(text: string, maxChars: number): string {
 }
 
 /**
+ * Wrap a card title onto at most `maxLines` lines. Truncate only when the text
+ * still overflows the last line. The source string is not rewritten.
+ */
+export function wrapCardTitleLines(
+  text: string,
+  maxLineChars: number,
+  maxLines = 2
+): string[] {
+  const limit = Math.max(1, maxLineChars);
+  const lineCap = Math.max(1, maxLines);
+  const trimmed = text.trim();
+  if (!trimmed) return [''];
+
+  const words = trimmed.split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let current = '';
+  for (let i = 0; i < words.length; i += 1) {
+    const word = words[i]!;
+    const candidate = current ? `${current} ${word}` : word;
+    const lastLine = lines.length === lineCap - 1;
+    if (candidate.length <= limit || !current) {
+      current = candidate;
+      if (lastLine && i < words.length - 1) {
+        const rest = [current, ...words.slice(i + 1)].join(' ');
+        lines.push(truncateCardText(rest, limit));
+        return lines;
+      }
+      continue;
+    }
+    lines.push(truncateCardText(current, limit));
+    current = word;
+    if (lines.length === lineCap) {
+      const rest = [current, ...words.slice(i + 1)].join(' ');
+      lines[lineCap - 1] = truncateCardText(`${lines[lineCap - 1]!.replace(/…$/, '')} ${rest}`, limit);
+      return lines;
+    }
+  }
+  if (current) lines.push(truncateCardText(current, limit));
+  return lines.length > 0 ? lines : [''];
+}
+
+/**
  * Wrap a card title onto at most two lines. Truncate only when the text still
  * overflows the second line.
  */
 export function wrapCardTitle(text: string, maxLineChars: number): [string, string | null] {
-  const limit = Math.max(1, maxLineChars);
-  if (text.length <= limit) return [text, null];
-  const words = text.split(/\s+/).filter(Boolean);
-  let line1 = '';
-  let i = 0;
-  while (i < words.length) {
-    const candidate = line1 ? `${line1} ${words[i]}` : words[i]!;
-    if (candidate.length <= limit || !line1) {
-      line1 = candidate;
-      i += 1;
-    } else {
-      break;
-    }
-  }
-  const rest = words.slice(i).join(' ');
-  if (!rest) return [truncateCardText(line1, limit), null];
-  return [truncateCardText(line1, limit), truncateCardText(rest, limit)];
+  const lines = wrapCardTitleLines(text, maxLineChars, 2);
+  return [lines[0] ?? '', lines[1] ?? null];
 }

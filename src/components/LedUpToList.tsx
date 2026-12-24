@@ -28,7 +28,7 @@ export function LedUpToList({
                 {formatEventTime(event, timezone)}
               </span>
               <span
-                className="block text-xs font-semibold text-ink hover:text-link truncate"
+                className="block break-words text-xs font-semibold text-ink hover:text-link"
                 title={moverShortTooltip(event)}
               >
                 {moverShortText(event)}

@@ -85,9 +85,7 @@ Labels on many issues are empty. Priority below follows the labels that exist, t
 - #172 Chart header remainder: SMA 50, EMA 20, volume, and URL persistence. Ticker search and the 200-day SMA toggle are already on `main`.
 - #173 Wishlist: hidden feedback mode, click any element to leave a note.
 - #177 is closed. PR #178 merged the resizable side panel, compact rows, and pointer-up tap hit-test, and that layout is live on build `00080-vkt`.
-- #62 UAT: Mobile layout cut off (nav tabs, Network graph, Ledger table).
-- #63 UAT: Search doesn't update the chart until a pin is clicked.
-- #64 UAT: Vague and truncated event titles.
+- #62 / #63 / #64 are addressed on the current PR: phone ledger stacks, the network pans and pinch-zooms, search plots matching markers, and compact rows open to wrap the verbatim short title. Vague stored titles stay a data fix; the UI does not rewrite movers text.
 - #76 e2e: search with no matches.
 - #78 SEO follow-ups after #77.
 

@@ -150,7 +150,7 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
   };
 
   return (
-    <section className="bg-surface border border-line rounded-xl overflow-hidden min-w-0 max-w-full">
+    <section className="ledger-panel bg-surface border border-line rounded-xl overflow-hidden min-w-0 max-w-full">
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-line bg-inset">
         <div>
           <h2 id="ledger-heading" className="text-sm font-semibold text-ink">
@@ -178,9 +178,9 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
         role="region"
         aria-labelledby="ledger-heading"
         data-testid="ledger-scroll"
-        className="overflow-x-auto overscroll-x-contain max-h-[680px] max-w-full"
+        className="ledger-scroll overflow-x-auto overscroll-x-contain max-h-[680px] max-w-full"
       >
-        <table className="w-full min-w-[720px] text-left border-collapse">
+        <table className="ledger-table w-full min-w-[720px] text-left border-collapse">
           <thead className="sticky top-0 z-10 bg-inset border-b border-line text-[11px] font-semibold uppercase tracking-wider text-muted">
             <tr>
               <th className="py-2.5 px-3 whitespace-nowrap">
@@ -225,7 +225,10 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
                     isSelected ? 'bg-raised/70' : 'hover:bg-raised'
                   }`}
                 >
-                  <td className="py-2.5 px-3 font-mono text-[11px] text-ink tabular-nums whitespace-nowrap align-top">
+                  <td
+                    data-label={`Date (${zoneLabel})`}
+                    className="py-2.5 px-3 font-mono text-[11px] text-ink tabular-nums whitespace-nowrap align-top"
+                  >
                     <div>{formatEventTime(ev, timezone)}</div>
                     <div className="text-[10px] text-muted capitalize mt-0.5">
                       {ev.confidence}
@@ -233,8 +236,8 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
                     </div>
                   </td>
 
-                  <td className="py-2.5 px-3 align-top">
-                    <div className="font-semibold text-ink leading-snug">
+                  <td data-label="Event & pathway" className="py-2.5 px-3 align-top">
+                    <div className="break-words font-semibold text-ink leading-snug">
                       {moverShortText(ev)}
                     </div>
                     <div className="text-[11px] text-muted mt-0.5" title={moverLongText(ev) || undefined}>
@@ -270,7 +273,7 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
                     )}
                   </td>
 
-                  <td className="py-2.5 px-3 whitespace-nowrap align-top">
+                  <td data-label="Category" className="py-2.5 px-3 whitespace-nowrap align-top">
                     <span className="inline-flex items-center gap-1.5 text-[11px] font-medium">
                       <span
                         className="w-2 h-2 rounded-full shrink-0"
@@ -280,7 +283,7 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
                     </span>
                   </td>
 
-                  <td className="py-2.5 px-3 align-top">
+                  <td data-label="Players / Entities" className="py-2.5 px-3 align-top">
                     <div className="flex flex-wrap gap-1">
                       {ev.entities.slice(0, 3).map((ent) => (
                         <button
@@ -298,11 +301,15 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
                     </div>
                   </td>
 
-                  <td className="py-2.5 px-3 text-right font-mono text-[11.5px] tabular-nums text-ink whitespace-nowrap align-top">
+                  <td
+                    data-label="BTC Spot"
+                    className="py-2.5 px-3 text-right font-mono text-[11.5px] tabular-nums text-ink whitespace-nowrap align-top"
+                  >
                     {formatBtcPrice(ev.btcPriceAtTime)}
                   </td>
 
                   <td
+                    data-label="1h Δ"
                     className={`py-2.5 px-3 text-right font-mono text-[11.5px] tabular-nums whitespace-nowrap align-top ${
                       (ev.btcMove1hPct ?? 0) < 0
                         ? 'move-loss'
@@ -315,6 +322,7 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
                   </td>
 
                   <td
+                    data-label="24h Δ"
                     className={`py-2.5 px-3 text-right font-mono text-[11.5px] font-semibold tabular-nums whitespace-nowrap align-top ${
                       (ev.btcMove24hPct ?? 0) < 0
                         ? 'move-loss'
@@ -326,11 +334,14 @@ export const EventsLedgerView: React.FC<EventsLedgerViewProps> = ({
                     {ev.btcMove24hPct === null ? '' : formatPct(ev.btcMove24hPct)}
                   </td>
 
-                  <td className="py-2.5 px-3 text-center font-mono text-[11px] text-muted align-top">
+                  <td
+                    data-label="Links"
+                    className="py-2.5 px-3 text-center font-mono text-[11px] text-muted align-top"
+                  >
                     {links > 0 ? links : '—'}
                   </td>
 
-                  <td className="py-2.5 px-3 text-right whitespace-nowrap align-top">
+                  <td data-label="Compare" className="py-2.5 px-3 text-right whitespace-nowrap align-top">
                     <div className="inline-flex items-center gap-1.5">
                       {ev.sources[0]?.url && (
                         <a

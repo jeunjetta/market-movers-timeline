@@ -116,6 +116,67 @@
   background: var(--chrome-muted);
 }
 
+.ledger-panel {
+  container-type: inline-size;
+  container-name: ledger;
+}
+
+@container ledger (width < 640px) {
+  .ledger-scroll {
+    overflow-x: visible;
+  }
+
+  .ledger-table,
+  .ledger-table tbody,
+  .ledger-table tr,
+  .ledger-table td {
+    display: block;
+  }
+
+  .ledger-table,
+  .ledger-table tbody,
+  .ledger-table td {
+    width: 100%;
+  }
+
+  .ledger-table {
+    min-width: 0;
+  }
+
+  .ledger-table thead {
+    display: none;
+  }
+
+  .ledger-table tbody tr {
+    width: auto;
+    margin: 0.75rem;
+    border: 1px solid var(--chrome-line);
+    border-radius: 0.5rem;
+    background: var(--chrome-surface);
+  }
+
+  .ledger-table td {
+    display: grid;
+    grid-template-columns: 7.5rem minmax(0, 1fr);
+    gap: 0.5rem;
+    box-sizing: border-box;
+    max-width: 100%;
+    text-align: left;
+    white-space: normal;
+    padding-top: 0.45rem;
+    padding-bottom: 0.45rem;
+  }
+
+  .ledger-table td::before {
+    content: attr(data-label);
+    color: var(--chrome-muted);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

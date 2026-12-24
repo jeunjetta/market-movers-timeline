@@ -5,6 +5,7 @@ import {
   fitGraphViewBox,
   truncateCardText,
   wrapCardTitle,
+  wrapCardTitleLines,
 } from '../src/lib/graph-card-layout.js';
 
 describe('fitGraphViewBox', () => {
@@ -67,5 +68,15 @@ describe('wrapCardTitle', () => {
   it('computes a wider line budget for a wider card', () => {
     assert.ok(cardTitleLineChars(300) > cardTitleLineChars(244));
     assert.ok(cardTitleLineChars(80, 11.5) >= 16);
+  });
+
+  it('lets a focused card wrap onto extra lines before it truncates', () => {
+    const title = 'US spot Bitcoin ETFs see $216.6M outflows on Mon 21 Dec after the cash session';
+    const two = wrapCardTitleLines(title, 18, 2);
+    const four = wrapCardTitleLines(title, 18, 4);
+    assert.equal(two.length, 2);
+    assert.ok(four.length > 2);
+    assert.equal(four.join(' ').includes('cash session') || four.at(-1)?.includes('…'), true);
+    assert.equal(wrapCardTitleLines('Quiet ETF outflow print', 40, 4).join(' '), 'Quiet ETF outflow print');
   });
 });

@@ -422,7 +422,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
                         onClick={() => onSelectEntity(other)}
                         className="text-left min-w-0 flex-1"
                       >
-                        <span className="block text-xs font-semibold text-ink hover:text-link truncate">
+                        <span className="block break-words text-xs font-semibold text-ink hover:text-link">
                           {other}
                         </span>
                         <span className="block text-[11px] text-muted">
@@ -710,7 +710,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
           </button>
         </div>
 
-        <h2 className="text-[15px] font-bold text-ink leading-snug tracking-tight">
+        <h2 className="break-words text-[15px] font-bold text-ink leading-snug tracking-tight">
           {openedTitle}
         </h2>
 
@@ -967,7 +967,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
                         {formatShortDate(eventEasternDate(src))} · {RELATION_LABELS[ed.type]}
                       </span>
                       <span
-                        className="block text-xs font-semibold text-ink hover:text-link truncate"
+                        className="block break-words text-xs font-semibold text-ink hover:text-link"
                         title={moverShortTooltip(src)}
                       >
                         {moverShortText(src)}
@@ -1011,7 +1011,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
                         {RELATION_LABELS[ed.type]} → {formatShortDate(eventEasternDate(tgt))}
                       </span>
                       <span
-                        className="block text-xs font-semibold text-ink hover:text-link truncate"
+                        className="block break-words text-xs font-semibold text-ink hover:text-link"
                         title={moverShortTooltip(tgt)}
                       >
                         {moverShortText(tgt)}
@@ -1052,7 +1052,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
                   >
                     <div className="min-w-0 flex-1">
                       <span
-                        className="block text-xs font-medium text-ink truncate"
+                        className="block break-words text-xs font-medium text-ink"
                         title={moverShortTooltip(other)}
                       >
                         {moverShortText(other)}

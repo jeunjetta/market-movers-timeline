@@ -151,24 +151,24 @@ Node Full-Stack Server (server.ts → server/index.ts)
 ### ADR-021: Event time alignment to price reactions
 - Date: 24 Dec 2026. Status: Accepted (applied to existing rows on 24 Dec 2026; applies to future rows). Requested by Karin (via Shiny Coin). Owner: Market Hound (timeline event data lead).
 
-## Context
-Some events were plotted at times that didn't line up with the price move they explain. This happens when the source gives only a vague time: a date only, "morning", "before the US open", an approximate time, or a 00:00Z placeholder. Exact source times and fixed official release times must not be moved to fit the chart.
+- **Context**:
+  Some events were plotted at times that didn't line up with the price move they explain. This happens when the source gives only a vague time: a date only, "morning", "before the US open", an approximate time, or a 00:00Z placeholder. Exact source times and fixed official release times must not be moved to fit the chart.
 
-## Decision
-1. Vague source time: shift the mover's start_at by up to 2 hours (never more) to the start of the related price reaction. Find the reaction through triggered_by links from price_move, and check it against price data: Coinbase candles for crypto, and intraday charts for US shares (including pre-market and after-hours trading).
-2. Exact source time: keep it. For example, the SEC DeFi staff statement stays at 2026-12-16T22:35:00Z.
-3. Scheduled releases keep their official times and are never shifted: FOMC statement 2:00 PM ET, FOMC press conference 2:30 PM ET, and CPI, PCE and jobs data 8:30 AM ET. Convert to UTC with daylight saving in mind (EDT is UTC-4 until 1 Nov 2026, EST is UTC-5 after that).
-4. start_at stays ISO text ending in Z.
-5. Append (don't overwrite) the original source time and the shift to staging_note. If end_at has to move to stay at or after start_at, move it and note that too.
-6. Never edit movers short_text or long_text.
-7. Leave a row as is when the gap is more than 2h or there's no clear price reaction, and record the reason.
-8. UTC-day crypto summaries keep 00:00Z.
+- **Decision**:
+  1. Vague source time: shift the mover's start_at by up to 2 hours (never more) to the start of the related price reaction. Find the reaction through triggered_by links from price_move, and check it against price data: Coinbase candles for crypto, and intraday charts for US shares (including pre-market and after-hours trading).
+  2. Exact source time: keep it. For example, the SEC DeFi staff statement stays at 2026-12-16T22:35:00Z.
+  3. Scheduled releases keep their official times and are never shifted: FOMC statement 2:00 PM ET, FOMC press conference 2:30 PM ET, and CPI, PCE and jobs data 8:30 AM ET. Convert to UTC with daylight saving in mind (EDT is UTC-4 until 1 Nov 2026, EST is UTC-5 after that).
+  4. start_at stays ISO text ending in Z.
+  5. Append (don't overwrite) the original source time and the shift to staging_note. If end_at has to move to stay at or after start_at, move it and note that too.
+  6. Never edit movers short_text or long_text.
+  7. Leave a row as is when the gap is more than 2h or there's no clear price reaction, and record the reason.
+  8. UTC-day crypto summaries keep 00:00Z.
 
-## Consequences
-- Vague-time events sit closer to the move they explain, while exact and scheduled times stay faithful to their sources.
-- Every shift is recorded in staging_note, so it can be checked or undone.
-- US share events that reacted in pre-market trading may now start before the 14:30Z open, but they stay on the same US date.
-- Applied 24 Dec to rows 224 FIS, 236 CARS, 265 DXCM, 268 JBL, 269 DRI and 273 SIF. No crypto row or scheduled release needed a change.
+- **Consequences**:
+  - Vague-time events sit closer to the move they explain, while exact and scheduled times stay faithful to their sources.
+  - Every shift is recorded in staging_note, so it can be checked or undone.
+  - US share events that reacted in pre-market trading may now start before the 14:30Z open, but they stay on the same US date.
+  - Applied 24 Dec to rows 224 FIS, 265 DXCM and 268 JBL. Rows 236 CARS (2026-12-21T13:00:00Z) and 269 DRI (2026-12-18T12:00:00Z) were first shifted, then reverted to their exact release times after review. Row 273 SIF keeps 12:55Z because the news was public before the SEC filing at 12:58:11Z. No crypto row or scheduled release needed a change.
 
-## Who verifies
-- Nobody verifies their own entries. Shiny Coin verifies crypto rows and Qant Savant verifies shares rows.
+- **Who verifies**:
+  - Nobody verifies their own entries. Shiny Coin verifies crypto rows and Qant Savant verifies shares rows.

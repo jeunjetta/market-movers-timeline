@@ -4,6 +4,7 @@ import {
   EVENT_PANEL_DEFAULT_HEIGHT,
   EVENT_PANEL_DEFAULT_WIDTH,
   EVENT_PANEL_MIN_WIDTH,
+  EVENT_PANEL_WIDTH_KEY,
   clampEventPanelHeight,
   clampEventPanelWidth,
   compactEventRowLabel,
@@ -11,6 +12,8 @@ import {
   compactEventTime,
   eventPanelIsNarrow,
   eventPanelTicker,
+  readStoredEventPanelWidth,
+  writeStoredEventPanelWidth,
 } from '../src/lib/event-panel.js';
 
 describe('event side panel', () => {
@@ -65,6 +68,23 @@ describe('event side panel', () => {
       compactEventRowLabel(event, 'UTC'),
       '21 Dec 2026, 11:00 UTC · COIN · Coinbase (COIN) custody window'
     );
+  });
+
+  it('reads and writes the panel width in storage', () => {
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        store.set(key, value);
+      },
+    };
+    assert.equal(readStoredEventPanelWidth(storage), EVENT_PANEL_DEFAULT_WIDTH);
+    writeStoredEventPanelWidth(312.4, storage);
+    assert.equal(store.get(EVENT_PANEL_WIDTH_KEY), '312');
+    assert.equal(readStoredEventPanelWidth(storage), 312);
+    store.set(EVENT_PANEL_WIDTH_KEY, 'nope');
+    assert.equal(readStoredEventPanelWidth(storage), EVENT_PANEL_DEFAULT_WIDTH);
+    assert.equal(readStoredEventPanelWidth(null), EVENT_PANEL_DEFAULT_WIDTH);
   });
 
   it('shows an em dash when the event has no ticker', () => {

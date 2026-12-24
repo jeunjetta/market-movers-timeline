@@ -16,6 +16,36 @@ export const EVENT_PANEL_MIN_HEIGHT = 180;
 export const EVENT_PANEL_MAX_HEIGHT = 520;
 export const EVENT_PANEL_DEFAULT_HEIGHT = 280;
 export const EVENT_PANEL_NARROW_MAX_PX = 639;
+export const EVENT_PANEL_WIDTH_KEY = 'mmt-event-panel-width';
+
+/** Read a stored panel width, or the default when storage is missing or invalid. */
+export function readStoredEventPanelWidth(
+  storage: Pick<Storage, 'getItem'> | null | undefined = typeof window === 'undefined' ? null : window.localStorage
+): number {
+  if (!storage) return EVENT_PANEL_DEFAULT_WIDTH;
+  try {
+    const raw = storage.getItem(EVENT_PANEL_WIDTH_KEY);
+    if (raw == null || raw === '') return EVENT_PANEL_DEFAULT_WIDTH;
+    const value = Number(raw);
+    if (!Number.isFinite(value)) return EVENT_PANEL_DEFAULT_WIDTH;
+    return value;
+  } catch {
+    return EVENT_PANEL_DEFAULT_WIDTH;
+  }
+}
+
+/** Persist the chosen panel width. Ignore storage failures such as private mode. */
+export function writeStoredEventPanelWidth(
+  width: number,
+  storage: Pick<Storage, 'setItem'> | null | undefined = typeof window === 'undefined' ? null : window.localStorage
+): void {
+  if (!storage || !Number.isFinite(width)) return;
+  try {
+    storage.setItem(EVENT_PANEL_WIDTH_KEY, String(Math.round(width)));
+  } catch {
+    // Private browsing can refuse localStorage writes.
+  }
+}
 
 export interface EventPanelRowSource extends MoverTextSource {
   timestampMs: number;

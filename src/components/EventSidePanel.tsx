@@ -5,13 +5,18 @@ import { moverLongText, moverShortText, moverTextCanExpand } from '../lib/mover-
 import { moverExpandKeyDown } from './ExpandableMoverText';
 import {
   EVENT_PANEL_DEFAULT_HEIGHT,
-  EVENT_PANEL_DEFAULT_WIDTH,
+  EVENT_PANEL_MAX_HEIGHT,
+  EVENT_PANEL_MAX_WIDTH,
+  EVENT_PANEL_MIN_HEIGHT,
+  EVENT_PANEL_MIN_WIDTH,
   clampEventPanelHeight,
   clampEventPanelWidth,
   compactEventRowLabel,
   compactEventRowTime,
   eventPanelIsNarrow,
   eventPanelTicker,
+  readStoredEventPanelWidth,
+  writeStoredEventPanelWidth,
 } from '../lib/event-panel';
 
 export interface EventSidePanelProps {
@@ -50,7 +55,12 @@ export const EventSidePanel: React.FC<EventSidePanelProps> = ({
   const viewport = useViewportSize();
   const narrow = eventPanelIsNarrow(viewport.width);
   const [open, setOpen] = useState(!narrow);
-  const [width, setWidth] = useState(EVENT_PANEL_DEFAULT_WIDTH);
+  const [width, setWidth] = useState(() =>
+    clampEventPanelWidth(
+      readStoredEventPanelWidth(),
+      typeof window === 'undefined' ? 1024 : window.innerWidth
+    )
+  );
   const [height, setHeight] = useState(EVENT_PANEL_DEFAULT_HEIGHT);
   const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set());
   const dragRef = useRef<{ start: number; startSize: number } | null>(null);
@@ -61,6 +71,17 @@ export const EventSidePanel: React.FC<EventSidePanelProps> = ({
   useEffect(() => {
     setOpen(!narrow);
   }, [narrow]);
+
+  useEffect(() => {
+    if (narrow) return;
+    const containerWidth = panelRef.current?.parentElement?.clientWidth ?? viewport.width;
+    const next = clampEventPanelWidth(width, containerWidth);
+    if (next !== width) {
+      setWidth(next);
+      return;
+    }
+    writeStoredEventPanelWidth(next);
+  }, [narrow, viewport.width, width]);
 
   useEffect(() => {
     if (!narrow || !open) return;
@@ -306,7 +327,12 @@ export const EventSidePanel: React.FC<EventSidePanelProps> = ({
       >
         <button
           type="button"
+          role="separator"
           data-testid="event-panel-resize"
+          aria-orientation={narrow ? 'horizontal' : 'vertical'}
+          aria-valuenow={narrow ? height : width}
+          aria-valuemin={narrow ? EVENT_PANEL_MIN_HEIGHT : EVENT_PANEL_MIN_WIDTH}
+          aria-valuemax={narrow ? EVENT_PANEL_MAX_HEIGHT : EVENT_PANEL_MAX_WIDTH}
           aria-label={
             narrow
               ? 'Resize event sheet. Use arrow keys to change height.'

@@ -70,9 +70,44 @@ test('tapping the left-most chart dot selects that event', async ({ page }) => {
 
   const eventId = await leftMost.getAttribute('data-event-id');
   expect(eventId).toBeTruthy();
-  await leftMost.click();
+  await tapMarkerCentre(page, leftMost);
   await expect(page).toHaveURL(new RegExp(`[?&]event=${eventId}(?:&|$)`));
 });
+
+test('tapping later chart dots selects those events, not the first dot', async ({ page }) => {
+  await openChart(page);
+  const markers = timelineSection(page).getByTestId('price-chart-marker');
+  const count = await markers.count();
+  expect(count).toBeGreaterThan(4);
+
+  const ordered: { index: number; x: number; eventId: string }[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const marker = markers.nth(i);
+    const x = Number(await marker.getAttribute('data-marker-x'));
+    const eventId = await marker.getAttribute('data-event-id');
+    expect(Number.isFinite(x)).toBe(true);
+    expect(eventId).toBeTruthy();
+    ordered.push({ index: i, x, eventId: eventId! });
+  }
+  ordered.sort((a, b) => a.x - b.x);
+
+  for (const rank of [1, 2, 3, 4]) {
+    const target = ordered[rank]!;
+    await tapMarkerCentre(page, markers.nth(target.index));
+    await expect(page).toHaveURL(new RegExp(`[?&]event=${target.eventId}(?:&|$)`));
+  }
+});
+
+async function tapMarkerCentre(page: Page, marker: ReturnType<Page['getByTestId']>) {
+  await marker.scrollIntoViewIfNeeded();
+  const canvas = await timelineSection(page).getByTestId('price-chart-canvas').boundingBox();
+  expect(canvas).not.toBeNull();
+  const x = Number(await marker.getAttribute('data-marker-x'));
+  const y = Number(await marker.getAttribute('data-marker-y'));
+  expect(Number.isFinite(x)).toBe(true);
+  expect(Number.isFinite(y)).toBe(true);
+  await page.mouse.click(canvas!.x + x, canvas!.y + y);
+}
 
 test('the event list scrolls and a later row can be selected', async ({ page }) => {
   await openChart(page);
@@ -149,8 +184,26 @@ test('the event panel resizes from its drag handle', async ({ page }) => {
   expect(after).not.toBeNull();
   if (narrow) {
     expect(after!.height).toBeGreaterThan(before!.height + 20);
+    await expect(handle).toHaveAttribute('role', 'separator');
+    await expect(handle).toHaveAttribute('aria-orientation', 'horizontal');
+    await expect(handle).toHaveAttribute('aria-valuenow', String(Math.round(after!.height)));
   } else {
     expect(after!.width).toBeGreaterThan(before!.width + 20);
+    await expect(handle).toHaveAttribute('role', 'separator');
+    await expect(handle).toHaveAttribute('aria-orientation', 'vertical');
+    const stored = await page.evaluate(() => window.localStorage.getItem('mmt-event-panel-width'));
+    expect(Number(stored)).toBeGreaterThan(before!.width + 20);
+    await page.reload();
+    await expect(timelineSection(page).getByTestId('price-chart')).toBeVisible();
+    const restored = page.getByTestId('event-side-panel');
+    await expect(restored).toBeVisible();
+    const restoredBox = await restored.boundingBox();
+    expect(restoredBox).not.toBeNull();
+    expect(Math.abs(restoredBox!.width - after!.width)).toBeLessThan(2);
+    await expect(restored.getByTestId('event-panel-resize')).toHaveAttribute(
+      'aria-valuenow',
+      String(Math.round(restoredBox!.width))
+    );
   }
 });
 

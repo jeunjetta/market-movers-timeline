@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { MARKER_HIT_PX, markerHitBox, markerHitBoxes, markerIsOnPlot } from '../src/lib/chart-marker-hit.js';
+import {
+  MARKER_HIT_PX,
+  markerHitBox,
+  markerHitBoxes,
+  markerIsOnPlot,
+  nearestMarkerId,
+} from '../src/lib/chart-marker-hit.js';
 
 describe('chart marker hit targets', () => {
   it('keeps a 44px target fully inside the plot for the left-most dot', () => {
@@ -68,5 +74,18 @@ describe('chart marker hit targets', () => {
     assert.equal(hits[1]!.size, MARKER_HIT_PX);
     assert.equal(hits[1]!.left, 0);
     assert.ok(hits[0]!.size < MARKER_HIT_PX);
+  });
+
+  it('resolves a tap to the nearest dot centre inside the 44px radius', () => {
+    const markers = [
+      { id: 'first', x: 2, y: 80 },
+      { id: 'second', x: 28, y: 80 },
+      { id: 'third', x: 54, y: 80 },
+    ];
+    assert.equal(nearestMarkerId(2, 80, markers), 'first');
+    assert.equal(nearestMarkerId(28, 80, markers), 'second');
+    assert.equal(nearestMarkerId(42, 80, markers), 'third');
+    assert.equal(nearestMarkerId(2, 80 + MARKER_HIT_PX + 1, markers), null);
+    assert.equal(nearestMarkerId(Number.NaN, 80, markers), null);
   });
 });

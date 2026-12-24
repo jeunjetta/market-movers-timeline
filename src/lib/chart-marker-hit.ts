@@ -39,9 +39,15 @@ export interface MarkerPoint {
   y: number;
 }
 
+export interface MarkerTarget extends MarkerPoint {
+  id: string;
+}
+
 /**
  * Hit boxes for every plotted marker. Isolated dots keep a 44px target.
  * Nearby dots shrink so one target does not cover another marker's centre.
+ * The left-most dot keeps a 44px target so the plot edge stays tappable;
+ * a tap still resolves to the nearest dot centre.
  */
 export function markerHitBoxes(
   markers: readonly MarkerPoint[],
@@ -55,8 +61,6 @@ export function markerHitBoxes(
   }
   return markers.map((marker, index) => {
     let size = hitPx;
-    // The left-most dot sits on the plot edge. Keep its full target even when
-    // the next dot is close; other dots shrink so they do not cover its centre.
     if (index !== leftmost) {
       for (let other = 0; other < markers.length; other += 1) {
         if (other === index) continue;
@@ -67,4 +71,30 @@ export function markerHitBoxes(
     }
     return markerHitBox(marker.x, marker.y, plotWidth, plotHeight, size);
   });
+}
+
+/**
+ * Resolve a tap to the marker whose centre is nearest, when that centre is
+ * within `radiusPx`. Enlarged hit boxes never win over a closer dot.
+ */
+export function nearestMarkerId(
+  x: number,
+  y: number,
+  markers: readonly MarkerTarget[],
+  radiusPx: number = MARKER_HIT_PX
+): string | null {
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(radiusPx) || radiusPx < 0) {
+    return null;
+  }
+  let bestId: string | null = null;
+  let bestDist = radiusPx;
+  for (const marker of markers) {
+    const dist = Math.hypot(x - marker.x, y - marker.y);
+    if (dist > radiusPx) continue;
+    if (bestId === null || dist < bestDist) {
+      bestDist = dist;
+      bestId = marker.id;
+    }
+  }
+  return bestId;
 }

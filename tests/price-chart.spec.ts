@@ -80,7 +80,11 @@ test('clicking a marker selects that event', async ({ page }) => {
   expect(eventId).toBeTruthy();
   expect(label.length).toBeGreaterThan(0);
   expect(label.endsWith('…')).toBe(false);
-  await marker.click();
+  const canvas = await timelineSection(page).getByTestId('price-chart-canvas').boundingBox();
+  expect(canvas).not.toBeNull();
+  const x = Number(await marker.getAttribute('data-marker-x'));
+  const y = Number(await marker.getAttribute('data-marker-y'));
+  await page.mouse.click(canvas!.x + x, canvas!.y + y);
   await expect(page).toHaveURL(new RegExp(`[?&]event=${eventId}(?:&|$)`));
   await expect(page.locator('aside').getByRole('heading', { level: 2 })).toBeVisible();
 });

@@ -24,7 +24,7 @@ import {
   integerPriceQueryMs,
 } from '../lib/chart-ticker';
 import { simpleMovingAverage, SMA_200_PERIOD } from '../lib/chart-sma';
-import { markerHitBoxes, markerIsOnPlot } from '../lib/chart-marker-hit';
+import { markerHitBoxes, markerIsOnPlot, nearestMarkerId } from '../lib/chart-marker-hit';
 import { chartPriceLoadState } from '../lib/chart-price-load';
 
 const DAY_MS = 86_400_000;
@@ -908,18 +908,35 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           canvasRef.current?.clientHeight ?? 280
         ).map((hit, index) => {
           const marker = placed.markers[index]!;
-          const leftmostX = placed.markers.reduce((min, item) => Math.min(min, item.x), Number.POSITIVE_INFINITY);
-          const leftmost = marker.x === leftmostX;
           return (
             <button
               key={marker.eventId}
               type="button"
               data-testid="price-chart-marker"
               data-event-id={marker.eventId}
+              data-marker-x={marker.x}
+              data-marker-y={marker.y}
               aria-label={marker.label}
               aria-pressed={marker.eventId === selectedEventId}
-              onClick={() => onSelectEvent(marker.eventId)}
-              className={`absolute scroll-mt-24 rounded-full ${leftmost ? 'z-30' : 'z-10'}`}
+              onClick={(event) => {
+                if (event.detail === 0) {
+                  onSelectEvent(marker.eventId);
+                  return;
+                }
+                const host = event.currentTarget.parentElement;
+                if (!host) {
+                  onSelectEvent(marker.eventId);
+                  return;
+                }
+                const rect = host.getBoundingClientRect();
+                const nearest = nearestMarkerId(
+                  event.clientX - rect.left,
+                  event.clientY - rect.top,
+                  placed.markers.map((item) => ({ id: item.eventId, x: item.x, y: item.y }))
+                );
+                onSelectEvent(nearest ?? marker.eventId);
+              }}
+              className="absolute z-10 scroll-mt-24 rounded-full"
               style={{ left: hit.left, top: hit.top, width: hit.size, height: hit.size }}
             >
               <span className="sr-only">{marker.label}</span>

@@ -425,6 +425,11 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
             {chartFeedCaption(chartTicker, visiblePrices.length)} · showing {listVisibleEvents.length} of{' '}
             {totalUnfilteredCount} rows ({signalMode === 'all' ? 'unfiltered' : 'quiet rows hidden'})
           </p>
+          {searchQuery.trim() && panelEvents.length === 0 ? (
+            <p role="status" data-testid="chart-search-empty" className="text-xs text-muted">
+              No events match this search.
+            </p>
+          ) : null}
         </div>
 
         <div className="flex flex-wrap items-center justify-end gap-2 ml-auto">
@@ -709,6 +714,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
             onVolumeAvailable={setVolumeAvailable}
             onEmptyTicker={onEmptyTicker}
             linkedCauseIds={linkedCauseIds}
+            nowMs={pageClockMs}
           />
 
 

@@ -34,6 +34,18 @@ export function markerIsOnPlot(x: number, plotWidth: number, slackPx: number = M
   return Number.isFinite(x) && x >= -slackPx && x <= plotWidth + slackPx;
 }
 
+/**
+ * Keep a marker centre inside the plot. A close at the edge of the price
+ * scale can land a few pixels past the canvas, so a tap hits the chart
+ * instead of the dot.
+ */
+export function clampMarkerY(y: number, plotHeight: number, insetPx: number = 8): number {
+  if (!Number.isFinite(y)) return insetPx;
+  if (!Number.isFinite(plotHeight) || plotHeight <= 0) return Math.max(insetPx, y);
+  const inset = Math.min(Math.max(0, insetPx), plotHeight / 2);
+  return Math.min(Math.max(inset, y), plotHeight - inset);
+}
+
 export interface MarkerPoint {
   x: number;
   y: number;

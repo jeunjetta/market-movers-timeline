@@ -38,6 +38,7 @@ interface FixtureMover {
   impact: 'high' | 'medium' | 'low';
   /** When false, the row has no BTC bar, so it does not extend the price series. */
   bar: boolean;
+  forecast?: boolean;
 }
 
 function moverLine(row: FixtureMover): string {
@@ -54,6 +55,7 @@ function moverLine(row: FixtureMover): string {
     'Market Hound',
     '',
     '',
+    row.forecast ? 'true' : 'false',
   ].join(',');
 }
 
@@ -187,11 +189,50 @@ function fixtureMovers(): FixtureMover[] {
     },
     {
       id: 'm-now-next',
-      start: hoursFromClockIso(48),
+      start: hoursFromClockIso(162),
       title: 'Scheduled catalyst in the coming week',
       long: `Scheduled catalyst in the coming week ${E2E_EXPAND_PHRASE}`,
       impact: 'high',
       bar: false,
+    },
+    {
+      id: 'm-forecast-future',
+      start: hoursFromClockIso(150),
+      title: 'BTC close above the prior week high',
+      long: `BTC close above the prior week high ${E2E_EXPAND_PHRASE}`,
+      impact: 'high',
+      bar: false,
+      forecast: true,
+    },
+    {
+      id: 'm-forecast-pending',
+      start: hoursFromClockIso(-20),
+      title: 'SCHEDULED: desk forecast still open',
+      impact: 'high',
+      bar: true,
+      forecast: true,
+    },
+    {
+      id: 'm-forecast-verified',
+      start: hoursFromClockIso(-28),
+      title: 'SCHEDULED: ETF flow call',
+      impact: 'high',
+      bar: true,
+      forecast: true,
+    },
+    {
+      id: 'm-cluster-a',
+      start: hoursFromClockIso(-14),
+      title: 'Clustered desk print A',
+      impact: 'high',
+      bar: true,
+    },
+    {
+      id: 'm-cluster-b',
+      start: hoursFromClockIso(-14),
+      title: 'Clustered desk print B',
+      impact: 'high',
+      bar: true,
     },
     {
       id: 'm-coin',
@@ -223,12 +264,13 @@ export function e2eFixtureTabs(): Record<string, string> {
       'act-hubg,Hub Group,organisation,Market Hound,,,HUBG\n' +
       'act-coin,Coinbase,organisation,Market Hound,,,COIN',
     movers: [
-      'id,start_at,short_text,long_text,type,potential_impact,perceived_impact_pathway,who_benefits,is_commentary,created_by,staging,staging_note',
+      'id,start_at,short_text,long_text,type,potential_impact,perceived_impact_pathway,who_benefits,is_commentary,created_by,staging,staging_note,is_forecast',
       ...movers.map(moverLine),
     ].join('\n'),
     verified: [
       'id,id_mover,confidence,conclusion,short_text,long_text,verified_by,verified_at,created_by,staging,staging_note',
       'ver-nsa,m-nsa,80,confirmed,Checked,Checked details,Market Hound,2026-12-03T18:00:00Z,Market Hound,,',
+      `ver-forecast,m-forecast-verified,80,confirmed,ETF flow call verified,ETF flow call verified in the fixture,Market Hound,${hoursFromClockIso(-27)},Market Hound,,`,
     ].join('\n'),
     event_groups: [
       'id,short_text,long_text,group_type,start_at,end_at,created_by,staging,staging_note',
@@ -277,7 +319,8 @@ export async function seedE2eDatabase(file: string): Promise<void> {
       close += 80;
       await setup.run(
         `INSERT INTO price_bars (ticker, "interval", ts_ms, close, volume, source, fetched_at)
-         VALUES ('BTC-USD', '1h', ${Date.parse(mover.start)}, ${close}, ${1000 + close}, 'fixture', ${Date.parse(mover.start)})`
+         VALUES ('BTC-USD', '1h', ${Date.parse(mover.start)}, ${close}, ${1000 + close}, 'fixture', ${Date.parse(mover.start)})
+         ON CONFLICT DO NOTHING`
       );
     }
     const hourMs = 3_600_000;

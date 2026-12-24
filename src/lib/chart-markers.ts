@@ -4,6 +4,7 @@
  */
 
 import { moverShortText } from './mover-text.js';
+import { showsExpectedBadge } from './v3-dataset-map.js';
 
 export interface ChartMarkerEvent {
   id: string;
@@ -12,12 +13,17 @@ export interface ChartMarkerEvent {
   summary?: string;
   timestampMs: number;
   endTimestampMs?: number | null;
+  isForecast?: boolean;
 }
 
 export interface ChartMarker {
   eventId: string;
   timeMs: number;
   label: string;
+  /** Start is still ahead of the page-load clock. */
+  future: boolean;
+  /** Future forecast: hollow/dashed marker plus the Expected label. */
+  expected: boolean;
 }
 
 export interface ChartRangeBand {
@@ -41,6 +47,24 @@ export function eventChartLabel(event: ChartMarkerEvent): string {
   });
 }
 
+/** True when the event start is still ahead of `nowMs`. */
+export function eventIsFuture(timestampMs: number, nowMs: number): boolean {
+  return Number.isFinite(timestampMs) && Number.isFinite(nowMs) && timestampMs > nowMs;
+}
+
+/**
+ * Chart marker copy. Future forecasts keep movers short text and add Expected.
+ * Other rows keep the short label verbatim.
+ */
+export function eventChartAriaLabel(event: ChartMarkerEvent, nowMs: number): string {
+  const label = eventChartLabel(event);
+  if (!label) return '';
+  if (showsExpectedBadge(event.isForecast, event.timestampMs, nowMs)) {
+    return `${label}, Expected`;
+  }
+  return label;
+}
+
 function rangeEndMs(event: ChartMarkerEvent): number | null {
   const end = event.endTimestampMs;
   if (end === null || end === undefined || !Number.isFinite(end)) return null;
@@ -55,7 +79,8 @@ function rangeEndMs(event: ChartMarkerEvent): number | null {
 export function mapEventsToChartGraphics(
   events: readonly ChartMarkerEvent[],
   minMs: number,
-  maxMs: number
+  maxMs: number,
+  nowMs: number = Number.POSITIVE_INFINITY
 ): ChartEventGraphics {
   const markers: ChartMarker[] = [];
   const bands: ChartRangeBand[] = [];
@@ -75,7 +100,14 @@ export function mapEventsToChartGraphics(
         : endMs >= minMs && startMs <= maxMs;
     if (!overlaps) continue;
 
-    markers.push({ eventId: event.id, timeMs: startMs, label });
+    const future = eventIsFuture(startMs, nowMs);
+    markers.push({
+      eventId: event.id,
+      timeMs: startMs,
+      label,
+      future,
+      expected: showsExpectedBadge(event.isForecast, startMs, nowMs),
+    });
     if (endMs !== null) {
       bands.push({
         eventId: event.id,

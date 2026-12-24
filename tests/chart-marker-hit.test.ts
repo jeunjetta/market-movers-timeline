@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   MARKER_HIT_PX,
+  clampMarkerY,
   markerHitBox,
   markerHitBoxes,
   markerIsOnPlot,
@@ -81,6 +82,22 @@ describe('chart marker hit targets', () => {
     assert.deepEqual(markerTapPoint(293, 80, 296, 80), { x: 293, y: 80 });
     assert.deepEqual(markerTapPoint(null, null, 296, 80), { x: 296, y: 80 });
     assert.deepEqual(markerTapPoint(Number.NaN, 80, 296, 81), { x: 296, y: 81 });
+  });
+
+  it('clamps a marker centre that the price scale placed past the plot edge', () => {
+    assert.equal(clampMarkerY(284.7, 280), 272);
+    assert.equal(clampMarkerY(-4, 280), 8);
+    assert.equal(clampMarkerY(140, 280), 140);
+    assert.equal(clampMarkerY(Number.NaN, 280), 8);
+    assert.equal(clampMarkerY(40, 0), 40);
+    const firstY = clampMarkerY(284.7, 280);
+    assert.equal(
+      nearestMarkerId(4.5, firstY, [
+        { id: 'first', x: 4.5, y: firstY },
+        { id: 'second', x: 5.8, y: 253.4 },
+      ]),
+      'first'
+    );
   });
 
   it('resolves a tap to the nearest dot centre inside the 44px radius', () => {

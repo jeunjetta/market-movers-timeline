@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  eventChartAriaLabel,
   eventChartLabel,
+  eventIsFuture,
   mapEventsToChartGraphics,
   snapMarkerTimeMs,
 } from '../src/lib/chart-markers.js';
@@ -54,7 +56,9 @@ describe('mapEventsToChartGraphics', () => {
       window.minMs,
       window.maxMs
     );
-    assert.deepEqual(graphics.markers, [{ eventId: 'm-nsa', timeMs: T0, label: 'NSA statement' }]);
+    assert.deepEqual(graphics.markers, [
+      { eventId: 'm-nsa', timeMs: T0, label: 'NSA statement', future: false, expected: false },
+    ]);
     assert.deepEqual(graphics.bands, []);
   });
 
@@ -135,6 +139,43 @@ describe('mapEventsToChartGraphics', () => {
       window.maxMs
     );
     assert.deepEqual(graphics, { markers: [], bands: [] });
+  });
+});
+
+describe('future chart markers', () => {
+  it('flags a future event and marks a future forecast Expected', () => {
+    const nowMs = T0;
+    const graphics = mapEventsToChartGraphics(
+      [
+        { id: 'past', title: 'Happened', timestampMs: T0 - HOUR },
+        { id: 'soon', title: 'Scheduled catalyst', timestampMs: T0 + HOUR },
+        { id: 'call', title: 'BTC close above the prior week high', timestampMs: T0 + 2 * HOUR, isForecast: true },
+      ],
+      T0 - 2 * HOUR,
+      T0 + 3 * HOUR,
+      nowMs
+    );
+    assert.equal(graphics.markers.find((marker) => marker.eventId === 'past')?.future, false);
+    assert.equal(graphics.markers.find((marker) => marker.eventId === 'soon')?.future, true);
+    assert.equal(graphics.markers.find((marker) => marker.eventId === 'soon')?.expected, false);
+    assert.equal(graphics.markers.find((marker) => marker.eventId === 'call')?.expected, true);
+    assert.equal(graphics.markers.find((marker) => marker.eventId === 'call')?.label, 'BTC close above the prior week high');
+  });
+
+  it('keeps movers text verbatim and adds Expected only on the aria label', () => {
+    assert.equal(eventIsFuture(T0 + 1, T0), true);
+    assert.equal(eventIsFuture(T0, T0), false);
+    assert.equal(
+      eventChartAriaLabel(
+        { id: 'call', title: 'BTC close above the prior week high', timestampMs: T0 + HOUR, isForecast: true },
+        T0
+      ),
+      'BTC close above the prior week high, Expected'
+    );
+    assert.equal(
+      eventChartAriaLabel({ id: 'past', title: 'Outcome pending', timestampMs: T0 - HOUR, isForecast: true }, T0),
+      'Outcome pending'
+    );
   });
 });
 

@@ -81,7 +81,7 @@ export interface MarketTimelineProps {
   hoveredEventId: string | null;
   compareEventIds: readonly string[];
   onSelectEvent: (id: string) => void;
-  /** Search may auto-select a match without moving the shared landing window. */
+  /** Search may auto-select a match without moving the chart or the landing window. */
   onSearchSelectEvent?: (id: string) => void;
   /** Reset returns the chart and selection to the page-load landing window. */
   onResetLanding?: () => void;

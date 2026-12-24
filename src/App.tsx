@@ -102,7 +102,8 @@ export default function App() {
   const [deepLinkEventId] = useState<string | null>(() =>
     typeof window === 'undefined' ? null : readSelectedEventId(window.location.search)
   );
-  // Landing auto-select must not move the chart. A reader click, deep link, or search select does.
+  // Landing auto-select and search auto-select must not move the chart.
+  // A reader click, catalyst click, or ?event= deep link does.
   const [chartFollowsSelection, setChartFollowsSelection] = useState(() =>
     typeof window === 'undefined' ? false : Boolean(readSelectedEventId(window.location.search))
   );
@@ -188,15 +189,23 @@ export default function App() {
   );
 
   const handleSearchSelectEvent = useCallback((id: string) => {
+    // Auto-selecting a substring match must not chart that event's ticker.
+    // "NET" matches "networks" and "SOL" matches "sold"; those rows are often BTC.
     setSelectedEventId(id);
-    setChartFollowsSelection(true);
     setSelectedEntityName(null);
     setSelectedDate(null);
   }, []);
 
   const handleSearchQuery = useCallback((query: string) => {
     setSearchQuery(query);
-    if (!query.trim()) setChartFollowsSelection(false);
+    // A typed query, including a whole-query ticker, leaves event-following.
+    setChartFollowsSelection(false);
+  }, []);
+
+  const handleAssetChange = useCallback((asset: string) => {
+    setAssetFilter(asset);
+    // An explicit Filters Asset choice overrides a followed ?event= ticker.
+    setChartFollowsSelection(false);
   }, []);
 
   const handleResetLanding = useCallback(() => {
@@ -381,7 +390,7 @@ export default function App() {
       onEventTypeChange={setCategoryGroup}
       asset={assetFilter}
       assets={assetOptions}
-      onAssetChange={setAssetFilter}
+      onAssetChange={handleAssetChange}
       showUpcoming={showUpcomingRange}
     />
   );

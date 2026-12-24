@@ -73,7 +73,10 @@ export function tickerFromSearchQuery(query: string): string | null {
 }
 
 /**
- * Chart series for the current search and Asset filter.
+ * Chart series for the current search, Asset filter, and followed event.
+ * A followed event ticker wins while the reader is following that selection.
+ * Search auto-select does not start following, so a whole-query ticker such as
+ * "NET" or "SOL" still charts that ticker when the query also matches a BTC row.
  * A non-default Asset locks the series (Metsuke #171: search after Asset NVDA
  * stays on NVDA). On the default BTC Asset, a whole-query ticker search wins.
  */

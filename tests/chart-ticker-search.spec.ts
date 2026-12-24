@@ -83,6 +83,39 @@ test('search, ticker switch, and clear keep the chart on the chosen series', asy
   );
 });
 
+test('searching NET charts Cloudflare even when a BTC row matches networks', async ({ page }) => {
+  await openChart(page);
+  await chartSearch(page).fill('NET');
+  await expectTicker(page, 'NET');
+  await expect(page.getByRole('heading', { name: 'Cloudflare (NET) Trend & Market Movers' })).toBeVisible();
+  await expect(page.getByRole('application')).toHaveAttribute('aria-label', /NET\) price chart/);
+  await expect(chartCanvas(page)).not.toHaveAttribute('data-ticker', 'BTC-USD');
+});
+
+test('searching SOL charts Solana even when a BTC row matches sold', async ({ page }) => {
+  await openChart(page);
+  await chartSearch(page).fill('SOL');
+  await expectTicker(page, 'SOL-USD');
+  await expect(page.getByRole('heading', { name: 'Solana (SOL-USD) Trend & Market Movers' })).toBeVisible();
+  await expect(page.getByRole('application')).toHaveAttribute('aria-label', /SOL-USD\) price chart/);
+  await expect(chartCanvas(page)).not.toHaveAttribute('data-ticker', 'BTC-USD');
+});
+
+test('Filters Asset overrides a followed event deep link', async ({ page }) => {
+  await page.clock.install({ time: E2E_CLOCK_MS });
+  await page.goto('/?event=m-hubg');
+  await expect(page.getByTestId('price-chart')).toBeVisible();
+  await expect(chartCanvas(page)).toHaveAttribute('data-ticker', 'HUBG');
+
+  await openFilters(page);
+  await page.getByRole('combobox', { name: 'Asset' }).selectOption('NVDA');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Filters' })).toHaveCount(0);
+  await expectTicker(page, 'NVDA');
+  await expect(page.getByRole('heading', { name: 'NVIDIA (NVDA) Trend & Market Movers' })).toBeVisible();
+  await expect(chartCanvas(page)).toHaveAttribute('data-indexed', 'false');
+});
+
 test('Filters Asset NVDA updates the chart and clearing search does not freeze it', async ({ page }) => {
   await openChart(page);
   await openFilters(page);

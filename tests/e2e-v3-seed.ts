@@ -93,6 +93,20 @@ function fixtureMovers(): FixtureMover[] {
       bar: true,
     },
     {
+      id: 'm-networks',
+      start: '2026-10-16T15:00:00Z',
+      title: 'Payment networks settlement window',
+      impact: 'medium',
+      bar: true,
+    },
+    {
+      id: 'm-sold',
+      start: '2026-10-17T15:00:00Z',
+      title: 'Desk sold the hedge into the close',
+      impact: 'medium',
+      bar: true,
+    },
+    {
       id: 'm-dec1',
       start: '2026-12-01T15:00:00Z',
       title: UPSTREAM_TITLE,
@@ -187,10 +201,14 @@ export function e2eFixtureTabs(): Record<string, string> {
     price_move: [
       'id,ticker,start_at,end_at,price_delta_pct,bounce_back,created_by,staging,staging_note',
       `pm-hubg,HUBG,${hoursFromClockIso(-96)},${hoursFromClockIso(-96)},-11.59,no,Market Hound,,`,
+      'pm-networks,BTC-USD,2026-10-16T15:00:00Z,2026-10-16T15:00:00Z,-1.20,no,Market Hound,,',
+      'pm-sold,BTC-USD,2026-10-17T15:00:00Z,2026-10-17T15:00:00Z,-0.80,no,Market Hound,,',
     ].join('\n'),
     links: [
       'id,from_id,from_type,to_id,to_type,type,skew,created_by,staging,staging_note',
       'e-hubg,pm-hubg,price_move,m-hubg,mover,triggered_by,,Market Hound,,',
+      'e-networks,pm-networks,price_move,m-networks,mover,triggered_by,,Market Hound,,',
+      'e-sold,pm-sold,price_move,m-sold,mover,triggered_by,,Market Hound,,',
       'e-cause,m-dec1,mover,m-nsa,mover,in_response_to,,Market Hound,,',
       'e-now,m-now-past,mover,m-now,mover,in_response_to,,Market Hound,,',
       'e-quiet,m-now,mover,m-now-quiet,mover,in_response_to,,Market Hound,,',
@@ -236,9 +254,13 @@ export async function seedE2eDatabase(file: string): Promise<void> {
     let nvdaClose = 140;
     let ethClose = 3_400;
     let hubgClose = 22;
+    let netClose = 90;
+    let solClose = 180;
     for (let ts = nowMs - 7 * 24 * hourMs; ts <= hourlyEndMs; ts += hourMs) {
       nvdaClose += 0.15;
       ethClose += 2;
+      netClose += 0.2;
+      solClose += 0.4;
       // A real percent path, not a flat line next to BTC's dollar scale.
       hubgClose += hubgClose * 0.004 * (Math.sin(ts / hourMs) >= 0 ? 1 : -1);
       await setup.run(
@@ -254,6 +276,16 @@ export async function seedE2eDatabase(file: string): Promise<void> {
       await setup.run(
         `INSERT INTO price_bars (ticker, "interval", ts_ms, close, source, fetched_at)
          VALUES ('HUBG', '1h', ${ts}, ${hubgClose}, 'fixture', ${ts})
+         ON CONFLICT DO NOTHING`
+      );
+      await setup.run(
+        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, source, fetched_at)
+         VALUES ('NET', '1h', ${ts}, ${netClose}, 'fixture', ${ts})
+         ON CONFLICT DO NOTHING`
+      );
+      await setup.run(
+        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, source, fetched_at)
+         VALUES ('SOL-USD', '1h', ${ts}, ${solClose}, 'fixture', ${ts})
          ON CONFLICT DO NOTHING`
       );
     }

@@ -35,6 +35,8 @@ describe('chart ticker resolution', () => {
     assert.equal(tickerFromSearchQuery('ETH'), 'ETH-USD');
     assert.equal(tickerFromSearchQuery('BTC/USD'), 'BTC-USD');
     assert.equal(tickerFromSearchQuery('SOL'), 'SOL-USD');
+    assert.equal(tickerFromSearchQuery('NET'), 'NET');
+    assert.equal(tickerFromSearchQuery('net'), 'NET');
   });
 
   it('leaves event-name searches on the selected asset', () => {
@@ -49,6 +51,8 @@ describe('chart ticker resolution', () => {
   it('lets a ticker search switch the default BTC asset and restores BTC on clear', () => {
     assert.equal(resolveChartTicker('NVDA', 'BTC/USD'), 'NVDA');
     assert.equal(resolveChartTicker('ETH-USD', 'BTC/USD'), 'ETH-USD');
+    assert.equal(resolveChartTicker('NET', 'BTC/USD'), 'NET');
+    assert.equal(resolveChartTicker('SOL', 'BTC/USD'), 'SOL-USD');
     assert.equal(resolveChartTicker('', 'BTC/USD'), 'BTC-USD');
   });
 
@@ -63,6 +67,13 @@ describe('chart ticker resolution', () => {
     assert.equal(resolveChartTicker('', 'BTC/USD', 'HUBG'), 'HUBG');
     assert.equal(resolveChartTicker('ETH', 'NVDA', 'HUBG'), 'HUBG');
     assert.equal(resolveChartTicker('', 'BTC/USD', null), 'BTC-USD');
+  });
+
+  it('charts NET and SOL when search is not following a matched BTC event', () => {
+    assert.equal(resolveChartTicker('NET', 'BTC/USD', null), 'NET');
+    assert.equal(resolveChartTicker('SOL', 'BTC/USD', null), 'SOL-USD');
+    assert.equal(resolveChartTicker('NET', 'BTC/USD'), 'NET');
+    assert.equal(resolveChartTicker('SOL', 'BTC/USD'), 'SOL-USD');
   });
 
   it('rounds fractional zoom timestamps for the prices query', () => {

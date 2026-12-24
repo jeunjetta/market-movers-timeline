@@ -28,9 +28,19 @@ function timelineSection(page: Page) {
   });
 }
 
+async function openEventPanel(page: Page) {
+  const panel = page.getByTestId('event-side-panel');
+  if ((await panel.getAttribute('data-narrow')) === 'true') {
+    const toggle = page.getByTestId('event-panel-toggle');
+    if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  }
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
 function catalystRow(page: Page) {
-  return timelineSection(page)
-    .locator('button[aria-expanded]')
+  return page
+    .getByTestId('event-panel-row')
     .filter({ hasText: 'Scheduled catalyst in the coming week' });
 }
 
@@ -43,9 +53,7 @@ test('chart and graph stay on short text while a catalyst row expands', async ({
   const timeline = timelineSection(page);
   await expect(timeline.getByRole('heading', { name: 'Coinbase BTC/USD Trend & Market Movers' })).toBeVisible();
 
-  const readout = timeline.getByTestId('chart-readout-short');
-  await expect(readout).toBeVisible();
-  await expect(readout).not.toContainText(E2E_EXPAND_PHRASE);
+  await expect(timeline.getByTestId('chart-readout-short')).toHaveCount(0);
 
   const markerLabels = await timeline.getByTestId('price-chart-marker').evaluateAll((nodes) =>
     nodes.map((node) => (node.getAttribute('aria-label') ?? '').trim())
@@ -65,6 +73,7 @@ test('chart and graph stay on short text while a catalyst row expands', async ({
     .allTextContents();
   expect(graphTips.some((text) => text.includes(E2E_EXPAND_PHRASE))).toBe(false);
 
+  await openEventPanel(page);
   const row = catalystRow(page);
   await expect(row).toBeVisible();
   await expect(row).toHaveAttribute('aria-expanded', 'false');
@@ -74,7 +83,6 @@ test('chart and graph stay on short text while a catalyst row expands', async ({
   await row.click();
   await expect(row).toHaveAttribute('aria-expanded', 'true');
   await expect(row.getByTestId('mover-long-text')).toContainText(E2E_EXPAND_PHRASE);
-  await expect(readout).not.toContainText(E2E_EXPAND_PHRASE);
 
   await row.press('Enter');
   await expect(row).toHaveAttribute('aria-expanded', 'false');
@@ -83,33 +91,6 @@ test('chart and graph stay on short text while a catalyst row expands', async ({
   await row.press(' ');
   await expect(row).toHaveAttribute('aria-expanded', 'true');
   await expect(row.getByTestId('mover-long-text')).toContainText(E2E_EXPAND_PHRASE);
-});
-
-test('selected-event banner expands and collapses from click and keyboard', async ({ page }) => {
-  await page.goto('/');
-  const timeline = timelineSection(page);
-  const row = catalystRow(page);
-  await expect(row).toBeVisible();
-  await row.click();
-
-  const banner = timeline.getByTestId('chart-readout-short');
-  await expect(banner).toBeVisible();
-  await expect(banner).toHaveAttribute('aria-expanded', 'false');
-  await expect(banner).not.toContainText(E2E_EXPAND_PHRASE);
-  await expect(timeline.getByTestId('price-chart-marker-label')).not.toContainText(E2E_EXPAND_PHRASE);
-
-  await banner.click();
-  await expect(banner).toHaveAttribute('aria-expanded', 'true');
-  await expect(banner.getByTestId('mover-long-text')).toContainText(E2E_EXPAND_PHRASE);
-  await expect(timeline.getByTestId('price-chart-marker-label')).not.toContainText(E2E_EXPAND_PHRASE);
-
-  await banner.press('Enter');
-  await expect(banner).toHaveAttribute('aria-expanded', 'false');
-  await expect(banner).not.toContainText(E2E_EXPAND_PHRASE);
-
-  await banner.press(' ');
-  await expect(banner).toHaveAttribute('aria-expanded', 'true');
-  await expect(banner.getByTestId('mover-long-text')).toContainText(E2E_EXPAND_PHRASE);
 });
 
 test('event feed cards expand and collapse from the keyboard', async ({ page }) => {

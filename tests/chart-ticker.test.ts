@@ -39,6 +39,16 @@ describe('chart ticker resolution', () => {
     assert.equal(tickerFromSearchQuery('net'), 'NET');
   });
 
+  it('charts a Filters Asset-list ticker such as COIN from the whole search query', () => {
+    assert.equal(tickerFromSearchQuery('COIN'), null);
+    assert.equal(tickerFromSearchQuery('COIN', ['BTC/USD', 'NVDA', 'COIN']), 'COIN');
+    assert.equal(tickerFromSearchQuery(' coin ', ['COIN', 'HUBG']), 'COIN');
+    assert.equal(tickerFromSearchQuery('HUBG', ['HUBG']), 'HUBG');
+    assert.equal(resolveChartTicker('COIN', 'BTC/USD', null, ['BTC/USD', 'COIN']), 'COIN');
+    assert.equal(resolveChartTicker('COIN', 'BTC/USD'), 'BTC-USD');
+    assert.equal(resolveChartTicker('Coinbase', 'BTC/USD', null, ['COIN']), 'BTC-USD');
+  });
+
   it('leaves event-name searches on the selected asset', () => {
     assert.equal(tickerFromSearchQuery('Cloudflare'), null);
     assert.equal(tickerFromSearchQuery('Oracle'), null);

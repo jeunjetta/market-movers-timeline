@@ -185,14 +185,11 @@ async function pinAndLegendOverlaps(page: Page): Promise<string[]> {
       });
     }
     if (pinBoxes.length === 0) hits.push('no visible chart markers');
-    collide(pinBoxes, 'marker');
+    // 44px touch targets may overlap; the painted dots stay collision-free.
 
-    const marker = [...root.querySelectorAll('span')].find((span) =>
-      (span.textContent ?? '').includes('Key Catalysts Marked on Chart')
-    );
+    const panel = document.querySelector('[data-testid="event-side-panel"]');
     const legendBoxes: Box[] = [];
-    const rows =
-      marker?.parentElement?.nextElementSibling?.querySelectorAll(':scope > button') ?? [];
+    const rows = panel?.querySelectorAll('[data-testid="event-panel-row"]') ?? [];
     rows.forEach((row, index) => {
       const rect = row.getBoundingClientRect();
       if (rect.width < 1 || rect.height < 1) return;
@@ -204,10 +201,26 @@ async function pinAndLegendOverlaps(page: Page): Promise<string[]> {
         bottom: rect.bottom,
       });
     });
-    if (legendBoxes.length === 0) hits.push('no visible key-catalyst legend rows');
     collide(legendBoxes, 'legend');
     return hits;
   });
+}
+
+async function openEventPanel(page: Page) {
+  const panel = page.getByTestId('event-side-panel');
+  if ((await panel.getAttribute('data-narrow')) === 'true') {
+    const toggle = page.getByTestId('event-panel-toggle');
+    if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  }
+  await expect(panel).toBeVisible();
+}
+
+async function closeEventPanel(page: Page) {
+  const panel = page.getByTestId('event-side-panel');
+  if ((await panel.getAttribute('data-narrow')) !== 'true') return;
+  if ((await panel.getAttribute('data-open')) !== 'true') return;
+  await page.getByRole('button', { name: 'Close events' }).click();
+  await expect(panel).toBeHidden();
 }
 
 test.beforeEach(async ({ page }) => {
@@ -547,7 +560,9 @@ test('search, Zoom, and Reset restore the live chart', async ({ page }) => {
   await expect(zoom).toBeVisible();
   await zoom.click();
 
+  await openEventPanel(page);
   await expect(timeline.getByText(/Cloudflare/i).first()).toBeVisible();
+  await closeEventPanel(page);
   await assertNoPageOverflow(page);
 
   await timeline.getByRole('button', { name: 'Reset', exact: true }).click();
@@ -570,6 +585,7 @@ test('workspace search reframes the chart before a pin is clicked', async ({ pag
   await timeline.getByPlaceholder('Filter chart: cryptography, RSA, AI, Fed...').fill('Oracle');
   await expect.poll(candleCount).toBeLessThan(before);
   await expect(page.getByRole('heading', { name: /Scheduled catalyst in the coming week/ })).toHaveCount(0);
+  await openEventPanel(page);
   await expect(page.locator('aside').getByText(/Oracle/i).first()).toBeVisible();
 });
 

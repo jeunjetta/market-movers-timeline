@@ -1,0 +1,63 @@
+/**
+ * Side event-panel sizing and compact row copy for the landing chart.
+ * Collapsed rows stay on one line: time · ticker · short text.
+ */
+
+import { tickerFromEvent } from './chart-event-ticker';
+import { moverShortText, type MoverTextSource } from './mover-text';
+import { formatEasternClock } from './time-format';
+
+export const EVENT_PANEL_MIN_WIDTH = 168;
+export const EVENT_PANEL_MAX_WIDTH = 480;
+export const EVENT_PANEL_DEFAULT_WIDTH = 248;
+export const EVENT_PANEL_MIN_HEIGHT = 180;
+export const EVENT_PANEL_MAX_HEIGHT = 520;
+export const EVENT_PANEL_DEFAULT_HEIGHT = 280;
+export const EVENT_PANEL_NARROW_MAX_PX = 639;
+
+export interface EventPanelRowSource extends MoverTextSource {
+  timestampMs: number;
+  displayTimeEt?: string;
+  displayTimeUtc?: string;
+  priceMoves?: readonly { ticker?: string | null }[];
+}
+
+/** Clamp a dragged panel width so the chart still has room. */
+export function clampEventPanelWidth(width: number, containerWidth: number): number {
+  const maxByContainer = Math.max(
+    EVENT_PANEL_MIN_WIDTH,
+    Math.min(EVENT_PANEL_MAX_WIDTH, Math.floor(containerWidth * 0.55))
+  );
+  if (!Number.isFinite(width)) return EVENT_PANEL_DEFAULT_WIDTH;
+  return Math.max(EVENT_PANEL_MIN_WIDTH, Math.min(maxByContainer, Math.round(width)));
+}
+
+/** Clamp a dragged bottom-sheet height on a narrow screen. */
+export function clampEventPanelHeight(height: number, viewportHeight: number): number {
+  const maxByViewport = Math.max(
+    EVENT_PANEL_MIN_HEIGHT,
+    Math.min(EVENT_PANEL_MAX_HEIGHT, Math.floor(viewportHeight * 0.7))
+  );
+  if (!Number.isFinite(height)) return EVENT_PANEL_DEFAULT_HEIGHT;
+  return Math.max(EVENT_PANEL_MIN_HEIGHT, Math.min(maxByViewport, Math.round(height)));
+}
+
+export function eventPanelIsNarrow(viewportWidth: number): boolean {
+  return viewportWidth <= EVENT_PANEL_NARROW_MAX_PX;
+}
+
+/** Compact Eastern clock for a one-line row, with the zone written next to the time. */
+export function compactEventTime(timestampMs: number): string {
+  const full = formatEasternClock(timestampMs);
+  if (full === '—') return full;
+  return full.replace(/, \d{4}/, '');
+}
+
+export function eventPanelTicker(event: EventPanelRowSource): string {
+  return tickerFromEvent(event) ?? '—';
+}
+
+/** Collapsed one-line label: time · ticker · short text. */
+export function compactEventRowLabel(event: EventPanelRowSource): string {
+  return `${compactEventTime(event.timestampMs)} · ${eventPanelTicker(event)} · ${moverShortText(event)}`;
+}

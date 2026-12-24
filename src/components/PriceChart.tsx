@@ -24,6 +24,8 @@ import {
   integerPriceQueryMs,
 } from '../lib/chart-ticker';
 import { simpleMovingAverage, SMA_200_PERIOD } from '../lib/chart-sma';
+import { markerHitBoxes, markerIsOnPlot } from '../lib/chart-marker-hit';
+import { chartPriceLoadState } from '../lib/chart-price-load';
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -216,13 +218,19 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     const toMs = Math.max(windowMaxMs, windowMinMs + HOUR_MS);
     const hourlyFrom = Math.max(windowMinMs, toMs - MAX_HOURLY_SPAN_MS);
     void (async () => {
-      const [hourBars, dayBars] = await Promise.all([
-        fetchTickerBars(ticker, '1h', hourlyFrom, toMs),
-        fetchTickerBars(ticker, '1d', Math.min(windowMinMs - DAY_MS, toMs - SMA_LOOKBACK_MS), toMs),
-      ]);
-      if (cancelled) return;
-      setHourly(hourBars);
-      setDaily(dayBars);
+      try {
+        const [hourBars, dayBars] = await Promise.all([
+          fetchTickerBars(ticker, '1h', hourlyFrom, toMs),
+          fetchTickerBars(ticker, '1d', Math.min(windowMinMs - DAY_MS, toMs - SMA_LOOKBACK_MS), toMs),
+        ]);
+        if (cancelled) return;
+        setHourly(hourBars);
+        setDaily(dayBars);
+      } catch {
+        if (cancelled) return;
+        setHourly([]);
+        setDaily([]);
+      }
     })();
     return () => {
       cancelled = true;
@@ -255,7 +263,6 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     };
   }, [overlayWanted, windowMinMs, windowMaxMs]);
 
-  const barsReady = hourly !== null && daily !== null;
   const allowBtcFallback = ticker === DEFAULT_CHART_TICKER;
   const selected = useMemo(() => {
     const fetched = selectChartBars(hourly ?? [], daily ?? [], windowMinMs, windowMaxMs);
@@ -265,7 +272,9 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     if (fallback.bars.length > 0) return fallback;
     return selectChartBars([], barsFromPricePoints(fallbackPrices), windowMinMs, windowMaxMs);
   }, [hourly, daily, fallbackPrices, windowMinMs, windowMaxMs, allowBtcFallback]);
-  const showEmpty = barsReady && selected.bars.length === 0;
+  const loadState = chartPriceLoadState(hourly, daily, selected.bars.length);
+  const showLoading = loadState === 'loading';
+  const showEmpty = loadState === 'empty';
   const btcOverlayBars = useMemo(() => {
     if (!overlayWanted || btcHourly === null || btcDaily === null) return [];
     const fetched = selectChartBars(btcHourly, btcDaily, windowMinMs, windowMaxMs);
@@ -651,7 +660,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
             ? snapped
             : marker.timeMs;
         const x = scale.timeToCoordinate(toUnix(timeMs));
-        if (x === null || x < 0 || x > width) continue;
+        if (x === null || !markerIsOnPlot(x, width)) continue;
         const bar = selected.bars.find((item) => item.tsMs === timeMs);
         const y = bar && series ? (series.priceToCoordinate(bar.close) ?? 28) : 28;
         markers.push({ eventId: marker.eventId, label: marker.label, x, y: Math.max(8, y - 14) });
@@ -809,7 +818,9 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           <span className="mx-1.5 text-muted" aria-hidden="true">
             ·
           </span>
-          <span className="tabular-nums">{selected.bars.length} bars</span>
+          <span className="tabular-nums" data-testid="price-chart-bar-count">
+            {showLoading ? 'Loading…' : `${selected.bars.length} bars`}
+          </span>
           <span className="mx-1.5 text-muted" aria-hidden="true">
             ·
           </span>
@@ -834,6 +845,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
         data-max-ms={Math.round(visible.maxMs)}
         data-interval={selected.interval}
         data-bar-count={selected.bars.length}
+        data-load-state={loadState}
         data-indexed={indexed ? 'true' : 'false'}
         data-index-mode={indexed ? 'percent' : 'price'}
         data-overlay={plottedOverlays[0]?.ticker ?? ''}
@@ -890,21 +902,30 @@ export const PriceChart: React.FC<PriceChartProps> = ({
             />
           ))}
         </div>
-        {placed.markers.map((marker) => (
-          <button
-            key={marker.eventId}
-            type="button"
-            data-testid="price-chart-marker"
-            data-event-id={marker.eventId}
-            aria-label={marker.label}
-            aria-pressed={marker.eventId === selectedEventId}
-            onClick={() => onSelectEvent(marker.eventId)}
-            className="absolute z-10 h-6 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full"
-            style={{ left: marker.x, top: marker.y }}
-          >
-            <span className="sr-only">{marker.label}</span>
-          </button>
-        ))}
+        {markerHitBoxes(
+          placed.markers,
+          canvasRef.current?.clientWidth ?? 320,
+          canvasRef.current?.clientHeight ?? 280
+        ).map((hit, index) => {
+          const marker = placed.markers[index]!;
+          const leftmostX = placed.markers.reduce((min, item) => Math.min(min, item.x), Number.POSITIVE_INFINITY);
+          const leftmost = marker.x === leftmostX;
+          return (
+            <button
+              key={marker.eventId}
+              type="button"
+              data-testid="price-chart-marker"
+              data-event-id={marker.eventId}
+              aria-label={marker.label}
+              aria-pressed={marker.eventId === selectedEventId}
+              onClick={() => onSelectEvent(marker.eventId)}
+              className={`absolute scroll-mt-24 rounded-full ${leftmost ? 'z-30' : 'z-10'}`}
+              style={{ left: hit.left, top: hit.top, width: hit.size, height: hit.size }}
+            >
+              <span className="sr-only">{marker.label}</span>
+            </button>
+          );
+        })}
         {placed.markers
           .filter((marker) => marker.eventId === selectedEventId)
           .map((marker) => {
@@ -923,6 +944,15 @@ export const PriceChart: React.FC<PriceChartProps> = ({
               </div>
             );
           })}
+        {showLoading ? (
+          <div
+            role="status"
+            data-testid="price-chart-loading"
+            className="absolute inset-0 z-20 flex items-center justify-center bg-surface/90 px-4 text-center text-sm text-muted"
+          >
+            Loading {ticker} prices…
+          </div>
+        ) : null}
         {showEmpty ? (
           <div
             role="status"

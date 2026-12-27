@@ -41,7 +41,7 @@ import { buildMeta, withMeta } from './build-meta.js';
 import {
   applyBtcCurve,
   liveBtcCurvePoints,
-  readSiteDataset,
+  readCachedSiteDataset,
   SiteDatasetError,
   timelineFingerprint,
   type V3SiteStore,
@@ -226,16 +226,29 @@ function asV3SiteStore(store: ApiDbStore): V3SiteStore | null {
   return null;
 }
 
-async function loadSiteDataset(store: ApiDbStore) {
+async function loadSiteDataset(store: ApiDbStore, options?: { forceRefresh?: boolean }) {
   const v3 = asV3SiteStore(store);
   if (!v3) throw new SiteDatasetError('v3 store unavailable');
-  return readSiteDataset({ store: v3 });
+  return readCachedSiteDataset({ store: v3, forceRefresh: options?.forceRefresh });
 }
 
 /** Graph and SSE payloads. Health stays on `loadSiteDataset` so a probe does not wait on Coinbase. */
-async function loadPublicTimeline(store: ApiDbStore) {
-  const dataset = await loadSiteDataset(store);
-  return applyBtcCurve(dataset, await liveBtcCurvePoints());
+async function loadPublicTimeline(store: ApiDbStore, options?: { forceRefresh?: boolean }) {
+  const [dataset, candles] = await Promise.all([
+    loadSiteDataset(store, options),
+    liveBtcCurvePoints(),
+  ]);
+  return applyBtcCurve(dataset, candles);
+}
+
+/** Pre-warm MotherDuck + Coinbase caches on server startup; never throws. */
+export async function warmPublicTimeline(store: ApiDbStore = getDefaultDuckDbStore()): Promise<boolean> {
+  try {
+    await loadPublicTimeline(store);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 const V3_STREAM_POLL_MS = 60_000;
@@ -477,7 +490,7 @@ export function createApiHandler(
     streamPollRunning = true;
     try {
       const store = options?.dbStore ?? getDefaultDuckDbStore();
-      const next = datasetWithMeta(await loadPublicTimeline(store));
+      const next = datasetWithMeta(await loadPublicTimeline(store, { forceRefresh: true }));
       const hash = timelineHash(next);
       if (hash === streamHash) return;
       streamHash = hash;

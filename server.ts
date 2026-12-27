@@ -15,7 +15,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadServerConfig } from './server/config.js';
 import { describeDuckDbTarget, resolveDuckDbConfig } from './server/duckdb-store.js';
-import { createApiHandler } from './server/index.js';
+import { createApiHandler, warmPublicTimeline } from './server/index.js';
 import { publicSeoDocument } from './src/lib/site-seo.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -141,7 +141,18 @@ async function startFullStackServer(): Promise<void> {
         if (fs.existsSync(targetFile)) {
           const ext = path.extname(targetFile).toLowerCase();
           const contentType = STATIC_MIME_TYPES[ext] ?? 'application/octet-stream';
-          res.writeHead(200, { 'Content-Type': contentType });
+          const normalizedRel = path.relative(DIST_DIR, targetFile).split(path.sep).join('/');
+          const cacheControl = normalizedRel.startsWith('assets/')
+            ? 'public, max-age=31536000, immutable'
+            : normalizedRel.startsWith('vendor/')
+              ? 'public, max-age=86400'
+              : ext === '.html'
+                ? 'no-cache'
+                : 'public, max-age=3600';
+          res.writeHead(200, {
+            'Content-Type': contentType,
+            'Cache-Control': cacheControl,
+          });
           if (req.method === 'HEAD') {
             res.end();
           } else {
@@ -164,6 +175,7 @@ async function startFullStackServer(): Promise<void> {
     console.log(
       `[MarketMoversTimeline] Full-stack server listening on http://${host}:${port} (model=${config.modelName}, key=${config.hasApiKey ? 'configured' : 'offline-fallback'})`
     );
+    void warmPublicTimeline();
   });
 }
 

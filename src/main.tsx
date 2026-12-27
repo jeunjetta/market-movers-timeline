@@ -2,9 +2,14 @@ import { ClerkProvider } from '@clerk/react';
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import { WorkspaceLoadingShell } from './components/WorkspaceLoadingShell';
 import { markClerkActive, readClerkPublishableKey } from './lib/api-auth';
 import { CHROME_PALETTE } from './lib/chrome-palette';
+import { startMarketGraphPrefetch } from './lib/initial-load';
 import './index.css';
+
+// Start loading the public timeline immediately in parallel with /api/auth/config.
+startMarketGraphPrefetch();
 
 const bakedKey = readClerkPublishableKey(
   (import.meta as { env?: { VITE_CLERK_PUBLISHABLE_KEY?: unknown } }).env?.VITE_CLERK_PUBLISHABLE_KEY
@@ -53,7 +58,7 @@ function Root() {
     };
   }, []);
 
-  if (!ready) return null;
+  if (!ready) return <WorkspaceLoadingShell fullPage />;
   if (!publishableKey) {
     markClerkActive(false);
     return <App />;

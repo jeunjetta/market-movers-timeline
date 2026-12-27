@@ -172,16 +172,27 @@ export async function readV3SiteDataset(
     throw new SiteDatasetError('v3 store unavailable');
   }
   try {
-    const movers = await store.getAllPublicMovers();
-    const priceBars = await btcPriceBars(store, movers, nowMs);
+    const moversPromise = store.getAllPublicMovers();
+    const priceBarsPromise = moversPromise.then((movers) => btcPriceBars(store, movers, nowMs));
+    const [movers, priceBars, priceMoves, edges, actors, sources, verified, eventGroups] =
+      await Promise.all([
+        moversPromise,
+        priceBarsPromise,
+        store.getPublicPriceMoves(),
+        store.getPublicEdges(),
+        store.getPublicActors(),
+        store.getPublicSources(),
+        store.getPublicVerified(),
+        store.getPublicEventGroups(),
+      ]);
     return mapV3ToDataset({
       movers,
-      priceMoves: await store.getPublicPriceMoves(),
-      edges: await store.getPublicEdges(),
-      actors: await store.getPublicActors(),
-      sources: await store.getPublicSources(),
-      verified: await store.getPublicVerified(),
-      eventGroups: await store.getPublicEventGroups(),
+      priceMoves,
+      edges,
+      actors,
+      sources,
+      verified,
+      eventGroups,
       priceBars,
       nowMs,
     });
@@ -189,6 +200,97 @@ export async function readV3SiteDataset(
     if (err instanceof SiteDatasetError) throw err;
     throw new SiteDatasetError('v3 dataset unavailable');
   }
+}
+
+export const SITE_DATASET_FRESH_TTL_MS = 30_000;
+export const SITE_DATASET_STALE_TTL_MS = 120_000;
+
+interface SiteDatasetCacheEntry {
+  dataset: MarketGraphDataset | null;
+  fetchedAt: number;
+  inFlight: Promise<MarketGraphDataset> | null;
+}
+
+let datasetCacheByStore = new WeakMap<V3SiteStore, SiteDatasetCacheEntry>();
+
+function getStoreCacheEntry(store: V3SiteStore): SiteDatasetCacheEntry {
+  let entry = datasetCacheByStore.get(store);
+  if (!entry) {
+    entry = { dataset: null, fetchedAt: 0, inFlight: null };
+    datasetCacheByStore.set(store, entry);
+  }
+  return entry;
+}
+
+export function clearSiteDatasetCache(store?: V3SiteStore): void {
+  if (store) {
+    datasetCacheByStore.delete(store);
+    return;
+  }
+  datasetCacheByStore = new WeakMap<V3SiteStore, SiteDatasetCacheEntry>();
+}
+
+export interface ReadCachedSiteDatasetOptions {
+  store: V3SiteStore;
+  nowMs?: number;
+  freshTtlMs?: number;
+  staleTtlMs?: number;
+  forceRefresh?: boolean;
+  read?: (store: V3SiteStore, nowMs: number) => Promise<MarketGraphDataset>;
+}
+
+/**
+ * Single-flight + stale-while-revalidate cache around `readV3SiteDataset`.
+ * - Concurrent cold requests share one MotherDuck read.
+ * - Fresh hits return immediately without touching MotherDuck.
+ * - Stale hits return immediately and trigger a background refresh.
+ * - Errors are never cached.
+ * - Under `NODE_ENV=test`, TTL defaults to 0 unless explicitly passed so
+ *   test mutations remain immediately visible.
+ */
+export async function readCachedSiteDataset(
+  options: ReadCachedSiteDatasetOptions
+): Promise<MarketGraphDataset> {
+  const {
+    store,
+    nowMs = Date.now(),
+    forceRefresh = false,
+    read = readV3SiteDataset,
+  } = options;
+  const isTest = process.env.NODE_ENV === 'test';
+  const freshTtlMs = options.freshTtlMs ?? (isTest ? 0 : SITE_DATASET_FRESH_TTL_MS);
+  const staleTtlMs = options.staleTtlMs ?? (isTest ? 0 : SITE_DATASET_STALE_TTL_MS);
+  const entry = getStoreCacheEntry(store);
+
+  const startRefresh = (): Promise<MarketGraphDataset> => {
+    if (entry.inFlight) return entry.inFlight;
+    const promise = read(store, nowMs)
+      .then((dataset) => {
+        entry.dataset = dataset;
+        entry.fetchedAt = nowMs;
+        return dataset;
+      })
+      .finally(() => {
+        if (entry.inFlight === promise) entry.inFlight = null;
+      });
+    entry.inFlight = promise;
+    return promise;
+  };
+
+  if (!forceRefresh && entry.dataset !== null && nowMs >= entry.fetchedAt) {
+    const ageMs = nowMs - entry.fetchedAt;
+    if (ageMs < freshTtlMs) {
+      return entry.dataset;
+    }
+    if (ageMs < staleTtlMs) {
+      void startRefresh().catch(() => {
+        // Keep serving the cached snapshot until a later refresh succeeds.
+      });
+      return entry.dataset;
+    }
+  }
+
+  return startRefresh();
 }
 
 /** Dataset the site serves. Always live v3 rows. A failed read throws and does not fall back. */

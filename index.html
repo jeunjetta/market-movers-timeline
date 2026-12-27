@@ -63,8 +63,25 @@
       rel="stylesheet"
     />
   </head>
-  <body class="bg-chrome text-ink antialiased selection:bg-brand/40 selection:text-ink">
-    <div id="root"></div>
+  <body class="bg-chrome text-ink antialiased selection:bg-brand/40 selection:text-ink" style="margin:0;background:#1E242C;color:#F3F6FA;font-family:'DM Sans',system-ui,sans-serif">
+    <div id="root">
+      <div style="min-height:100vh;background:#1E242C;color:#F3F6FA;display:flex;flex-direction:column">
+        <header style="height:56px;background:#252C36;border-bottom:1px solid #3A4452;display:flex;align-items:center">
+          <div style="max-width:1600px;width:100%;margin:0 auto;padding:0 16px;display:flex;align-items:center;justify-content:space-between">
+            <span style="font-size:15px;font-weight:700;letter-spacing:-0.01em;color:#F3F6FA">MarketMoversTimeline</span>
+            <span style="font-size:12px;color:#C5D0DC">US Eastern (ET)</span>
+          </div>
+        </header>
+        <main style="max-width:1600px;width:100%;margin:0 auto;padding:16px;box-sizing:border-box">
+          <h1 style="margin:0 0 12px 0;font-size:20px;font-weight:600;letter-spacing:-0.01em;color:#F3F6FA">Market Movers Timeline</h1>
+          <div role="status" style="background:#252C36;border:1px solid #3A4452;border-radius:12px;padding:14px 16px;font-size:14px;color:#C5D0DC;margin-bottom:16px">
+            Loading market timeline and entity graph...
+          </div>
+          <div style="background:#252C36;border:1px solid #3A4452;border-radius:12px;height:300px;margin-bottom:16px"></div>
+          <div style="background:#252C36;border:1px solid #3A4452;border-radius:12px;height:400px"></div>
+        </main>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

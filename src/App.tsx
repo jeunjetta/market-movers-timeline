@@ -26,6 +26,7 @@ import { EventsLedgerView } from './components/EventsLedgerView';
 import { ResearchAndAddModal, type ModalTab } from './components/ResearchAndAddModal';
 import { LastUpdatedBadge } from './components/LastUpdatedBadge';
 import { VisitorAuthControls, VisitorMutationBridge } from './components/VisitorAuthControls';
+import { WorkspaceLoadingShell } from './components/WorkspaceLoadingShell';
 import { authorizedJsonHeaders, visitorWriteErrorMessage } from './lib/api-auth';
 import {
   defaultLandingEventId,
@@ -39,6 +40,7 @@ import {
 } from './lib/graph-window';
 import { readSelectedEventId } from './lib/comment-draft';
 import { connectDatasetStream } from './lib/dataset-stream';
+import { consumeMarketGraphPrefetch, shouldConnectDatasetStream } from './lib/initial-load';
 import { isChartV2Search } from './lib/chart-v2-flag';
 import {
   CHART_TICKERS,
@@ -176,9 +178,7 @@ export default function App() {
 
   const fetchDataset = useCallback(async () => {
     try {
-      const res = await fetch('/api/market/graph');
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      applyLiveDataset((await res.json()) as MarketGraphDataset);
+      applyLiveDataset(await consumeMarketGraphPrefetch());
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load market graph.');
@@ -196,14 +196,16 @@ export default function App() {
     active?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [view]);
 
-  // Real-time SSE live updates: the server emits `init` on connect/reconnect and `update` on every change
+  // Real-time SSE live updates: connect after the initial graph load so the browser
+  // does not download two full dataset payloads in parallel during first paint.
   useEffect(() => {
+    if (!shouldConnectDatasetStream(loading)) return;
     const disconnect = connectDatasetStream(new EventSource('/api/market/stream'), (next) => {
       applyLiveDataset(next);
       setError(null);
     });
     return disconnect;
-  }, [applyLiveDataset]);
+  }, [applyLiveDataset, loading]);
 
   // Shared chart/network window follows a reader click, not a search auto-select.
   const [windowAnchorMs, setWindowAnchorMs] = useState<number | null>(null);
@@ -822,14 +824,7 @@ export default function App() {
         </h1>
 
         {/* Loading / Error States */}
-        {loading && (
-          <div
-            className="bg-surface border border-line rounded-xl p-10 text-center text-sm text-muted"
-            style={{ minHeight: 1100 }}
-          >
-            Loading market timeline and entity graph...
-          </div>
-        )}
+        {loading && <WorkspaceLoadingShell />}
 
         {error && !loading && (
           <div className="bg-surface border border-loss rounded-xl p-4 text-sm text-ink">

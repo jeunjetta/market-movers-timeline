@@ -869,6 +869,8 @@ describe('backfill:bars process', () => {
       MOTHERDUCK_TOKEN: TOKEN,
       DUCKDB_PATH: '',
       MOTHERDUCK_DB: '',
+      K_SERVICE: '',
+      MMT_ALLOW_PROD: '',
     });
     assert.equal(result.code, 1, result.stdout + result.stderr);
     assert.match(result.stderr, /Refusing to connect to MotherDuck outside production/);

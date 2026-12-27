@@ -11,6 +11,7 @@ import path from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { DuckDBInstance } from '@duckdb/node-api';
 import type { DuckDbStore as DuckDbStoreHandle, DuckDbStoreConfig, InstanceLike } from '../server/duckdb-store.js';
+import type { V3SiteStore } from '../server/site-dataset.js';
 import type { MarketGraphDataset } from '../src/types/market-graph.js';
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt-site-dataset-'));
@@ -25,14 +26,16 @@ const { DuckDbStore } = await import('../server/duckdb-store.js');
 const {
   applyBtcCurve,
   clearLiveBtcCurveCache,
+  clearSiteDatasetCache,
   liveBtcCurvePoints,
   mergeBarsFinestFirst,
+  readCachedSiteDataset,
   readSiteDataset,
   readV3SiteDataset,
   SiteDatasetError,
 } = await import('../server/site-dataset.js');
 const { applyV3Schema, loadV3Sheet } = await import('../server/v3-sheet-loader.js');
-const { createAskHttpServer } = await import('../server/index.js');
+const { createAskHttpServer, warmPublicTimeline } = await import('../server/index.js');
 
 const memoryConfig: DuckDbStoreConfig = {
   backend: 'duckdb-memory',
@@ -420,5 +423,137 @@ describe('v3 site dataset', () => {
     const headed = await fetch(`http://127.0.0.1:${address.port}/api/health`, { method: 'HEAD' });
     assert.equal(headed.status, 503);
     assert.equal(await headed.text(), '');
+  });
+
+  it('deduplicates concurrent reads, serves fresh/SWR cache hits, never caches errors, and warms cleanly', async () => {
+    const store = await loadFixtureStore();
+    clearSiteDatasetCache();
+
+    let reads = 0;
+    let releaseFirst: (() => void) | null = null;
+    const gate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let markSecondComplete: (() => void) | null = null;
+    const secondComplete = new Promise<void>((resolve) => {
+      markSecondComplete = resolve;
+    });
+
+    const slowRead = async (target: V3SiteStore, nowMs: number) => {
+      reads += 1;
+      const version = reads;
+      if (version === 1) await gate;
+      const ds = await readV3SiteDataset(target, nowMs);
+      if (version === 2) markSecondComplete?.();
+      return { ...ds, version };
+    };
+
+    const t0 = Date.parse('2026-12-10T00:00:00.000Z');
+    const p1 = readCachedSiteDataset({ store, nowMs: t0, freshTtlMs: 30_000, staleTtlMs: 120_000, read: slowRead });
+    const p2 = readCachedSiteDataset({ store, nowMs: t0 + 100, freshTtlMs: 30_000, staleTtlMs: 120_000, read: slowRead });
+    releaseFirst!();
+    const [r1, r2] = await Promise.all([p1, p2]);
+    assert.equal(reads, 1);
+    assert.equal(r1.version, 1);
+    assert.equal(r2.version, 1);
+
+    // Fresh cache hit within freshTtlMs
+    const fresh = await readCachedSiteDataset({
+      store,
+      nowMs: t0 + 10_000,
+      freshTtlMs: 30_000,
+      staleTtlMs: 120_000,
+      read: slowRead,
+    });
+    assert.equal(reads, 1);
+    assert.equal(fresh.version, 1);
+
+    // Stale-while-revalidate hit returns cached immediately and refreshes in background
+    const stale = await readCachedSiteDataset({
+      store,
+      nowMs: t0 + 40_000,
+      freshTtlMs: 30_000,
+      staleTtlMs: 120_000,
+      read: slowRead,
+    });
+    assert.equal(stale.version, 1);
+    await secondComplete;
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(reads, 2);
+
+    // Subsequent fresh read gets refreshed version 2
+    const afterBg = await readCachedSiteDataset({
+      store,
+      nowMs: t0 + 45_000,
+      freshTtlMs: 30_000,
+      staleTtlMs: 120_000,
+      read: slowRead,
+    });
+    assert.equal(afterBg.version, 2);
+    assert.equal(reads, 2);
+
+    // Background SWR failure is swallowed and keeps serving cached snapshot
+    let markFailRun: (() => void) | null = null;
+    const failRun = new Promise<void>((resolve) => {
+      markFailRun = resolve;
+    });
+    const staleFail = await readCachedSiteDataset({
+      store,
+      nowMs: t0 + 80_000,
+      freshTtlMs: 30_000,
+      staleTtlMs: 120_000,
+      read: async () => {
+        markFailRun?.();
+        throw new SiteDatasetError('transient');
+      },
+    });
+    assert.equal(staleFail.version, 2);
+    await failRun;
+    await new Promise((resolve) => setImmediate(resolve));
+
+    // forceRefresh bypasses fresh cache
+    const forced = await readCachedSiteDataset({
+      store,
+      nowMs: t0 + 46_000,
+      freshTtlMs: 30_000,
+      staleTtlMs: 120_000,
+      forceRefresh: true,
+      read: slowRead,
+    });
+    assert.equal(forced.version, 3);
+    assert.equal(reads, 3);
+
+    // clearSiteDatasetCache(store) clears only that store; errors are not cached
+    clearSiteDatasetCache(store);
+    await assert.rejects(
+      () =>
+        readCachedSiteDataset({
+          store,
+          nowMs: t0 + 50_000,
+          freshTtlMs: 30_000,
+          staleTtlMs: 120_000,
+          read: async () => {
+            throw new SiteDatasetError('down');
+          },
+        }),
+      SiteDatasetError
+    );
+    const recovered = await readCachedSiteDataset({
+      store,
+      nowMs: t0 + 51_000,
+      freshTtlMs: 30_000,
+      staleTtlMs: 120_000,
+      read: slowRead,
+    });
+    assert.equal(recovered.version, 4);
+
+    // warmPublicTimeline returns true for a ready store and false for a broken store
+    assert.equal(await warmPublicTimeline(store), true);
+    assert.equal(
+      await warmPublicTimeline({
+        getHealth: async () => ({ backend: 'duckdb-memory', connected: false, database: ':memory:' }),
+      }),
+      false
+    );
   });
 });

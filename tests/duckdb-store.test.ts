@@ -82,41 +82,83 @@ describe('resolveDuckDbConfig', () => {
     assert.equal(cfg.token, undefined);
   });
 
-  it('connects to MotherDuck on Cloud Run when a token is set, defaulting the database name', () => {
+  it('connects to production MotherDuck only when ENVIRONMENT=prod (not K_SERVICE alone)', () => {
     const cfg = resolveDuckDbConfig({
       MOTHERDUCK_TOKEN: ' ' + TOKEN + ' ',
-      K_SERVICE: 'marketmoverstimeline',
+      ENVIRONMENT: 'prod',
     });
     assert.equal(cfg.backend, 'motherduck');
     assert.equal(cfg.target, 'md:market-movers-db');
     assert.equal(cfg.database, 'market-movers-db');
     assert.equal(cfg.token, TOKEN);
     assert.equal(cfg.configError, undefined);
+    assert.equal(cfg.autoSelectLatestClone, undefined);
   });
 
-  it('refuses a token-only MotherDuck target outside production', () => {
+  it('auto-selects latest timestamped clone in non-prod when only MOTHERDUCK_TOKEN is set (even with K_SERVICE)', () => {
+    const devCfg = resolveDuckDbConfig({
+      MOTHERDUCK_TOKEN: TOKEN,
+      K_SERVICE: 'ais-dev-preview',
+    });
+    assert.equal(devCfg.backend, 'motherduck');
+    assert.equal(devCfg.database, 'auto');
+    assert.equal(devCfg.target, 'md:');
+    assert.equal(devCfg.autoSelectLatestClone, true);
+    assert.equal(devCfg.token, TOKEN);
+
+    const testCfg = resolveDuckDbConfig({
+      MOTHERDUCK_TOKEN: TOKEN,
+      ENVIRONMENT: 'test',
+    });
+    assert.equal(testCfg.autoSelectLatestClone, true);
+  });
+
+  it('allows explicit non-prod MotherDuck DB names while blocking market-movers-db outside prod', () => {
+    const named = resolveDuckDbConfig({
+      ENVIRONMENT: 'dev',
+      MOTHERDUCK_TOKEN: TOKEN,
+      MOTHERDUCK_DB: 'market-movers-db-20261227-153500-dev',
+    });
+    assert.equal(named.backend, 'motherduck');
+    assert.equal(named.database, 'market-movers-db-20261227-153500-dev');
+    assert.equal(named.target, 'md:market-movers-db-20261227-153500-dev');
+    assert.equal(named.autoSelectLatestClone, undefined);
+
+    const mdPath = resolveDuckDbConfig({
+      ENVIRONMENT: 'test',
+      MOTHERDUCK_TOKEN: TOKEN,
+      DUCKDB_PATH: 'md:market-movers-db-20261227-153500-test',
+    });
+    assert.equal(mdPath.database, 'market-movers-db-20261227-153500-test');
+
     assert.throws(
-      () => resolveDuckDbConfig({ MOTHERDUCK_TOKEN: TOKEN }),
-      /Refusing to connect to MotherDuck outside production/
+      () =>
+        resolveDuckDbConfig({
+          ENVIRONMENT: 'dev',
+          MOTHERDUCK_TOKEN: TOKEN,
+          MOTHERDUCK_DB: 'market-movers-db',
+        }),
+      /Refusing to connect to MotherDuck production database/
     );
     assert.throws(
-      () => resolveDuckDbConfig({ MOTHERDUCK_TOKEN: TOKEN, NODE_ENV: 'test' }),
-      /MMT_ALLOW_PROD=1/
-    );
-    assert.throws(
-      () => resolveDuckDbConfig({ DUCKDB_PATH: 'md:market-movers-db', MOTHERDUCK_TOKEN: TOKEN }),
-      /outside production/
+      () =>
+        resolveDuckDbConfig({
+          K_SERVICE: 'marketmoverstimeline',
+          DUCKDB_PATH: 'md:market-movers-db',
+          MOTHERDUCK_TOKEN: TOKEN,
+        }),
+      /ENVIRONMENT=prod/
     );
   });
 
-  it('allows MotherDuck when MMT_ALLOW_PROD is set', () => {
+  it('allows production MotherDuck when MMT_ALLOW_PROD is set', () => {
     const cfg = resolveDuckDbConfig({ MOTHERDUCK_TOKEN: TOKEN, MMT_ALLOW_PROD: '1' });
     assert.equal(cfg.backend, 'motherduck');
     assert.equal(cfg.target, 'md:market-movers-db');
   });
 
   it('accepts MOTHERDUCK_DB with or without the md: prefix and rejects odd names', () => {
-    const prod = { MOTHERDUCK_TOKEN: 't', K_SERVICE: 'marketmoverstimeline' };
+    const prod = { MOTHERDUCK_TOKEN: 't', ENVIRONMENT: 'prod' };
     assert.equal(resolveDuckDbConfig({ ...prod, MOTHERDUCK_DB: 'md:other_db' }).target, 'md:other_db');
     assert.equal(resolveDuckDbConfig({ ...prod, MOTHERDUCK_DB: 'plain' }).target, 'md:plain');
     const bad = resolveDuckDbConfig({ ...prod, MOTHERDUCK_DB: 'db?motherduck_token=x&y' });
@@ -125,15 +167,95 @@ describe('resolveDuckDbConfig', () => {
   });
 
   it('reads process.env by default', () => {
-    const saved = { t: process.env.MOTHERDUCK_TOKEN, p: process.env.DUCKDB_PATH };
+    const saved = {
+      t: process.env.MOTHERDUCK_TOKEN,
+      p: process.env.DUCKDB_PATH,
+      e: process.env.ENVIRONMENT,
+    };
     delete process.env.MOTHERDUCK_TOKEN;
     delete process.env.DUCKDB_PATH;
+    delete process.env.ENVIRONMENT;
     try {
       assert.equal(resolveDuckDbConfig().backend, 'duckdb-memory');
     } finally {
       if (saved.t !== undefined) process.env.MOTHERDUCK_TOKEN = saved.t;
       if (saved.p !== undefined) process.env.DUCKDB_PATH = saved.p;
+      if (saved.e !== undefined) process.env.ENVIRONMENT = saved.e;
     }
+  });
+});
+
+describe('DuckDbStore non-prod clone auto-select (#193)', () => {
+  it('auto-selects the newest timestamped MotherDuck clone and reports autoSelected + warning', async () => {
+    const targets: string[] = [];
+    const warnings: string[] = [];
+    const createInstance: CreateInstance = async (target) => {
+      targets.push(target);
+      if (target === 'md:') {
+        return fakeInstance({
+          runAndReadAll: async () => ({
+            getRowObjectsJS: () => [
+              { database_name: 'market-movers-db' },
+              { database_name: 'market-movers-db-20261226-090000-dev' },
+              { database_name: 'market-movers-db-20261227-140000-test' },
+              { database_name: 'market-movers-db_backup_20261228' },
+            ],
+          }),
+        });
+      }
+      return fakeInstance();
+    };
+    const store = track(
+      new DuckDbStore(
+        resolveDuckDbConfig({ ENVIRONMENT: 'dev', MOTHERDUCK_TOKEN: TOKEN }),
+        { createInstance, warn: (m) => warnings.push(m) }
+      )
+    );
+    assert.equal(await store.ready(), true);
+    assert.deepEqual(targets, ['md:', 'md:market-movers-db-20261227-140000-test']);
+    assert.equal(store.backend, 'motherduck');
+    assert.equal(store.database, 'market-movers-db-20261227-140000-test');
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0]!, /MOTHERDUCK_DB=market-movers-db-20261227-140000-test/);
+    const health = await store.getHealth();
+    assert.equal(health.connected, true);
+    assert.equal(health.database, 'market-movers-db-20261227-140000-test');
+    assert.equal(health.autoSelected, true);
+    assert.match(health.warning ?? '', /auto-selected latest MotherDuck clone/);
+  });
+
+  it('falls back to :memory: with a warning when no timestamped clone exists yet', async () => {
+    const targets: string[] = [];
+    const warnings: string[] = [];
+    const createInstance: CreateInstance = async (target) => {
+      targets.push(target);
+      if (target === 'md:') {
+        return fakeInstance({
+          runAndReadAll: async () => ({
+            getRowObjectsJS: () => [
+              { database_name: 'market-movers-db' },
+              { database_name: 'market-movers-db_backup_20261227' },
+            ],
+          }),
+        });
+      }
+      return fakeInstance();
+    };
+    const store = track(
+      new DuckDbStore(
+        resolveDuckDbConfig({ ENVIRONMENT: 'dev', MOTHERDUCK_TOKEN: TOKEN }),
+        { createInstance, warn: (m) => warnings.push(m) }
+      )
+    );
+    assert.equal(await store.ready(), true);
+    assert.deepEqual(targets, ['md:', ':memory:']);
+    assert.equal(store.backend, 'duckdb-memory');
+    assert.equal(store.database, ':memory:');
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0]!, /npm run db:clone/);
+    const health = await store.getHealth();
+    assert.equal(health.autoSelected, true);
+    assert.equal(health.database, ':memory:');
   });
 });
 

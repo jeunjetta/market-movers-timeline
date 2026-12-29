@@ -10,21 +10,27 @@ Production-ready DDL for the Market Movers Timeline persistence layer. The schem
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `MOTHERDUCK_TOKEN` | No | — | MotherDuck Cloud API token. On Cloud Run (`K_SERVICE` set) the store connects to `md:<MOTHERDUCK_DB>`. **Never logged, serialized, or exposed in `/api/health` or client bundles** (see `server/duckdb-store.ts` `redactSecrets`). |
-| `MOTHERDUCK_DB` | No | `market-movers-db` | MotherDuck database name (plain name, no `md:` prefix). Used only when the MotherDuck backend is selected. |
-| `DUCKDB_PATH` | No | `:memory:` | Local DuckDB file path. When set, it wins over `MOTHERDUCK_TOKEN`. Use `:memory:` or omit for in-memory (tests, CI). |
-| `MMT_ALLOW_PROD` | No | — | Set to `1` only when a non-Cloud-Run process must reach MotherDuck. Local and CI runs otherwise fail if they would connect to prod. |
+| `ENVIRONMENT` | No | `dev` (`test` when `NODE_ENV=test`) | Explicit runtime environment: `dev`, `test`, `pre-prod`, or `prod`. Production MotherDuck (`market-movers-db`) is allowed **only** when `ENVIRONMENT=prod` (or CLI `MMT_ALLOW_PROD=1`). `K_SERVICE` alone never grants prod access. Reported on `GET /api/health`. |
+| `MOTHERDUCK_TOKEN` | No | — | MotherDuck Cloud API token. In `prod`, connects to `md:<MOTHERDUCK_DB>` (default `market-movers-db`). Outside `prod`, connects to explicit non-prod `MOTHERDUCK_DB` or auto-selects the newest timestamped clone (`market-movers-db-YYYYMMDD-HHMMSS[-<tag>]`), falling back to `:memory:` with a warning. **Never logged, serialized, or exposed in `/api/health` or client bundles** (see `server/duckdb-store.ts` `redactSecrets`). |
+| `MOTHERDUCK_DB` | No | `market-movers-db` (prod) / auto-select clone (non-prod) | MotherDuck database name (plain name, no `md:` prefix). Outside `prod`, set to a timestamped clone created with `npm run db:clone` (pointing to `market-movers-db` outside `prod` throws). |
+| `DUCKDB_PATH` | No | `:memory:` | Local DuckDB file path, `:memory:`, or `md:<clone>`. When set, it always wins over `MOTHERDUCK_TOKEN`. `md:market-movers-db` is refused outside `prod`. |
+| `MMT_ALLOW_PROD` | No | — | Set to `1` only when a CLI process outside `ENVIRONMENT=prod` must reach production MotherDuck (`market-movers-db`). |
 | `V2_SHEET_ID` | No | — | Google Sheet id used by `npm run reset:v3` when `--sheet-id` is omitted. Must be a separate public spreadsheet; see the sharing rule below. |
 | `VITE_CLERK_PUBLISHABLE_KEY` | No | — | Public Clerk publishable key (`pk_…`). Safe for the browser. Read at Vite build time and, on Cloud Run, from the process environment via `GET /api/auth/config`. |
 | `CLERK_PUBLISHABLE_KEY` | No | — | Optional runtime alias for the same publishable key when the Vite build did not inline it. Never a secret key. |
 | `CLERK_SECRET_KEY` | No | — | Server-only Clerk secret (`sk_…`). Required to verify visitor session tokens. On Cloud Run, mount it from Secret Manager. Never logged, never returned by `/api/health` or `/api/auth/config`, and never bundled into the client. When it is unset, protected visitor writes fail closed with HTTP 401. |
 
-**Backend selection order:**
-1. `DUCKDB_PATH` set to a local file → that file. `:memory:` → in-memory DuckDB. `md:` / `motherduck:` → MotherDuck, and only on Cloud Run or with `MMT_ALLOW_PROD=1`.
-2. Else Cloud Run (`K_SERVICE`) and `MOTHERDUCK_TOKEN` set → MotherDuck Cloud (`md:<MOTHERDUCK_DB>`).
-3. Else `MOTHERDUCK_TOKEN` set and `MMT_ALLOW_PROD=1` → MotherDuck Cloud.
-4. Else `MOTHERDUCK_TOKEN` set → refuse to start. Local and CI must never open prod.
-5. Otherwise → in-memory DuckDB (`:memory:`).
+**Backend selection order (#135, #193):**
+1. Validate `ENVIRONMENT` (`dev`, `test`, `pre-prod`, `prod`; defaults to `test` when `NODE_ENV=test`, else `dev`; invalid values throw).
+2. `DUCKDB_PATH` set to a local file → that file. `:memory:` → in-memory DuckDB. `md:` / `motherduck:` → MotherDuck (non-prod clones allowed; `market-movers-db` requires `ENVIRONMENT=prod` or `MMT_ALLOW_PROD=1`).
+3. Else `MOTHERDUCK_TOKEN` + explicit `MOTHERDUCK_DB` → MotherDuck `md:<MOTHERDUCK_DB>` (`market-movers-db` requires `ENVIRONMENT=prod` or `MMT_ALLOW_PROD=1`).
+4. Else `MOTHERDUCK_TOKEN` set and (`ENVIRONMENT=prod` or `MMT_ALLOW_PROD=1`) → MotherDuck production (`md:market-movers-db`).
+5. Else `MOTHERDUCK_TOKEN` set in non-prod → auto-select the newest timestamped clone (`market-movers-db-YYYYMMDD-HHMMSS[-<tag>]`), falling back to `:memory:` if none exists, logging a warning and reporting `db.autoSelected: true` on `/api/health`.
+6. Otherwise → in-memory DuckDB (`:memory:`).
+
+**Dev & test cloning (#193):**
+- `npm run db:clone -- [--tag <label>] [--to <path.duckdb | md:name>] [--dry-run]` clones `market-movers-db` into a timestamped zero-copy MotherDuck clone or local `.duckdb` file (never overwrites `market-movers-db`).
+- `npm run db:clones` lists timestamped clones newest-first; `--prune` requires an explicit `--keep <N>` or `--older-than <days>` flag, supports `--dry-run`, and never touches `market-movers-db` or `*_backup_*`.
 
 **`V2_SHEET_ID` sharing (issue #1):** `npm run reset:v3` downloads tabs from `https://docs.google.com/spreadsheets/d/<sheetId>/gviz/tq?tqx=out:csv&sheet=<tab>`. That URL works only when the spreadsheet is shared publicly, and a public share exposes **every** tab in the file, not only the seven tabs the loader reads (`movers`, `verified`, `price_move`, `event_groups`, `actors`, `links`, `sources`). Point `V2_SHEET_ID` at a **separate** spreadsheet that holds only those public tabs and no personal rows or other tabs. Do not publish a workbook that also contains personal trading data.
 

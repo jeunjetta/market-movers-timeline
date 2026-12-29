@@ -13,6 +13,8 @@
     "server": "tsx server/index.ts",
     "reset:v3": "tsx scripts/reset-v3.ts",
     "backfill:bars": "tsx scripts/backfill-bars.ts",
+    "db:clone": "tsx scripts/db-clone.ts",
+    "db:clones": "tsx scripts/db-clones.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "format": "prettier --write \"src/**/*.ts\" \"src/**/*.tsx\" \"server/**/*.ts\" \"server.ts\"",

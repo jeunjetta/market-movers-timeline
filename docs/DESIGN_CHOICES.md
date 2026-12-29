@@ -172,3 +172,50 @@ Node Full-Stack Server (server.ts → server/index.ts)
 
 - **Who verifies**:
   - Nobody verifies their own entries. Shiny Coin verifies crypto rows and Qant Savant verifies shares rows.
+
+### ADR-022: AI Studio branch re-import adjustments
+- Date: 27 Dec 2026. Status: Accepted (kept in AI Studio workspace; note for PR review against `main`). Requested by Karin.
+
+- **Context**:
+  The repository was re-imported from `https://github.com/jeunjetta/market-movers-timeline/tree/ai-studio` into a fresh AI Studio project so future changes can go through GitHub PRs to `main` (after swapping/deleting `main` prevented relinking the original AI Studio project). This codebase is shared across multiple environments and agents—AI Studio, Cloud Run, dev PCs, and Karin's physical Linux PC at home—which may use npm or Bun and switch between local DuckDB (`DUCKDB_PATH`), in-memory DuckDB, and MotherDuck (`MOTHERDUCK_TOKEN`).
+
+- **Decision**:
+  No application code, server routes, DuckDB/MotherDuck logic (`server.ts`, `server/duckdb-store.ts`, `server/config.ts`), or styles were modified during import. Two workspace-level adjustments were made for AI Studio's Node.js 22 / npm runtime:
+  1. **Removed `bun.lock`**: AI Studio installs and builds with `npm` only (`package-lock.json`); `bun.lock` was removed under AI Studio's default import normalization to avoid competing lockfiles.
+  2. **Updated `vite.config.ts`**:
+     - `resolve.dedupe: ['react', 'react-dom']` — prevents duplicate React instances across pre-bundled dependency chunks when HMR is disabled.
+     - `server.watch: process.env.DISABLE_HMR === 'true' ? null : {}` — turns off Vite file watching whenever AI Studio sets `DISABLE_HMR=true`, while keeping normal watching (`{}`) on local dev/Linux PCs where `DISABLE_HMR` is unset.
+     - `server.host: '0.0.0.0'` — binds Vite to all interfaces on port `3000` for AI Studio's reverse proxy.
+
+- **Consequences**:
+  - Local DuckDB, in-memory DuckDB, and MotherDuck switching are completely unaffected.
+  - Kept as-is in the AI Studio workspace per Karin's instruction on 27 Dec 2026.
+  - **Notes for other bots / PR reviews against `main`**:
+    - `npm` ignores `bun.lock` when `package-lock.json` is present, so deleting `bun.lock` is not required for AI Studio to run; avoid merging its deletion into `main` if other bots or machines depend on `bun.lock`.
+    - `server.ts` already handles `HOST` / `--host` binding in middleware mode for `npm run dev`; adding `host: '0.0.0.0'` in `vite.config.ts` exposes `npm run vite:dev` to the LAN on dev/home Linux PCs, so review whether to keep or omit that line before merging to `main`.
+    - `resolve.dedupe` and the `DISABLE_HMR`-gated `watch` setting are safe across all environments.
+
+### ADR-023: Explicit `ENVIRONMENT` guard and timestamped MotherDuck dev/test clones (#193)
+- Date: 27 Dec 2026. Status: Accepted. Approved by Karin via issue #193 design review.
+
+- **Context**:
+  Previously (`#135`), `server/duckdb-store.ts` treated the presence of `K_SERVICE` (set automatically by Google Cloud Run) as the signal for production MotherDuck access (`market-movers-db`). Because AI Studio previews also run on Cloud Run (`K_SERVICE=ais-dev-...`), AI Studio preview sessions connected directly to the live production database whenever `MOTHERDUCK_TOKEN` was configured. In addition, developers and test bots needed a repeatable way to snapshot production data into isolated dev/test databases (either on MotherDuck or locally) and log the exact database tested for bug reproduction.
+
+- **Decision**:
+  1. **Explicit `ENVIRONMENT` variable (`server/environment.ts`)**: Recognizes `dev`, `test`, `pre-prod`, and `prod` (defaults to `test` when `NODE_ENV=test`, else `dev`; fails loudly on unrecognized values). Production MotherDuck (`market-movers-db`) is allowed **strictly** when `ENVIRONMENT=prod` (or explicit CLI `MMT_ALLOW_PROD=1`). `K_SERVICE` alone never grants production access.
+  2. **Timestamped clone naming (`server/motherduck-clones.ts`)**: Clones follow `market-movers-db-YYYYMMDD-HHMMSS` with an optional `-<tag>` suffix (e.g. `-dev`, `-test`). The UTC timestamp records when the production snapshot was cut so test bots can report both `environment` and `db.database` from `GET /api/health` and developers can point `MOTHERDUCK_DB` at the exact same clone to reproduce issues.
+  3. **Non-prod resolution & auto-select (`server/duckdb-store.ts`)**:
+     - Explicit `DUCKDB_PATH` (local `.duckdb` file, `:memory:`, or `md:<clone>`) always wins; `md:market-movers-db` is refused outside prod.
+     - Explicit non-prod `MOTHERDUCK_DB=<clone>` connects directly to that clone; `MOTHERDUCK_DB=market-movers-db` is refused outside prod.
+     - When `ENVIRONMENT` is non-prod with `MOTHERDUCK_TOKEN` set and neither `MOTHERDUCK_DB` nor `DUCKDB_PATH` is set, startup inspects MotherDuck (`SHOW DATABASES`) and auto-selects the newest timestamped clone (falling back to `:memory:` if none exists), logs a warning, sets `db.autoSelected: true` + `db.warning` on `/api/health`, and surfaces a dismissible dark-chrome UI banner (non-prod only) with a 1-click **Copy `MOTHERDUCK_DB=<name>`** button.
+  4. **Clone & prune CLIs (`scripts/db-clone.ts`, `scripts/db-clones.ts`)**:
+     - `npm run db:clone -- [--tag <label>] [--to <file.duckdb | md:name>] [--dry-run]` creates a zero-copy MotherDuck clone (`CREATE DATABASE ... FROM ...`) or a local `.duckdb` snapshot via DuckDB hybrid `ATTACH` + `COPY FROM DATABASE`. Hard-refuses `market-movers-db` as target.
+     - `npm run db:clones` lists timestamped clones newest-first; `--prune` **requires** an explicit `--keep <N>` or `--older-than <days>` rule every time, supports `--dry-run`, and never touches `market-movers-db` or `*_backup_*` databases.
+  5. **Production deployment path**: Production deploys go exclusively via GitHub PRs → `main` → Cloud Build (`cloudbuild.yaml`) → Cloud Run `marketmoverstimeline` (not AI Studio Publish). Operators must set `ENVIRONMENT=prod` on Cloud Run `marketmoverstimeline` before merging this change to `main`.
+
+- **Consequences**:
+  - AI Studio previews, dev PCs, CI, and test bots can never accidentally mutate production MotherDuck.
+  - Developers can freely choose between cloud MotherDuck clones (`MOTHERDUCK_DB=...`) and offline local DuckDB snapshots (`DUCKDB_PATH=./data/dev.duckdb`).
+  - `GET /api/health` now exposes top-level `environment` alongside `db.database` for test-bot audit trails.
+
+

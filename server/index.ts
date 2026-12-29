@@ -38,6 +38,7 @@ import { fileURLToPath } from 'node:url';
 import { isClerkSecretConfigured, publicClerkPublishableKey, requireAuth, type AuthUser } from './auth.js';
 import { loadServerConfig, resolveRuntimeApiKey, type ServerConfig } from './config.js';
 import { buildMeta, withMeta } from './build-meta.js';
+import { resolveAppEnvironment } from './environment.js';
 import {
   applyBtcCurve,
   liveBtcCurvePoints,
@@ -58,6 +59,7 @@ import {
   DuckDbStore,
   getDefaultDuckDbStore,
   closeDefaultDuckDbStore,
+  sanitizeError,
   type DbHealth,
   type PublicEdge,
   type PublicEventGroup,
@@ -68,6 +70,7 @@ import {
   type PublicVerified,
   type V2TableCounts,
 } from './duckdb-store.js';
+import { cloneMotherDuckDatabase } from './motherduck-clones.js';
 import {
   buildVisitorSubmission,
   serializeQueuedSubmission,
@@ -206,6 +209,8 @@ export interface ApiHandlerOptions {
   dbStore?: ApiDbStore;
   /** How often one shared poller re-reads v3 for SSE clients. Default 60s. */
   streamPollMs?: number;
+  /** Injectable MotherDuck clone implementation for non-prod `POST /api/dev/clone` tests. */
+  cloneDatabase?: typeof cloneMotherDuckDatabase;
 }
 
 function asV3SiteStore(store: ApiDbStore): V3SiteStore | null {
@@ -562,6 +567,7 @@ export function createApiHandler(
         {
           ok: healthy,
           status: healthy ? 'ok' : 'degraded',
+          environment: resolveAppEnvironment(),
           model: config.modelName,
           hasApiKey: config.hasApiKey,
           authConfigured: isClerkSecretConfigured(),
@@ -594,6 +600,55 @@ export function createApiHandler(
         },
         req
       );
+      return true;
+    }
+
+    if (pathname === '/api/dev/clone' && method === 'POST') {
+      const envName = resolveAppEnvironment();
+      if (envName === 'prod') {
+        sendJson(res, 404, { error: `Unknown API endpoint: ${pathname}` }, req);
+        return true;
+      }
+      const token = process.env.MOTHERDUCK_TOKEN?.trim() ?? '';
+      if (!token) {
+        sendJson(
+          res,
+          400,
+          { ok: false, error: 'MOTHERDUCK_TOKEN is not configured on the server.' },
+          req
+        );
+        return true;
+      }
+      let body: Record<string, unknown> = {};
+      try {
+        body = await readJsonBody(req);
+      } catch {
+        sendJson(res, 400, { ok: false, error: 'Invalid JSON body' }, req);
+        return true;
+      }
+      const rawTag = typeof body.tag === 'string' && body.tag.trim() ? body.tag.trim() : envName;
+      try {
+        const cloneFn = options?.cloneDatabase ?? cloneMotherDuckDatabase;
+        const result = await cloneFn({ token, tag: rawTag });
+        if (!options?.dbStore) {
+          await closeDefaultDuckDbStore();
+        }
+        sendJson(
+          res,
+          201,
+          {
+            ok: true,
+            database: result.target,
+            sourceDb: result.sourceDb,
+            envSnippet: `MOTHERDUCK_DB=${result.target}`,
+          },
+          req
+        );
+      } catch (err) {
+        const message = sanitizeError(err, [token]);
+        const status = /Invalid|Refusing/i.test(message) ? 400 : 500;
+        sendJson(res, status, { ok: false, error: message }, req);
+      }
       return true;
     }
 
@@ -967,7 +1022,7 @@ if (invokedScript === __filename) {
   setupGracefulShutdown(server);
   server.listen(config.port, config.host, () => {
     console.log(
-      `[MarketMoversTimeline] Listening on http://${config.host}:${config.port} (model=${config.modelName}, key=${config.hasApiKey ? 'configured' : 'offline-fallback'})`
+      `[MarketMoversTimeline] Listening on http://${config.host}:${config.port} (env=${resolveAppEnvironment()}, model=${config.modelName}, key=${config.hasApiKey ? 'configured' : 'offline-fallback'})`
     );
   });
 }

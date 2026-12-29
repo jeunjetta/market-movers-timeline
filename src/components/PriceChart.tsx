@@ -120,6 +120,8 @@ export interface PriceChartProps {
   linkedCauseIds?: ReadonlySet<string>;
   /** Page-load clock. Future markers and the today line stay on this instant. */
   nowMs?: number;
+  /** Incrementing signal that resets manual pan/zoom back to the landing window. */
+  resetSignal?: number;
 }
 
 /** Stable default so an omitted overlays prop does not rebuild the BTC overlay every render. */
@@ -219,6 +221,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   onEmptyTicker,
   linkedCauseIds,
   nowMs = Date.now(),
+  resetSignal = 0,
 }) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
@@ -1076,6 +1079,22 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       });
     }
   };
+
+  const lastResetSignalRef = useRef(resetSignal);
+  useEffect(() => {
+    if (resetSignal === lastResetSignalRef.current) return;
+    lastResetSignalRef.current = resetSignal;
+    userAdjustedRef.current = false;
+    setVisible({ minMs: windowMinMs, maxMs: windowMaxMs });
+    try {
+      chartRef.current?.timeScale().setVisibleRange({
+        from: toUnix(windowMinMs),
+        to: toUnix(windowMaxMs),
+      });
+    } catch {
+      // Chart may not be mounted yet.
+    }
+  }, [resetSignal, windowMinMs, windowMaxMs]);
 
   const zone = zoneLabelForRange(visible.minMs, visible.maxMs);
   const rangeLabel = `${formatEtDay(visible.minMs)} – ${formatEtDay(visible.maxMs)} ${zone}`;

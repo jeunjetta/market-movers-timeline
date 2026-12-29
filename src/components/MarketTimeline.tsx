@@ -120,6 +120,8 @@ export interface MarketTimelineProps {
   onEmptyTicker?: (ticker: string) => void;
   /** Earlier causes of the selected event, including rows the Key Movers filter hid. */
   ledUpToEvents?: readonly MarketEventNode[];
+  /** Incrementing signal fired when the reader clicks the brand link to return home. */
+  homeResetCount?: number;
 }
 
 export const MarketTimeline: React.FC<MarketTimelineProps> = ({
@@ -157,6 +159,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   onChangeOverlayBtcOn,
   onEmptyTicker,
   ledUpToEvents = [],
+  homeResetCount = 0,
 }) => {
   const [mountedClockMs] = useState(() => Date.now());
   const [localIndicators, setLocalIndicators] = useState<ChartIndicatorState>(EMPTY_CHART_INDICATORS);
@@ -315,6 +318,15 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
 
   const isFutureOnlyWindow = visiblePrices.length === 0;
   const isModifiedView = customWindow !== null || searchQuery.trim().length > 0;
+
+  const lastHomeResetRef = useRef(homeResetCount);
+  useEffect(() => {
+    if (homeResetCount === lastHomeResetRef.current) return;
+    lastHomeResetRef.current = homeResetCount;
+    savedSearchView.current = undefined;
+    appliedSearchKey.current = null;
+    setCustomWindow(null);
+  }, [homeResetCount]);
 
   const resetChartView = () => {
     savedSearchView.current = undefined;
@@ -711,6 +723,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
             onEmptyTicker={onEmptyTicker}
             linkedCauseIds={linkedCauseIds}
             nowMs={pageClockMs}
+            resetSignal={homeResetCount}
           />
 
 

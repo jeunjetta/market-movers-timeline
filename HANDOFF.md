@@ -56,9 +56,9 @@ Daily closed BTC-USD bars: `docs/DEPLOYMENT.md` Option A6 (`npm run backfill:bar
 
 Never commit `.env` files or keys.
 
-`GEMINI_API_KEY` (also `MODEL_API_KEY`, `API_KEY`), `PORT`, `HOST`, `NODE_ENV`, `APP_URL`, `DISABLE_HMR`, `MOTHERDUCK_TOKEN`, `MOTHERDUCK_DB`, `DUCKDB_PATH`, `V2_SHEET_ID`, `VITE_CLERK_PUBLISHABLE_KEY`, `CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`.
+`ENVIRONMENT`, `GEMINI_API_KEY` (also `MODEL_API_KEY`, `API_KEY`), `PORT`, `HOST`, `NODE_ENV`, `APP_URL`, `DISABLE_HMR`, `MOTHERDUCK_TOKEN`, `MOTHERDUCK_DB`, `DUCKDB_PATH`, `MMT_ALLOW_PROD`, `V2_SHEET_ID`, `VITE_CLERK_PUBLISHABLE_KEY`, `CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`.
 
-Backend selection (#135): an explicit `DUCKDB_PATH` always wins. Local and CI default to in-memory DuckDB. Cloud Run (`K_SERVICE`) still opens MotherDuck from `MOTHERDUCK_TOKEN`. Any other process that would connect to MotherDuck without `DUCKDB_PATH` fails unless `MMT_ALLOW_PROD=1`. Startup logs the resolved backend and database name; the token is never printed. Public reads (#134) strip email addresses from served text, sources, and name fields; ordinary creator and verifier display names stay public. Stored rows stay verbatim.
+Backend selection (#135, #193): an explicit `DUCKDB_PATH` always wins. Production MotherDuck (`market-movers-db`) is allowed strictly when `ENVIRONMENT=prod` (or CLI `MMT_ALLOW_PROD=1`) — `K_SERVICE` alone never grants prod access because AI Studio previews also run on Cloud Run. Outside prod, point `MOTHERDUCK_DB` at a timestamped clone created with `npm run db:clone` (`market-movers-db-YYYYMMDD-HHMMSS[-<tag>]`) or snapshot locally with `npm run db:clone -- --to ./data/dev.duckdb`; if `MOTHERDUCK_TOKEN` is set without `MOTHERDUCK_DB` or `DUCKDB_PATH`, startup auto-selects the newest timestamped clone (falling back to `:memory:` if none exists) and warns in logs, `/api/health`, and a dismissible non-prod UI banner. List/prune clones with `npm run db:clones` (`--prune` requires `--keep` or `--older-than`). `/api/health` reports `environment` alongside `db.database`. Startup logs the active environment, resolved backend, and database name; the token is never printed. Public reads (#134) strip email addresses from served text, sources, and name fields; ordinary creator and verifier display names stay public. Stored rows stay verbatim.
 
 ## CI, QC, and merge
 

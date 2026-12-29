@@ -9,15 +9,18 @@ export default defineConfig({
   publicDir: 'public',
   plugins: [react(), tailwindcss()],
   resolve: {
+    dedupe: ['react', 'react-dom'],
     alias: {
       '@src': path.resolve(import.meta.dirname, 'src'),
       '@data': path.resolve(import.meta.dirname, 'data'),
     },
   },
   server: {
+    host: '0.0.0.0',
     port: 3000,
     allowedHosts: true,
     hmr: process.env.DISABLE_HMR !== 'true',
+    watch: process.env.DISABLE_HMR === 'true' ? null : {},
   },
   preview: {
     port: 3000,

@@ -257,38 +257,38 @@ function fixtureMovers(): FixtureMover[] {
     },
     {
       id: 'm-pair-hubg',
-      start: hoursFromClockIso(-22),
+      start: hoursFromClockIso(-408),
       title: 'Hub Group pair print',
       impact: 'high',
-      bar: true,
+      bar: false,
     },
     {
       id: 'm-pair-coin',
-      start: hoursFromClockIso(-21),
+      start: hoursFromClockIso(-407),
       title: 'Coinbase pair print',
       impact: 'high',
-      bar: true,
+      bar: false,
     },
     {
       id: 'm-trio-btc',
-      start: hoursFromClockIso(-18),
+      start: hoursFromClockIso(-404),
       title: 'Bitcoin trio print',
       impact: 'high',
-      bar: true,
+      bar: false,
     },
     {
       id: 'm-trio-eth',
-      start: hoursFromClockIso(-17),
+      start: hoursFromClockIso(-403),
       title: 'Ether trio print',
       impact: 'high',
-      bar: true,
+      bar: false,
     },
     {
       id: 'm-trio-sol',
-      start: hoursFromClockIso(-16),
+      start: hoursFromClockIso(-402),
       title: 'Solana trio print',
       impact: 'high',
-      bar: true,
+      bar: false,
     },
     {
       id: 'm-journey-cause',
@@ -346,19 +346,19 @@ export function e2eFixtureTabs(): Record<string, string> {
     event_groups: [
       'id,short_text,long_text,group_type,start_at,end_at,created_by,staging,staging_note',
       'g-led,November dip drivers,Drivers of the fixture dip,narrative,2026-11-08T15:00:00Z,2026-11-22T15:00:00Z,Market Hound,,',
-      `g-pair,Hub and Coinbase pair,Two fixture tickers,correlation,${hoursFromClockIso(-22)},${hoursFromClockIso(-20)},Market Hound,,`,
-      `g-trio,Crypto trio,Three fixture coins,correlation,${hoursFromClockIso(-18)},${hoursFromClockIso(-15)},Market Hound,,`,
+      `g-pair,Hub and Coinbase pair,Two fixture tickers,correlation,${hoursFromClockIso(-408)},${hoursFromClockIso(-405)},Market Hound,,`,
+      `g-trio,Crypto trio,Three fixture coins,correlation,${hoursFromClockIso(-404)},${hoursFromClockIso(-400)},Market Hound,,`,
     ].join('\n'),
     price_move: [
       'id,ticker,start_at,end_at,price_delta_pct,bounce_back,created_by,staging,staging_note',
       `pm-hubg,HUBG,${hoursFromClockIso(-96)},${hoursFromClockIso(-96)},-11.59,no,Market Hound,,`,
       `pm-mu,MU,${hoursFromClockIso(-48)},${hoursFromClockIso(-48)},-6.22,no,Market Hound,,`,
       `pm-coin,COIN,${hoursFromClockIso(-30)},${hoursFromClockIso(-30)},4.20,no,Market Hound,,`,
-      `pm-pair-hubg,HUBG,${hoursFromClockIso(-22)},${hoursFromClockIso(-22)},-3.10,no,Market Hound,,`,
-      `pm-pair-coin,COIN,${hoursFromClockIso(-21)},${hoursFromClockIso(-21)},2.40,no,Market Hound,,`,
-      `pm-trio-btc,BTC-USD,${hoursFromClockIso(-18)},${hoursFromClockIso(-18)},-1.80,no,Market Hound,,`,
-      `pm-trio-eth,ETH-USD,${hoursFromClockIso(-17)},${hoursFromClockIso(-17)},-2.20,no,Market Hound,,`,
-      `pm-trio-sol,SOL-USD,${hoursFromClockIso(-16)},${hoursFromClockIso(-16)},-2.70,no,Market Hound,,`,
+      `pm-pair-hubg,HUBG,${hoursFromClockIso(-408)},${hoursFromClockIso(-408)},-3.10,no,Market Hound,,`,
+      `pm-pair-coin,COIN,${hoursFromClockIso(-407)},${hoursFromClockIso(-407)},2.40,no,Market Hound,,`,
+      `pm-trio-btc,BTC-USD,${hoursFromClockIso(-404)},${hoursFromClockIso(-404)},-1.80,no,Market Hound,,`,
+      `pm-trio-eth,ETH-USD,${hoursFromClockIso(-403)},${hoursFromClockIso(-403)},-2.20,no,Market Hound,,`,
+      `pm-trio-sol,SOL-USD,${hoursFromClockIso(-402)},${hoursFromClockIso(-402)},-2.70,no,Market Hound,,`,
       `pm-now,BTC-USD,${hoursFromClockIso(-6)},${hoursFromClockIso(-6)},-8.50,no,Market Hound,,`,
       `pm-journey-lock,SOXX,${hoursFromClockIso(-11)},${hoursFromClockIso(-11)},-5.10,no,Market Hound,,`,
       `pm-journey-mirror,GLD,${hoursFromClockIso(-3)},${hoursFromClockIso(-3)},2.10,no,Market Hound,,`,
@@ -423,6 +423,46 @@ export async function seedE2eDatabase(file: string): Promise<void> {
     const hourMs = 3_600_000;
     const nowMs = E2E_CLOCK_MS;
     const hourlyEndMs = nowMs + 8 * 24 * hourMs;
+    // Group fixtures sit before both the 22 Dec landing window and the 15 Dec
+    // "no past events" window. Stop a day short of the landing fetch start so
+    // the landing chart still uses the same stored-bar coverage as main.
+    let groupBtc = 80_000;
+    let groupEth = 3_100;
+    let groupHubg = 18;
+    let groupCoin = 210;
+    let groupSol = 150;
+    for (let ts = nowMs - 28 * 24 * hourMs; ts <= nowMs - 8 * 24 * hourMs; ts += hourMs) {
+      groupBtc += 5;
+      groupEth += 2;
+      groupSol += 0.4;
+      groupHubg += 0.01;
+      groupCoin += 0.35;
+      await setup.run(
+        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, volume, source, fetched_at)
+         VALUES ('BTC-USD', '1h', ${ts}, ${groupBtc}, ${800 + (ts / hourMs) % 50}, 'fixture', ${ts})
+         ON CONFLICT DO NOTHING`
+      );
+      await setup.run(
+        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, volume, source, fetched_at)
+         VALUES ('ETH-USD', '1h', ${ts}, ${groupEth}, ${300 + (ts / hourMs) % 20}, 'fixture', ${ts})
+         ON CONFLICT DO NOTHING`
+      );
+      await setup.run(
+        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, volume, source, fetched_at)
+         VALUES ('HUBG', '1h', ${ts}, ${groupHubg}, ${40 + (ts / hourMs) % 10}, 'fixture', ${ts})
+         ON CONFLICT DO NOTHING`
+      );
+      await setup.run(
+        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, volume, source, fetched_at)
+         VALUES ('COIN', '1h', ${ts}, ${groupCoin}, ${70 + (ts / hourMs) % 10}, 'fixture', ${ts})
+         ON CONFLICT DO NOTHING`
+      );
+      await setup.run(
+        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, volume, source, fetched_at)
+         VALUES ('SOL-USD', '1h', ${ts}, ${groupSol}, ${60 + (ts / hourMs) % 10}, 'fixture', ${ts})
+         ON CONFLICT DO NOTHING`
+      );
+    }
     for (let ts = nowMs - 7 * 24 * hourMs; ts <= hourlyEndMs; ts += hourMs) {
       close += 5;
       await setup.run(

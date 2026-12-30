@@ -1140,6 +1140,7 @@ export default function App() {
                       ledUpToEvents={ledUpTo}
                       homeResetCount={homeResetCount}
                       eventGroups={dataset.eventGroups ?? []}
+                      groupTickerEvents={dataset.events}
                     />
                   )}
                 </div>
@@ -1226,6 +1227,7 @@ export default function App() {
                       ledUpToEvents={ledUpTo}
                       homeResetCount={homeResetCount}
                       eventGroups={dataset.eventGroups ?? []}
+                      groupTickerEvents={dataset.events}
                     />
                   )}
                 </div>

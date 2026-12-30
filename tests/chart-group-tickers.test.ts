@@ -77,6 +77,18 @@ describe('groupChartTickers', () => {
     assert.equal(tickers.every(isCryptoTicker), true);
   });
 
+  it('leaves a narrative group with no member tickers on one series', () => {
+    assert.deepEqual(
+      groupChartTickers({
+        selectedEventId: 'm-hubg',
+        events: [{ id: 'm-hubg' }, { id: 'm-coin' }, { id: 'm-eth', priceMoves: [{ ticker: 'ETH-USD' }] }],
+        eventGroups: [{ id: 'g-story', shortText: 'Story', memberIds: ['m-hubg', 'm-coin'] }],
+        primaryTicker: 'BTC-USD',
+      }),
+      []
+    );
+  });
+
   it('does not fill a stock group with coins', () => {
     const tickers = groupChartTickers({
       selectedEventId: 'm-hubg',

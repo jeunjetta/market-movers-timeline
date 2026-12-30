@@ -542,6 +542,22 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   const seriesCount = 1 + plottedOverlays.length;
   const scaleMode = chartScaleMode(seriesCount, groupMode);
   const indexed = scaleMode === 'percent' || (!groupMode && shouldIndexOverlay(seriesCount));
+  const showGroupTapReadout = (timeMs: number) => {
+    if (!groupMode) return;
+    const rows = [
+      {
+        ticker,
+        colour: groupSeriesColour(0),
+        label: formatTapValue(closeAtOrBefore(selected.bars, timeMs), indexed, selected.bars, windowMinMs),
+      },
+      ...visibleOverlays.map((overlay, index) => ({
+        ticker: overlay.ticker,
+        colour: groupSeriesColour(index + 1),
+        label: formatTapValue(closeAtOrBefore(overlay.bars, timeMs), indexed, overlay.bars, windowMinMs),
+      })),
+    ];
+    setTapReadout({ time: formatEasternClock(timeMs), rows });
+  };
   const dualAxis = scaleMode === 'dual';
   indexedRef.current = indexed;
   const mainPercent = useMemo(() => {
@@ -1218,27 +1234,25 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     };
     const onClick = (param: { hoveredObjectId?: string | number; time?: number; point?: { x: number } }) => {
       const objectId = param.hoveredObjectId;
+      if (groupMode) {
+        // A marker under the pointer still has to read the series. Selecting
+        // that event would leave the group and drop the readout on a phone.
+        if (typeof param.time === 'number') {
+          showGroupTapReadout(param.time * 1000);
+          return;
+        }
+        if (typeof objectId === 'string') {
+          const marked = events.find((event) => event.id === objectId);
+          if (marked) showGroupTapReadout(marked.timestampMs);
+        }
+        return;
+      }
       if (typeof objectId === 'string' && events.some((event) => event.id === objectId)) {
         onSelectRef.current(objectId);
         return;
       }
       if (typeof param.time !== 'number') return;
       const timeMs = param.time * 1000;
-      if (groupMode) {
-        const rows = [
-          {
-            ticker,
-            colour: groupSeriesColour(0),
-            label: formatTapValue(closeAtOrBefore(selected.bars, timeMs), indexed, selected.bars, windowMinMs),
-          },
-          ...visibleOverlays.map((overlay, index) => ({
-            ticker: overlay.ticker,
-            colour: groupSeriesColour(index + 1),
-            label: formatTapValue(closeAtOrBefore(overlay.bars, timeMs), indexed, overlay.bars, windowMinMs),
-          })),
-        ];
-        setTapReadout({ time: formatEasternClock(timeMs), rows });
-      }
       let nearest: { id: string; gap: number } | null = null;
       for (const marker of graphics.markers) {
         const gap = Math.abs(marker.timeMs - timeMs);
@@ -1548,12 +1562,20 @@ export const PriceChart: React.FC<PriceChartProps> = ({
             plotWidth,
             plotHeight
           );
+          const markerTimeMs = (id: string): number | null => {
+            const single = placed.markers.find((marker) => marker.eventId === id);
+            if (single) return single.timeMs;
+            const cluster = groups.find((item) => item.id === id);
+            return cluster?.members[0]?.timeMs ?? null;
+          };
           const resolveTap = (
             event: React.MouseEvent<HTMLButtonElement>,
             fallbackId: string,
             openCluster: string | null
           ) => {
             if (event.detail === 0) {
+              const timeMs = markerTimeMs(openCluster ?? fallbackId);
+              if (timeMs != null) showGroupTapReadout(timeMs);
               if (openCluster) setOpenClusterId(openCluster);
               else onSelectEvent(fallbackId);
               return;
@@ -1586,6 +1608,11 @@ export const PriceChart: React.FC<PriceChartProps> = ({
               ...groups.map((cluster) => ({ id: cluster.id, x: cluster.x, y: cluster.y })),
             ];
             const nearest = nearestMarkerId(tap.x - rect.left, tap.y - rect.top, targets);
+            const tappedId = nearest ?? fallbackId;
+            const timeMs = markerTimeMs(tappedId);
+            // Marker hit boxes sit on the plotted line. A phone tap there still
+            // has to read each series, including when the tap opens a cluster.
+            if (timeMs != null) showGroupTapReadout(timeMs);
             if (nearest && groups.some((cluster) => cluster.id === nearest)) {
               setOpenClusterId(nearest);
               return;

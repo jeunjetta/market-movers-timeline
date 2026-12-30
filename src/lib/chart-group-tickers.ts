@@ -81,9 +81,10 @@ function cryptoFillTickers(events: readonly GroupTickerEvent[]): string[] {
 
 /**
  * Tickers to plot for the selected event's group.
- * Member `price_move` tickers come first. A crypto group then fills from other
- * public `-USD` tickers already on the dataset, up to ten. Returns an empty
- * list when the selection is not in a group or only one ticker remains.
+ * Member `price_move` tickers come first. A group that already has a public
+ * `-USD` member ticker then fills from other public `-USD` tickers already on
+ * the dataset, up to ten. Returns an empty list when the selection is not in a
+ * group or only one ticker remains.
  */
 export function groupChartTickers(input: {
   selectedEventId: string | null;
@@ -101,15 +102,16 @@ export function groupChartTickers(input: {
     for (const id of group.memberIds) memberIds.add(id);
   }
 
-  const collected: string[] = [];
-  const primary = normalizeChartTicker(input.primaryTicker || DEFAULT_CHART_TICKER);
-  collected.push(primary);
+  const memberTickers: string[] = [];
   for (const id of memberIds) {
-    for (const ticker of eventTickers(byId.get(id))) collected.push(ticker);
+    for (const ticker of eventTickers(byId.get(id))) memberTickers.push(ticker);
   }
-
-  let tickers = uniqueTickers(collected);
-  const cryptoGroup = tickers.some(isCryptoTicker);
+  const members = uniqueTickers(memberTickers);
+  const primary = normalizeChartTicker(input.primaryTicker || DEFAULT_CHART_TICKER);
+  let tickers = uniqueTickers([primary, ...members]);
+  // Fill extra coins only when a member already carries a public -USD ticker.
+  // A narrative group with no price_move rows stays on the chart's current series.
+  const cryptoGroup = members.some(isCryptoTicker);
   if (cryptoGroup && tickers.length < GROUP_TICKER_CAP) {
     for (const ticker of cryptoFillTickers(input.events)) {
       if (tickers.length >= GROUP_TICKER_CAP) break;

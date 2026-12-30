@@ -50,8 +50,13 @@ test('two group tickers use left and right price axes with a tap legend', async 
   await expect(page.getByTestId('price-chart-legend-COIN')).toHaveAttribute('aria-pressed', 'false');
   await expect(page.getByTestId('price-chart-window-start')).toBeVisible();
   await expect(page.getByTestId('price-chart-tap-hint')).toBeVisible();
-  await canvas.click({ position: { x: 80, y: 80 } });
+  const box = await canvas.boundingBox();
+  expect(box).toBeTruthy();
+  await canvas.click({
+    position: { x: Math.floor(box!.width / 2), y: Math.floor(box!.height / 2) },
+  });
   await expect(page.getByTestId('price-chart-tap-readout')).toBeVisible();
+  await expect(page).toHaveURL(/[?&]event=m-pair-hubg(?:&|$)/);
 });
 
 test('three group tickers share a percent axis and keep SMA available', async ({ page }) => {

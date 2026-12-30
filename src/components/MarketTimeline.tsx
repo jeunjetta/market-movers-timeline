@@ -126,6 +126,11 @@ export interface MarketTimelineProps {
   homeResetCount?: number;
   /** Live event groups. A selected member can plot that group's tickers. */
   eventGroups?: readonly EventGroupMembership[];
+  /**
+   * Full public event set used to read group `price_move` tickers.
+   * The plotted `events` list can hide quiet members that still name a ticker.
+   */
+  groupTickerEvents?: readonly MarketEventNode[];
 }
 
 export const MarketTimeline: React.FC<MarketTimelineProps> = ({
@@ -165,6 +170,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   ledUpToEvents = [],
   homeResetCount = 0,
   eventGroups = [],
+  groupTickerEvents,
 }) => {
   const [mountedClockMs] = useState(() => Date.now());
   const [localIndicators, setLocalIndicators] = useState<ChartIndicatorState>(EMPTY_CHART_INDICATORS);
@@ -182,18 +188,19 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     () =>
       groupChartTickers({
         selectedEventId,
-        events,
+        events: groupTickerEvents ?? events,
         eventGroups,
         primaryTicker: chartTicker,
       }),
-    [selectedEventId, events, eventGroups, chartTicker]
+    [selectedEventId, groupTickerEvents, events, eventGroups, chartTicker]
   );
   const selectedEventWindow = useMemo(() => {
     const selected = events.find((event) => event.id === selectedEventId);
     if (!selected) return null;
     const group = eventGroups.find((item) => item.memberIds.includes(selected.id));
+    if (!group) return null;
     const startMs =
-      group?.startAtMs != null && Number.isFinite(group.startAtMs) ? group.startAtMs : selected.timestampMs;
+      group.startAtMs != null && Number.isFinite(group.startAtMs) ? group.startAtMs : selected.timestampMs;
     const groupEnd = group?.endAtMs;
     const endMs =
       groupEnd != null && Number.isFinite(groupEnd) && groupEnd > startMs

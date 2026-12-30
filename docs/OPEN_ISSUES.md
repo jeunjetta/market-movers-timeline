@@ -33,7 +33,7 @@
 
 ## #218: Story flag tap can select an event and hide its story
 
-- **Created:** 2026-12-30T17:11:12Z by @cursor[bot] | **Updated:** 2026-12-30T17:11:12Z
+- **Created:** 2026-12-30T17:11:12Z by @cursor[bot] | **Updated:** 2026-12-30T18:04:12Z
 - **Labels:** none
 
 Follow-up to #196 / #217. Prod smoke on v1.0.0+00105-4hg (Metsuke comment https://github.com/jeunjetta/market-movers-timeline/pull/217#issuecomment-8228518105).

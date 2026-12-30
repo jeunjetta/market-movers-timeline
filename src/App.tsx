@@ -28,6 +28,8 @@ import { LastUpdatedBadge } from './components/LastUpdatedBadge';
 import { VisitorAuthControls, VisitorMutationBridge } from './components/VisitorAuthControls';
 import { WorkspaceLoadingShell } from './components/WorkspaceLoadingShell';
 import { LandingExplainer } from './components/LandingExplainer';
+import { LandingJourney } from './components/LandingJourney';
+import { JourneyFocusPanel } from './components/JourneyFocusPanel';
 import { NonProdDbBanner } from './components/NonProdDbBanner';
 import { authorizedJsonHeaders, visitorWriteErrorMessage } from './lib/api-auth';
 import {
@@ -68,6 +70,12 @@ import {
   needsHomeUrlNavigation,
   resolveSelectedEventOnDatasetUpdate,
 } from './lib/home-reset';
+import {
+  clearStoredLandingJourney,
+  journeyFocus,
+  readStoredLandingJourney,
+  type LandingJourneyState,
+} from './lib/landing-journey';
 
 // ECharts 6 spike (#39): only fetched when the page is opened with ?chart=v2
 const MarketTimelineV2Spike = lazy(() => import('./components/MarketTimelineV2Spike'));
@@ -99,7 +107,11 @@ export default function App() {
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
+  const [journey, setJourney] = useState<LandingJourneyState | null>(null);
+  const [journeyResetToken, setJourneyResetToken] = useState(0);
+  const [forecastOnly, setForecastOnly] = useState(false);
   const [view, setView] = useState<WorkspaceView>('split');
+  const journeyFocusApplied = useRef<number | null>(null);
   const [canMutate, setCanMutate] = useState(false);
   const onMutationAccess = useCallback((allowed: boolean) => {
     setCanMutate(allowed);
@@ -370,6 +382,7 @@ export default function App() {
       }
       if (statusFilter === 'occurred' && isUpcomingStatus(ev.status)) return false;
       if (statusFilter === 'upcoming' && !isUpcomingStatus(ev.status)) return false;
+      if (forecastOnly && ev.isForecast !== true) return false;
       if (assetFilter !== 'BTC/USD') {
         const moves = ev.priceMoves ?? [];
         if (!moves.some((move) => (move.ticker === 'BTC-USD' ? 'BTC/USD' : move.ticker) === assetFilter)) {
@@ -378,7 +391,7 @@ export default function App() {
       }
       return true;
     });
-  }, [dataset, categoryGroup, eventGroupId, statusFilter, searchQuery, signalMode, hideCommentary, assetFilter]);
+  }, [dataset, categoryGroup, eventGroupId, statusFilter, searchQuery, signalMode, hideCommentary, assetFilter, forecastOnly]);
 
   const filteredEventIdSet = useMemo(
     () => new Set(filteredEvents.map((e) => e.id)),
@@ -631,10 +644,58 @@ export default function App() {
     setCompareEventIds(next.compareEventIds);
     setActionNotice(null);
     setHomeResetCount((count) => count + 1);
+    setForecastOnly(false);
+    setJourney(null);
     if (typeof window !== 'undefined' && needsHomeUrlNavigation(window.location)) {
       window.history.pushState(window.history.state, '', HOME_PATH);
     }
   }, []);
+
+  const handleJourneyComplete = useCallback((state: LandingJourneyState) => {
+    setJourney(state);
+    if (state.choice === 'top-down') {
+      setForecastOnly(true);
+      setView('ledger');
+      return;
+    }
+    setForecastOnly(false);
+    if (state.choice === 'bottom-up') {
+      setView('split');
+      if (state.timestampMs != null) {
+        setWindowAnchorMs(state.timestampMs);
+        setChartFollowsSelection(true);
+      }
+    }
+  }, []);
+
+  const handleShowAllEvents = useCallback(() => {
+    setForecastOnly(false);
+  }, []);
+
+  const handleChangeJourneyAnswers = useCallback(() => {
+    clearStoredLandingJourney();
+    setJourney(null);
+    setForecastOnly(false);
+    journeyFocusApplied.current = null;
+    setJourneyResetToken((count) => count + 1);
+  }, []);
+
+  useEffect(() => {
+    if (!dataset || journey?.choice !== 'bottom-up' || journey.timestampMs == null) return;
+    if (journeyFocusApplied.current === journey.timestampMs) return;
+    journeyFocusApplied.current = journey.timestampMs;
+    setWindowAnchorMs(journey.timestampMs);
+    setChartFollowsSelection(true);
+    if (deepLinkEventId) return;
+    const focus = journeyFocus({
+      timestampMs: journey.timestampMs,
+      events: dataset.events,
+      edges: dataset.edges,
+      eventGroups: dataset.eventGroups ?? [],
+    });
+    if (!focus.nearestEventId) return;
+    setSelectedEventId(focus.nearestEventId);
+  }, [dataset, journey, deepLinkEventId]);
   const showUpcomingRange = useMemo(
     () => (dataset?.events ?? []).some((event) => isUpcomingStatus(event.status)),
     [dataset]
@@ -889,6 +950,47 @@ export default function App() {
           Market Movers Timeline
         </h1>
         <LandingExplainer />
+        <LandingJourney
+          key={journeyResetToken}
+          events={dataset?.events ?? []}
+          clockMs={clockMs}
+          resetToken={journeyResetToken}
+          onComplete={handleJourneyComplete}
+        />
+        {journey?.choice === 'bottom-up' && journey.timestampMs != null && dataset && (
+          <JourneyFocusPanel
+            timestampMs={journey.timestampMs}
+            events={dataset.events}
+            edges={dataset.edges}
+            eventGroups={dataset.eventGroups ?? []}
+            onSelectEvent={handleSelectEvent}
+          />
+        )}
+        {forecastOnly && (
+          <p className="text-sm text-muted" data-testid="journey-forecasts-note">
+            Predicted events. Open one to see what prices did afterwards.
+          </p>
+        )}
+        {(journey != null || readStoredLandingJourney() != null) && (
+          <div className="flex flex-wrap gap-3">
+            {forecastOnly && (
+              <button
+                type="button"
+                className="inline-flex min-h-11 items-center text-sm font-medium text-link hover:text-ink"
+                onClick={handleShowAllEvents}
+              >
+                Show all events
+              </button>
+            )}
+            <button
+              type="button"
+              className="inline-flex min-h-11 items-center text-sm font-medium text-link hover:text-ink"
+              onClick={handleChangeJourneyAnswers}
+            >
+              Change answers
+            </button>
+          </div>
+        )}
 
         {/* Loading / Error States */}
         {loading && <WorkspaceLoadingShell />}

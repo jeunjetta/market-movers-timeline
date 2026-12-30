@@ -254,6 +254,27 @@ function fixtureMovers(): FixtureMover[] {
       title: 'Coinbase (COIN) custody window',
       impact: 'high',
       bar: true,
+    },
+    {
+      id: 'm-journey-cause',
+      start: hoursFromClockIso(-20),
+      title: 'Earlier funding squeeze',
+      impact: 'low',
+      bar: false,
+    },
+    {
+      id: 'm-journey-lock',
+      start: hoursFromClockIso(-11),
+      title: 'Chip stocks fell with bitcoin',
+      impact: 'low',
+      bar: false,
+    },
+    {
+      id: 'm-journey-mirror',
+      start: hoursFromClockIso(-3),
+      title: 'Gold rose as stocks fell',
+      impact: 'low',
+      bar: false,
     }
   );
   for (let i = 1; i <= 16; i += 1) {
@@ -296,6 +317,9 @@ export function e2eFixtureTabs(): Record<string, string> {
       `pm-hubg,HUBG,${hoursFromClockIso(-96)},${hoursFromClockIso(-96)},-11.59,no,Market Hound,,`,
       `pm-mu,MU,${hoursFromClockIso(-48)},${hoursFromClockIso(-48)},-6.22,no,Market Hound,,`,
       `pm-coin,COIN,${hoursFromClockIso(-30)},${hoursFromClockIso(-30)},4.20,no,Market Hound,,`,
+      `pm-now,BTC-USD,${hoursFromClockIso(-6)},${hoursFromClockIso(-6)},-8.50,no,Market Hound,,`,
+      `pm-journey-lock,SOXX,${hoursFromClockIso(-11)},${hoursFromClockIso(-11)},-5.10,no,Market Hound,,`,
+      `pm-journey-mirror,GLD,${hoursFromClockIso(-3)},${hoursFromClockIso(-3)},2.10,no,Market Hound,,`,
       'pm-networks,BTC-USD,2026-10-16T15:00:00Z,2026-10-16T15:00:00Z,-1.20,no,Market Hound,,',
       'pm-sold,BTC-USD,2026-10-17T15:00:00Z,2026-10-17T15:00:00Z,-0.80,no,Market Hound,,',
     ].join('\n'),
@@ -304,6 +328,10 @@ export function e2eFixtureTabs(): Record<string, string> {
       'e-hubg,pm-hubg,price_move,m-hubg,mover,triggered_by,,Market Hound,,',
       'e-mu,pm-mu,price_move,m-mu,mover,triggered_by,,Market Hound,,',
       'e-coin,pm-coin,price_move,m-coin,mover,triggered_by,,Market Hound,,',
+      'e-now-move,pm-now,price_move,m-now,mover,triggered_by,,Market Hound,,',
+      'e-journey-lock,pm-journey-lock,price_move,m-journey-lock,mover,triggered_by,,Market Hound,,',
+      'e-journey-mirror,pm-journey-mirror,price_move,m-journey-mirror,mover,triggered_by,,Market Hound,,',
+      'e-journey-cause,m-journey-cause,mover,m-now,mover,contributes_to,,Market Hound,,',
       'e-networks,pm-networks,price_move,m-networks,mover,triggered_by,,Market Hound,,',
       'e-sold,pm-sold,price_move,m-sold,mover,triggered_by,,Market Hound,,',
       'e-cause,m-dec1,mover,m-nsa,mover,in_response_to,,Market Hound,,',

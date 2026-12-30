@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import { markClerkActive, readClerkPublishableKey } from './lib/api-auth';
+import { ClerkPortalHost, ClerkPublishableKeyContext } from './lib/clerk-boundary';
 import { CHROME_PALETTE } from './lib/chrome-palette';
 import { startMarketGraphPrefetch } from './lib/initial-load';
 import './index.css';
@@ -55,17 +56,17 @@ function Root() {
     };
   }, []);
 
-  // Paint the workspace immediately. Clerk wraps the same App tree once the
-  // publishable key is known; module-level dataset cache keeps the remount cheap.
-  if (!publishableKey) {
-    markClerkActive(false);
-    return <App />;
-  }
-  markClerkActive(true);
+  // App stays mounted. Clerk islands portal into App once the key is known.
+  markClerkActive(Boolean(publishableKey));
   return (
-    <ClerkProvider publishableKey={publishableKey} appearance={clerkAppearance}>
+    <ClerkPublishableKeyContext.Provider value={publishableKey}>
       <App />
-    </ClerkProvider>
+      {publishableKey ? (
+        <ClerkProvider publishableKey={publishableKey} appearance={clerkAppearance}>
+          <ClerkPortalHost />
+        </ClerkProvider>
+      ) : null}
+    </ClerkPublishableKeyContext.Provider>
   );
 }
 

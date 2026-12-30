@@ -27,6 +27,22 @@ export function etagMatches(req: http.IncomingMessage | undefined, etag: string)
   return header.split(',').some((part) => part.trim() === etag || part.trim() === `W/${etag}`);
 }
 
+/** Keep CORS `Origin` when a response also varies on gzip. */
+export function mergeVaryHeader(existing: string | undefined, extra: string): string {
+  const tokens = [...(existing ?? '').split(','), ...extra.split(',')]
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const seen = new Set<string>();
+  const merged: string[] = [];
+  for (const token of tokens) {
+    const key = token.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(token);
+  }
+  return merged.join(', ');
+}
+
 export function publicCacheHeaders(cacheControl: string, etag?: string): Record<string, string> {
   const headers: Record<string, string> = {
     'Cache-Control': cacheControl,

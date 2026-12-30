@@ -103,6 +103,8 @@ type StatusFilter = 'all' | 'occurred' | 'upcoming';
 
 export default function App() {
   const [dataset, setDataset] = useState<MarketGraphDataset | null>(() => peekCachedMarketGraph());
+  const datasetRef = useRef(dataset);
+  datasetRef.current = dataset;
   // Opt-in ECharts 6 spike; the default page keeps the hand-rolled SVG chart
   const [chartV2, setChartV2] = useState(
     () => isChartV2Search(typeof window === 'undefined' ? '' : window.location.search)
@@ -247,17 +249,20 @@ export default function App() {
     active?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [view]);
 
-  // Real-time SSE live updates: connect after the initial graph load so the browser
-  // does not download two full dataset payloads in parallel during first paint.
+  // Real-time SSE live updates: connect once the full graph is in memory.
+  // Later pushes update `dataset` without tearing down the EventSource.
+  const streamReady = shouldConnectDatasetStream(loading, dataset);
   useEffect(() => {
-    if (!shouldConnectDatasetStream(loading, dataset)) return;
-    const disconnect = connectDatasetStream(new EventSource(datasetStreamUrl(dataset?.updatedAt, dataset)), (next) => {
+    if (!streamReady) return;
+    const current = datasetRef.current;
+    if (!current) return;
+    const disconnect = connectDatasetStream(new EventSource(datasetStreamUrl(current.updatedAt, current)), (next) => {
       applyLiveDataset(next);
       rememberFullMarketGraph(next);
       setError(null);
     });
     return disconnect;
-  }, [applyLiveDataset, dataset, loading]);
+  }, [applyLiveDataset, streamReady]);
 
   // Shared chart/network window follows a reader click, not a search auto-select.
   const [windowAnchorMs, setWindowAnchorMs] = useState<number | null>(null);

@@ -53,6 +53,7 @@ import {
   V3_READ_CACHE_CONTROL,
   etagMatches,
   gzipIfAccepted,
+  mergeVaryHeader,
   payloadEtag,
   publicCacheHeaders,
 } from './http-cache.js';
@@ -164,11 +165,12 @@ function writeJsonPayload(
 ): void {
   const raw = Buffer.from(payload, 'utf8');
   const encoded = gzipIfAccepted(req, raw);
+  const corsHeaders = buildCorsHeaders(req);
   const headers: Record<string, string> = {
     'Content-Type': 'application/json; charset=utf-8',
-    ...buildCorsHeaders(req),
+    ...corsHeaders,
     ...extraHeaders,
-    Vary: 'Accept-Encoding',
+    Vary: mergeVaryHeader(corsHeaders.Vary, 'Accept-Encoding'),
   };
   if (encoded.encoding) headers['Content-Encoding'] = encoded.encoding;
   res.writeHead(statusCode, headers);
@@ -195,9 +197,11 @@ function sendCachedJson(
   const payload = serialized ?? JSON.stringify(body);
   const etag = payloadEtag(etagSeed ?? payload);
   if (statusCode === 200 && etagMatches(req, etag)) {
+    const corsHeaders = buildCorsHeaders(req);
     res.writeHead(304, {
-      ...buildCorsHeaders(req),
+      ...corsHeaders,
       ...publicCacheHeaders(cacheControl, etag),
+      Vary: mergeVaryHeader(corsHeaders.Vary, 'Accept-Encoding'),
     });
     res.end();
     return;

@@ -5,6 +5,7 @@ import {
   acceptsGzip,
   etagMatches,
   gzipIfAccepted,
+  mergeVaryHeader,
   payloadEtag,
   publicCacheHeaders,
 } from '../server/http-cache.js';
@@ -30,6 +31,12 @@ describe('public read HTTP cache helpers (#191)', () => {
     const identity = gzipIfAccepted(req({}), payload);
     assert.equal(identity.encoding, undefined);
     assert.equal(acceptsGzip(req({ 'accept-encoding': 'br' })), false);
+  });
+
+  it('merges Origin and Accept-Encoding on Vary', () => {
+    assert.equal(mergeVaryHeader('Origin', 'Accept-Encoding'), 'Origin, Accept-Encoding');
+    assert.equal(mergeVaryHeader(undefined, 'Accept-Encoding'), 'Accept-Encoding');
+    assert.equal(mergeVaryHeader('Origin, Accept-Encoding', 'Accept-Encoding'), 'Origin, Accept-Encoding');
   });
 
   it('exposes CDN cache headers beside Cache-Control', () => {

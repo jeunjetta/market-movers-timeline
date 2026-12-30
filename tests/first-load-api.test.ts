@@ -57,6 +57,30 @@ describe('first-load graph cache, summary, and SSE delta (#191)', () => {
     assert.equal(second.status, 304);
   });
 
+  it('keeps Origin and Accept-Encoding on Vary for a cross-origin cached graph', async () => {
+    const headers = {
+      Origin: 'https://preview.ai.studio',
+      'Accept-Encoding': 'gzip',
+    };
+    const first = await fetch(`${base}/api/market/graph`, { headers });
+    assert.equal(first.status, 200);
+    assert.equal(first.headers.get('access-control-allow-origin'), 'https://preview.ai.studio');
+    const vary = first.headers.get('vary') ?? '';
+    assert.match(vary, /(?:^|,\s*)Origin(?:,|$)/i);
+    assert.match(vary, /(?:^|,\s*)Accept-Encoding(?:,|$)/i);
+    const etag = first.headers.get('etag');
+    assert.ok(etag);
+
+    const cached = await fetch(`${base}/api/market/graph`, {
+      headers: { ...headers, 'If-None-Match': etag! },
+    });
+    assert.equal(cached.status, 304);
+    assert.equal(cached.headers.get('access-control-allow-origin'), 'https://preview.ai.studio');
+    const cachedVary = cached.headers.get('vary') ?? '';
+    assert.match(cachedVary, /(?:^|,\s*)Origin(?:,|$)/i);
+    assert.match(cachedVary, /(?:^|,\s*)Accept-Encoding(?:,|$)/i);
+  });
+
   it('serves a coarse summary without sources or verification history', async () => {
     const full = (await (await fetch(`${base}/api/market/graph`)).json()) as MarketGraphDataset;
     const summaryRes = await fetch(`${base}/api/market/graph?detail=summary`);

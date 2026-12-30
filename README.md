@@ -23,7 +23,7 @@ The public site reads live v3 rows from MotherDuck (`market-movers-db`). Times a
 
 ## Public routes
 
-The site dataset is `GET /api/market/graph`. Live updates use `GET /api/market/stream`. Health is `GET /api/health`.
+The site dataset is `GET /api/market/graph`. Live updates use `GET /api/market/stream`. Liveness is `GET /api/health`. Dataset counts stay on `GET /api/health?deep=1`.
 
 Public v3 reads (UTC ISO times, display names only):
 
@@ -37,7 +37,7 @@ Public v3 reads (UTC ISO times, display names only):
 
 Prices: `GET /api/market/prices` and `GET /api/market/tickers`.
 
-`/api/market/graph`, the SSE init payload, and `/api/health` always read live v3 rows. A failed v3 read makes `/api/health` return HTTP 503. `GET /api/v2/movers` returns HTTP 404. Public reads keep only rows with `staging IS NULL` and hide an edge whose other end is not live.
+`/api/market/graph`, the SSE init payload, and `/api/health?deep=1` always read live v3 rows. A failed v3 read makes `/api/health?deep=1` return HTTP 503. Plain `/api/health` stays a cheap liveness check. `GET /api/v2/movers` returns HTTP 404. Public reads keep only rows with `staging IS NULL` and hide an edge whose other end is not live.
 
 ## Run locally
 

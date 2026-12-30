@@ -256,7 +256,7 @@ describe('v3 public display names', () => {
     const port = (server.address() as { port: number }).port;
     const base = `http://127.0.0.1:${port}`;
 
-    for (const pathName of ['/api/health', '/api/v2/movers', '/api/market/graph']) {
+    for (const pathName of ['/api/health', '/api/health?deep=1', '/api/v2/movers', '/api/market/graph']) {
       const body = await (await fetch(`${base}${pathName}`)).text();
       assert.equal(body.includes('staging_note'), false, pathName);
       assert.equal(body.includes('submitter_email'), false, pathName);

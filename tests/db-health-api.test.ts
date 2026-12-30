@@ -57,8 +57,15 @@ describe('GET /api/health database status', () => {
     base = await listen(server);
   });
 
-  it('adds db status with the bar count and active environment next to the existing fields', async () => {
-    const body = (await (await fetch(base + '/api/health')).json()) as {
+  it('keeps plain /api/health as cheap liveness and reports db status on ?deep=1', async () => {
+    const live = (await (await fetch(base + '/api/health')).json()) as Record<string, unknown>;
+    assert.equal(live.ok, true);
+    assert.equal(live.status, 'ok');
+    assert.equal(live.environment, 'test');
+    assert.equal(typeof live.buildVersion, 'string');
+    assert.equal('db' in live, false);
+
+    const body = (await (await fetch(base + '/api/health?deep=1')).json()) as {
       ok: boolean;
       environment: string;
       db: DbHealth;
@@ -89,7 +96,7 @@ describe('GET /api/health database status', () => {
   it('defaults to the shared process-wide store', async () => {
     const server = createAskHttpServer();
     servers.push(server);
-    const body = (await (await fetch((await listen(server)) + '/api/health')).json()) as { db: DbHealth };
+    const body = (await (await fetch((await listen(server)) + '/api/health?deep=1')).json()) as { db: DbHealth };
     assert.equal(typeof body.db.connected, 'boolean');
     assert.equal(body.db.backend, 'duckdb-memory');
   });
@@ -133,7 +140,7 @@ describe('GET /api/health database status', () => {
       } as ApiDbStore,
     });
     servers.push(throwing);
-    const throwingBody = (await (await fetch((await listen(throwing)) + '/api/health')).json()) as {
+    const throwingBody = (await (await fetch((await listen(throwing)) + '/api/health?deep=1')).json()) as {
       db: { connected: boolean; barCount?: number; counts?: unknown };
     };
     assert.equal(throwingBody.db.counts, undefined);
@@ -146,7 +153,7 @@ describe('GET /api/health database status', () => {
       },
     });
     servers.push(plain);
-    const plainBody = (await (await fetch((await listen(plain)) + '/api/health')).json()) as {
+    const plainBody = (await (await fetch((await listen(plain)) + '/api/health?deep=1')).json()) as {
       db: { counts?: unknown };
     };
     assert.equal(plainBody.db.counts, undefined);
@@ -166,10 +173,15 @@ describe('GET /api/health database status', () => {
     stores.push(failing);
     const server = createAskHttpServer({ dbStore: failing });
     servers.push(server);
-    const res = await fetch((await listen(server)) + '/api/health');
+    const failingBase = await listen(server);
+    const live = await fetch(failingBase + '/api/health');
+    const liveRaw = await live.text();
+    assert.equal(live.status, 200);
+    assert.ok(!liveRaw.includes(SECRET), 'token must not appear in /api/health');
+    const res = await fetch(failingBase + '/api/health?deep=1');
     const raw = await res.text();
     assert.equal(res.status, 503);
-    assert.ok(!raw.includes(SECRET), 'token must not appear in /api/health');
+    assert.ok(!raw.includes(SECRET), 'token must not appear in /api/health?deep=1');
     assert.ok(!raw.includes('eyJ'));
     assert.ok(!warnings.join('\n').includes(SECRET), 'token must not appear in logs');
     const body = JSON.parse(raw) as { ok: boolean; status: string; db: DbHealth };

@@ -35,6 +35,7 @@ import {
   type LightweightSeriesApi,
 } from '../lib/lightweight-charts-loader';
 import { CHROME_PALETTE } from '../lib/chrome-palette';
+import { pushEscapeLayer } from '../lib/escape-layers';
 import {
   DEFAULT_CHART_TICKER,
   chartAriaLabel,
@@ -366,19 +367,14 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   };
   useEffect(() => {
     if (!openClusterId && !openStoryClusterId && !openStoryId) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+    return pushEscapeLayer('chart-overlay', () => {
       if (openStoryId) {
-        event.preventDefault();
-        event.stopPropagation();
         closeOpenStory();
         setOpenStoryClusterId(null);
         setOpenClusterId(null);
         return;
       }
       if (openStoryClusterId) {
-        event.preventDefault();
-        event.stopPropagation();
         chipReturnIdRef.current = openStoryClusterId;
         pendingFocusRef.current = 'chip';
         setOpenStoryClusterId(null);
@@ -386,9 +382,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
         return;
       }
       setOpenClusterId(null);
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
+    });
   }, [openClusterId, openStoryClusterId, openStoryId]);
   useEffect(() => {
     const pending = pendingFocusRef.current;

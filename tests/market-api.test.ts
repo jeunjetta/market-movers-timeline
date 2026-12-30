@@ -73,11 +73,20 @@ describe('market HTTP API', () => {
   it('reports health, the graph, and a browser page', async () => {
     const health = await fetch(`${base}/api/health`);
     assert.equal(health.status, 200);
-    const healthBody = (await health.json()) as { ok: boolean; hasApiKey: boolean; marketEventsCount: number; model: string };
+    const healthBody = (await health.json()) as { ok: boolean; environment: string; buildVersion: string };
     assert.equal(healthBody.ok, true);
-    assert.equal(healthBody.hasApiKey, false);
-    assert.equal(healthBody.model, 'gemini-4-neon');
-    assert.equal(healthBody.marketEventsCount, 2);
+    assert.equal(healthBody.environment, 'test');
+    assert.match(healthBody.buildVersion, /^v\d+\.\d+\.\d+/);
+    const deep = (await (await fetch(`${base}/api/health?deep=1`)).json()) as {
+      ok: boolean;
+      hasApiKey: boolean;
+      marketEventsCount: number;
+      model: string;
+    };
+    assert.equal(deep.ok, true);
+    assert.equal(deep.hasApiKey, false);
+    assert.equal(deep.model, 'gemini-4-neon');
+    assert.equal(deep.marketEventsCount, 2);
 
     const dataset = await graph();
     assert.deepEqual(
@@ -106,8 +115,8 @@ describe('market HTTP API', () => {
     assert.ok(meta.pricesFetchedAt === null || Number.isFinite(Date.parse(meta.pricesFetchedAt)));
   }
 
-  it('adds meta to /api/health and /api/market/graph without changing existing fields', async () => {
-    const health = (await (await fetch(`${base}/api/health`)).json()) as {
+  it('adds meta to /api/health?deep=1 and /api/market/graph without changing existing fields', async () => {
+    const health = (await (await fetch(`${base}/api/health?deep=1`)).json()) as {
       ok: boolean;
       status: string;
       model: string;

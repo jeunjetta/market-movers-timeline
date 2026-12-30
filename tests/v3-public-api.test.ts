@@ -400,7 +400,7 @@ describe('public /api/v3 routes', () => {
   it('keeps existing public routes free of private v3 fields', async () => {
     const { store } = await openLoadedStore();
     const base = await listen(createAskHttpServer({ dbStore: store }));
-    for (const pathName of [...V3_PATHS, '/api/health', '/api/v2/movers', '/api/market/graph']) {
+    for (const pathName of [...V3_PATHS, '/api/health', '/api/health?deep=1', '/api/v2/movers', '/api/market/graph']) {
       const body = await (await fetch(`${base}${pathName}`)).text();
       assertPublicPayload(body, pathName);
     }
@@ -439,7 +439,7 @@ describe('public /api/v3 routes', () => {
     extra.closeSync();
 
     const base = await listen(createAskHttpServer({ dbStore: store }));
-    const paths = [...V3_PATHS, '/api/market/graph', '/api/health'];
+    const paths = [...V3_PATHS, '/api/market/graph', '/api/health', '/api/health?deep=1'];
     for (const pathName of paths) {
       const body = await (await fetch(`${base}${pathName}`)).text();
       assert.equal(containsPublicEmail(body), false, pathName);

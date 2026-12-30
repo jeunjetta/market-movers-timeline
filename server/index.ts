@@ -2,7 +2,8 @@
  * Runtime HTTP & API Server (`server/index.ts`)
  *
  * Serves:
- * - `GET|HEAD /api/health`                    -> Server & model health check, v3 event count, `meta`, `db` (DuckDB / MotherDuck status, live v3 `counts` when the v3 read succeeds). HEAD uses the same status and no body. A failed v3 read returns HTTP 503, `ok: false`, and `db.connected: false`.
+ * - `GET|HEAD /api/health`                    -> Cheap liveness: `ok`, `status`, `environment`, `buildVersion`. No v3 or MotherDuck read. HEAD uses the same status and no body.
+ * - `GET|HEAD /api/health?deep=1`             -> Previous health JSON: v3 event count, `meta`, `db` (DuckDB / MotherDuck status, live v3 `counts` when the v3 read succeeds). HEAD uses the same status and no body. A failed v3 read returns HTTP 503, `ok: false`, and `db.connected: false`.
  * - `GET    /api/v3/movers`                   -> Public live v3 movers with display names (`?limit=` clamped 1..500, default 100)
  * - `GET    /api/v3/event-groups`             -> Public live v3 event groups
  * - `GET    /api/v3/edges`                    -> Public live v3 edges whose both ends are live
@@ -37,7 +38,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isClerkSecretConfigured, publicClerkPublishableKey, requireAuth, type AuthUser } from './auth.js';
 import { loadServerConfig, resolveRuntimeApiKey, type ServerConfig } from './config.js';
-import { buildMeta, withMeta } from './build-meta.js';
+import { buildMeta, resolveBuildVersion, withMeta } from './build-meta.js';
 import { resolveAppEnvironment } from './environment.js';
 import {
   applyBtcCurve,
@@ -254,7 +255,7 @@ export interface ApiHandlerOptions {
   config?: ServerConfig;
   /** Multi-ticker price service (injectable for tests); defaults to the shared process-wide service. */
   priceService?: MultiTickerPriceService;
-  /** Database health source for `/api/health` (injectable for tests); defaults to the shared DuckDB / MotherDuck store. */
+  /** Database health source for `/api/health?deep=1` (injectable for tests); defaults to the shared DuckDB / MotherDuck store. */
   dbStore?: ApiDbStore;
   /** How often one shared poller re-reads v3 for SSE clients. Default 60s. */
   streamPollMs?: number;
@@ -581,9 +582,27 @@ export function createApiHandler(
 
     const config = getEffectiveConfig();
 
+    // 1. GET|HEAD /api/health — cheap liveness. ?deep=1 keeps the previous count payload.
+    if (pathname === '/api/health' && (method === 'GET' || method === 'HEAD')) {
+      const deep = parsedUrl.searchParams.get('deep') === '1';
+      if (!deep) {
+        sendJson(
+          res,
+          200,
+          {
+            ok: true,
+            status: 'ok',
+            environment: resolveAppEnvironment(),
+            buildVersion: resolveBuildVersion(),
+          },
+          req
+        );
+        return true;
+      }
+    }
+
     const dbStore = options?.dbStore ?? getDefaultDuckDbStore();
 
-    // 1. GET|HEAD /api/health
     if (pathname === '/api/health' && (method === 'GET' || method === 'HEAD')) {
       const health = await dbStore.getHealth();
       const db: DbHealth = { ...health };

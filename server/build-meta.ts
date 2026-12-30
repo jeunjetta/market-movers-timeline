@@ -1,7 +1,7 @@
 /**
  * Build & freshness metadata (`server/build-meta.ts`)
  *
- * Pure helpers that build the `meta` object attached to `GET /api/health`,
+ * Pure helpers that build the `meta` object attached to `GET /api/health?deep=1`,
  * `GET /api/market/graph` and the SSE stream, so readers can see when the
  * data was last refreshed and which build is serving it.
  */

@@ -384,7 +384,13 @@ describe('v3 dataset map from fixture CSVs', () => {
     assert.equal(dataset.events.find((event) => event.id === 'm-impact')?.isCommentary, false);
     assert.equal(dataset.events.find((event) => event.id === 'm-speech')?.category, 'SPEECH');
     assert.deepEqual(dataset.eventGroups, [
-      { id: 'g-live', shortText: 'December macro', memberIds: ['m-move'] },
+      {
+        id: 'g-live',
+        shortText: 'December macro',
+        memberIds: ['m-move'],
+        startAtMs: Date.parse('2026-12-01T00:00:00Z'),
+        endAtMs: Date.parse('2026-12-07T00:00:00Z'),
+      },
     ]);
     assert.equal(dataset.events.length, 5);
     assert.equal(dataset.edges.length, 4);

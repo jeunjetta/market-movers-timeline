@@ -56,6 +56,8 @@ import { chartCatalystMove } from '../lib/chart-catalyst';
 import { btcOverlayToggleVisible } from '../lib/chart-event-ticker';
 import { EventSidePanel } from './EventSidePanel';
 import { LedUpToList } from './LedUpToList';
+import { groupChartTickers } from '../lib/chart-group-tickers';
+import type { EventGroupMembership } from '../types/market-graph';
 
 export type TimelineOrientation = 'horizontal' | 'vertical';
 
@@ -122,6 +124,13 @@ export interface MarketTimelineProps {
   ledUpToEvents?: readonly MarketEventNode[];
   /** Incrementing signal fired when the reader clicks the brand link to return home. */
   homeResetCount?: number;
+  /** Live event groups. A selected member can plot that group's tickers. */
+  eventGroups?: readonly EventGroupMembership[];
+  /**
+   * Full public event set used to read group `price_move` tickers.
+   * The plotted `events` list can hide quiet members that still name a ticker.
+   */
+  groupTickerEvents?: readonly MarketEventNode[];
 }
 
 export const MarketTimeline: React.FC<MarketTimelineProps> = ({
@@ -160,6 +169,8 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   onEmptyTicker,
   ledUpToEvents = [],
   homeResetCount = 0,
+  eventGroups = [],
+  groupTickerEvents,
 }) => {
   const [mountedClockMs] = useState(() => Date.now());
   const [localIndicators, setLocalIndicators] = useState<ChartIndicatorState>(EMPTY_CHART_INDICATORS);
@@ -173,6 +184,30 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   const overlayToggleVisible = btcOverlayToggleVisible(chartTicker);
   const [localOverlayBtcOn, setLocalOverlayBtcOn] = useState(overlayBtc);
   const overlayBtcOn = overlayBtcOnProp ?? localOverlayBtcOn;
+  const groupTickers = useMemo(
+    () =>
+      groupChartTickers({
+        selectedEventId,
+        events: groupTickerEvents ?? events,
+        eventGroups,
+        primaryTicker: chartTicker,
+      }),
+    [selectedEventId, groupTickerEvents, events, eventGroups, chartTicker]
+  );
+  const selectedEventWindow = useMemo(() => {
+    const selected = events.find((event) => event.id === selectedEventId);
+    if (!selected) return null;
+    const group = eventGroups.find((item) => item.memberIds.includes(selected.id));
+    if (!group) return null;
+    const startMs =
+      group.startAtMs != null && Number.isFinite(group.startAtMs) ? group.startAtMs : selected.timestampMs;
+    const groupEnd = group?.endAtMs;
+    const endMs =
+      groupEnd != null && Number.isFinite(groupEnd) && groupEnd > startMs
+        ? groupEnd
+        : (selected.endTimestampMs ?? null);
+    return { startMs, endMs };
+  }, [events, selectedEventId, eventGroups]);
   const setOverlayBtcOn = (next: boolean | ((on: boolean) => boolean)) => {
     const value = typeof next === 'function' ? next(overlayBtcOn) : next;
     if (onChangeOverlayBtcOn) onChangeOverlayBtcOn(value);
@@ -713,7 +748,9 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
             windowMaxMs={maxMs}
             focusTimestampMs={focusTimestampMs}
             ticker={chartTicker}
-            overlayBtc={overlayToggleVisible && overlayBtcOn}
+            overlayBtc={groupTickers.length < 2 && overlayToggleVisible && overlayBtcOn}
+            groupTickers={groupTickers}
+            eventWindow={selectedEventWindow}
             showSma200={activeIndicators.sma200 && smaAvailable}
             showSma50={activeIndicators.sma50 && sma50Available}
             showEma20={activeIndicators.ema20 && emaAvailable}

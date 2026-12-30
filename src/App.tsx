@@ -1149,6 +1149,8 @@ export default function App() {
                       onChangeIndicators={handleChartIndicators}
                       ledUpToEvents={ledUpTo}
                       homeResetCount={homeResetCount}
+                      eventGroups={dataset.eventGroups ?? []}
+                      groupTickerEvents={dataset.events}
                     />
                   )}
                 </div>
@@ -1234,6 +1236,8 @@ export default function App() {
                       onChangeIndicators={handleChartIndicators}
                       ledUpToEvents={ledUpTo}
                       homeResetCount={homeResetCount}
+                      eventGroups={dataset.eventGroups ?? []}
+                      groupTickerEvents={dataset.events}
                     />
                   )}
                 </div>

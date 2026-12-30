@@ -54,6 +54,10 @@ export interface EventGroupMembership {
   id: string;
   shortText: string;
   memberIds: string[];
+  /** UTC epoch ms from `event_groups.start_at`, when the public row has one. */
+  startAtMs?: number | null;
+  /** UTC epoch ms from `event_groups.end_at`, when the public row has one. */
+  endAtMs?: number | null;
 }
 
 export type ConfidenceLevel = 'fact' | 'reported' | 'speculation';

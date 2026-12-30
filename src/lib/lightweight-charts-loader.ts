@@ -31,6 +31,7 @@ export interface LightweightChartApi {
   applyOptions: (options: Record<string, unknown>) => void;
   remove: () => void;
   timeScale: () => LightweightTimeScaleApi;
+  priceScale?: (priceScaleId: string) => { applyOptions: (options: Record<string, unknown>) => void };
   panes?: () => Array<{ setHeight?: (height: number) => void }>;
   subscribeClick: (handler: (param: LightweightClickParam) => void) => void;
   unsubscribeClick: (handler: (param: LightweightClickParam) => void) => void;
@@ -38,10 +39,16 @@ export interface LightweightChartApi {
   unsubscribeCrosshairMove: (handler: (param: LightweightClickParam) => void) => void;
 }
 
+export interface LightweightPriceLineApi {
+  applyOptions: (options: Record<string, unknown>) => void;
+}
+
 export interface LightweightSeriesApi {
   setData: (data: readonly Record<string, unknown>[]) => void;
   applyOptions: (options: Record<string, unknown>) => void;
   priceToCoordinate: (price: number) => number | null;
+  createPriceLine?: (options: Record<string, unknown>) => LightweightPriceLineApi;
+  removePriceLine?: (line: LightweightPriceLineApi) => void;
 }
 
 export interface LightweightTimeScaleApi {

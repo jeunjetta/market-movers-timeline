@@ -7,6 +7,7 @@ import {
   eventWindowPrices,
   groupChartTickers,
   groupSeriesColour,
+  groupTickerColour,
   isCryptoTicker,
 } from '../src/lib/chart-group-tickers.js';
 
@@ -156,5 +157,15 @@ describe('groupSeriesColour', () => {
     assert.equal(groupSeriesColour(0), '#60A5FA');
     assert.notEqual(groupSeriesColour(0), groupSeriesColour(1));
     assert.equal(groupSeriesColour(10), groupSeriesColour(0));
+  });
+});
+
+describe('groupTickerColour', () => {
+  it('keeps the third ticker colour when the second ticker has no line', () => {
+    const tickers = ['BTC-USD', 'ETH-USD', 'SOL-USD'];
+    assert.equal(groupTickerColour('BTC-USD', tickers), groupSeriesColour(0));
+    assert.equal(groupTickerColour('ETH-USD', tickers), groupSeriesColour(1));
+    assert.equal(groupTickerColour('SOL-USD', tickers), groupSeriesColour(2));
+    assert.notEqual(groupTickerColour('SOL-USD', tickers), groupSeriesColour(1));
   });
 });

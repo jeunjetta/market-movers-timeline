@@ -434,23 +434,35 @@ test('ledger and catalyst clicks switch the chart to the event ticker', async ({
 
   await chartSearch(page).fill('HUBG');
   const panel = page.getByTestId('event-side-panel');
-  if ((await panel.getAttribute('data-narrow')) === 'true') {
+  if (
+    (await panel.getAttribute('data-narrow')) === 'true' &&
+    (await page.getByTestId('event-panel-toggle').count()) > 0
+  ) {
     await page.getByTestId('event-panel-toggle').click();
   }
   await expect(panel.getByTestId('event-panel-row').filter({ hasText: 'Hub Group (HUBG) auditor exit' })).toBeVisible();
-  if ((await panel.getAttribute('data-narrow')) === 'true') {
+  if (
+    (await panel.getAttribute('data-narrow')) === 'true' &&
+    (await page.getByRole('button', { name: 'Close events' }).count()) > 0
+  ) {
     await page.getByRole('button', { name: 'Close events' }).click();
   }
   await page.getByRole('button', { name: 'Reset', exact: true }).click();
   await expectTicker(page, 'BTC-USD');
 
   await chartSearch(page).fill('HUBG');
-  if ((await panel.getAttribute('data-narrow')) === 'true') {
+  if (
+    (await panel.getAttribute('data-narrow')) === 'true' &&
+    (await page.getByTestId('event-panel-toggle').count()) > 0
+  ) {
     await page.getByTestId('event-panel-toggle').click();
   }
   await panel.getByTestId('event-panel-row').filter({ hasText: 'Hub Group (HUBG) auditor exit' }).click();
   await expectHubgOverlay(page);
-  if ((await panel.getAttribute('data-narrow')) === 'true') {
+  if (
+    (await panel.getAttribute('data-narrow')) === 'true' &&
+    (await page.getByRole('button', { name: 'Close events' }).count()) > 0
+  ) {
     await page.getByRole('button', { name: 'Close events' }).click();
   }
   await page.getByRole('button', { name: 'Clear chart search' }).click();

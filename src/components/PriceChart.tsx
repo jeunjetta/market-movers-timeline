@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { MarketEventNode, PricePoint } from '../types/market-graph';
-import type { MarketPricesResponse, PriceSeries } from '../types/price-series';
+import type { MarketPricesResponse } from '../types/price-series';
 import {
   barsFromColumnar,
   barsFromPricePoints,
@@ -21,6 +21,12 @@ import {
   snapMarkerTimeMs,
 } from '../lib/chart-markers';
 import { clusterChartMarkers } from '../lib/chart-marker-cluster';
+import {
+  placeStoryCallouts,
+  placeStoryFlags,
+  storyLegend,
+  type StoryFlag,
+} from '../lib/chart-story-flags';
 import { ET_ZONE, zoneLabelForRange } from '../lib/et-ticks';
 import {
   loadLightweightCharts,
@@ -33,7 +39,6 @@ import {
   DEFAULT_CHART_TICKER,
   chartAriaLabel,
   chartSeriesTitle,
-  integerPriceQueryMs,
 } from '../lib/chart-ticker';
 import { simpleMovingAverage, SMA_200_PERIOD, SMA_50_PERIOD } from '../lib/chart-sma';
 import {
@@ -50,8 +55,9 @@ import {
   chartScaleMode,
   closeAtOrBefore,
   eventWindowPrices,
-  groupSeriesColour,
+  groupTickerColour,
 } from '../lib/chart-group-tickers';
+import { marketPricesPath } from '../lib/chart-price-request';
 import type { LightweightPriceLineApi } from '../lib/lightweight-charts-loader';
 
 const DAY_MS = 86_400_000;
@@ -156,7 +162,17 @@ export interface PriceChartProps {
   groupTickers?: readonly string[];
   /** Selected event window. Start and end closes draw as price lines. */
   eventWindow?: { startMs: number; endMs?: number | null } | null;
+  /** Numbered story flags for the selected price event. Empty hides the flags and legend. */
+  storyFlags?: readonly StoryFlag[];
+  /** Event whose dot and flag flash after a list click. */
+  flashEventId?: string | null;
+  /** Double-click or double-tap on the plot returns to the landing window. */
+  onResetView?: () => void;
+  /** Flag tap selects the event and asks the list to reveal that row. */
+  onStoryFlagSelect?: (id: string) => void;
 }
+
+const NO_STORY_FLAGS: readonly StoryFlag[] = [];
 
 const NO_GROUP_TICKERS: readonly string[] = [];
 
@@ -216,25 +232,34 @@ function toUnix(ms: number): number {
   return Math.floor(ms / 1000);
 }
 
+async function fetchTickersBars(
+  tickers: readonly string[],
+  interval: '1h' | '1d',
+  fromMs: number,
+  toMs: number
+): Promise<Record<string, ChartBar[]>> {
+  const empty: Record<string, ChartBar[]> = {};
+  for (const ticker of tickers) empty[ticker] = [];
+  if (tickers.length === 0 || !(toMs > fromMs)) return empty;
+  const res = await fetch(marketPricesPath(tickers, interval, fromMs, toMs));
+  if (!res.ok) return empty;
+  const body = (await res.json()) as MarketPricesResponse;
+  const out = { ...empty };
+  for (const series of body.series) {
+    if (!tickers.includes(series.ticker)) continue;
+    out[series.ticker] = barsFromColumnar(series.t, series.c, series.v);
+  }
+  return out;
+}
+
 async function fetchTickerBars(
   ticker: string,
   interval: '1h' | '1d',
   fromMs: number,
   toMs: number
 ): Promise<ChartBar[]> {
-  if (!(toMs > fromMs)) return [];
-  const params = new URLSearchParams({
-    tickers: ticker,
-    from: integerPriceQueryMs(fromMs),
-    to: integerPriceQueryMs(toMs),
-    interval,
-  });
-  const res = await fetch(`/api/market/prices?${params.toString()}`);
-  if (!res.ok) return [];
-  const body = (await res.json()) as MarketPricesResponse;
-  const series = body.series.find((item: PriceSeries) => item.ticker === ticker);
-  if (!series) return [];
-  return barsFromColumnar(series.t, series.c, series.v);
+  const bars = await fetchTickersBars([ticker], interval, fromMs, toMs);
+  return bars[ticker] ?? [];
 }
 
 export const PriceChart: React.FC<PriceChartProps> = ({
@@ -260,6 +285,10 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   resetSignal = 0,
   groupTickers = NO_GROUP_TICKERS,
   eventWindow = null,
+  storyFlags = NO_STORY_FLAGS,
+  flashEventId = null,
+  onResetView,
+  onStoryFlagSelect,
 }) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
@@ -277,6 +306,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   const userAdjustedRef = useRef(false);
   const fittingWindowRef = useRef(false);
   const tapPointRef = useRef<{ x: number; y: number } | null>(null);
+  const lastPlotTapRef = useRef(0);
   const spanRef = useRef(Math.max(HOUR_MS, windowMaxMs - windowMinMs));
   const windowRef = useRef({ minMs: windowMinMs, maxMs: windowMaxMs });
   windowRef.current = { minMs: windowMinMs, maxMs: windowMaxMs };
@@ -319,6 +349,9 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     endX: null,
   });
   const [openClusterId, setOpenClusterId] = useState<string | null>(null);
+  const [openStoryId, setOpenStoryId] = useState<string | null>(null);
+  const [openStoryClusterId, setOpenStoryClusterId] = useState<string | null>(null);
+  const [plotSize, setPlotSize] = useState({ width: 0, height: 280 });
   useEffect(() => {
     if (!openClusterId) return;
     const onKey = (event: KeyboardEvent) => {
@@ -414,45 +447,6 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     setTapReadout(null);
   }, [ticker, groupTickers.join('|')]);
 
-  useEffect(() => {
-    if (extraGroupTickers.length === 0) {
-      setGroupHourly({});
-      setGroupDaily({});
-      return;
-    }
-    let cancelled = false;
-    const pendingHourly: Record<string, ChartBar[] | null> = {};
-    const pendingDaily: Record<string, ChartBar[] | null> = {};
-    for (const item of extraGroupTickers) {
-      pendingHourly[item] = null;
-      pendingDaily[item] = null;
-    }
-    setGroupHourly(pendingHourly);
-    setGroupDaily(pendingDaily);
-    const toMs = Math.max(windowMaxMs, windowMinMs + HOUR_MS);
-    const hourlyFrom = Math.max(windowMinMs, toMs - MAX_HOURLY_SPAN_MS);
-    const dailyFrom = Math.min(windowMinMs - DAY_MS, toMs - SMA_LOOKBACK_MS);
-    for (const item of extraGroupTickers) {
-      void fetchTickerBars(item, '1h', hourlyFrom, toMs)
-        .then((bars) => {
-          if (!cancelled) setGroupHourly((prev) => ({ ...prev, [item]: bars }));
-        })
-        .catch(() => {
-          if (!cancelled) setGroupHourly((prev) => ({ ...prev, [item]: [] }));
-        });
-      void fetchTickerBars(item, '1d', dailyFrom, toMs)
-        .then((bars) => {
-          if (!cancelled) setGroupDaily((prev) => ({ ...prev, [item]: bars }));
-        })
-        .catch(() => {
-          if (!cancelled) setGroupDaily((prev) => ({ ...prev, [item]: [] }));
-        });
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [extraGroupTickers.join('|'), windowMinMs, windowMaxMs]);
-
   const allowBtcFallback = ticker === DEFAULT_CHART_TICKER;
   const fetchedSelected = useMemo(() => {
     const fetched = selectChartBars(hourly ?? [], daily ?? [], windowMinMs, windowMaxMs);
@@ -471,6 +465,55 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     if (loadState !== 'empty' || ticker === DEFAULT_CHART_TICKER) return;
     onEmptyTickerRef.current?.(ticker);
   }, [loadState, ticker]);
+
+  useEffect(() => {
+    if (extraGroupTickers.length === 0) {
+      setGroupHourly({});
+      setGroupDaily({});
+      return;
+    }
+    // Primary hourly and daily finish before any extra ticker is requested.
+    if (hourly === null || daily === null) return;
+    let cancelled = false;
+    const pendingHourly: Record<string, ChartBar[] | null> = {};
+    const pendingDaily: Record<string, ChartBar[] | null> = {};
+    for (const item of extraGroupTickers) {
+      pendingHourly[item] = null;
+      pendingDaily[item] = null;
+    }
+    setGroupHourly(pendingHourly);
+    setGroupDaily(pendingDaily);
+    const toMs = Math.max(windowMaxMs, windowMinMs + HOUR_MS);
+    const hourlyFrom = Math.max(windowMinMs, toMs - MAX_HOURLY_SPAN_MS);
+    const dailyFrom = Math.min(windowMinMs - DAY_MS, toMs - SMA_LOOKBACK_MS);
+    void fetchTickersBars(extraGroupTickers, '1h', hourlyFrom, toMs)
+      .then(async (groupBars) => {
+        if (cancelled) return;
+        setGroupHourly(groupBars);
+        const missing = extraGroupTickers.filter((item) => (groupBars[item] ?? []).length === 0);
+        if (missing.length === 0) {
+          const settled: Record<string, ChartBar[]> = {};
+          for (const item of extraGroupTickers) settled[item] = [];
+          setGroupDaily(settled);
+          return;
+        }
+        const dailyBars = await fetchTickersBars(missing, '1d', dailyFrom, toMs);
+        if (cancelled) return;
+        const settled: Record<string, ChartBar[]> = {};
+        for (const item of extraGroupTickers) settled[item] = dailyBars[item] ?? [];
+        setGroupDaily(settled);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        const empty: Record<string, ChartBar[]> = {};
+        for (const item of extraGroupTickers) empty[item] = [];
+        setGroupHourly(empty);
+        setGroupDaily(empty);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [extraGroupTickers.join('|'), windowMinMs, windowMaxMs, hourly, daily]);
   const showLoading = loadState === 'loading';
   const showEmpty = loadState === 'empty';
   const btcOverlayBars = useMemo(() => {
@@ -542,9 +585,20 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   const seriesCount = 1 + plottedOverlays.length;
   const scaleMode = chartScaleMode(seriesCount, groupMode);
   const indexed = scaleMode === 'percent' || (!groupMode && shouldIndexOverlay(seriesCount));
-  const overlayColour = (overlayTicker: string) => {
-    const index = plottedOverlays.findIndex((overlay) => overlay.ticker === overlayTicker);
-    return groupSeriesColour(index + 1);
+  const seriesColour = (itemTicker: string) => groupTickerColour(itemTicker, groupTickers);
+  const overlayColour = (overlayTicker: string) => seriesColour(overlayTicker);
+  const extraTickerSettled = (itemTicker: string) => {
+    const hourlyBars = groupHourly[itemTicker];
+    if (hourlyBars == null) return false;
+    if (hourlyBars.length > 0) return true;
+    return groupDaily[itemTicker] != null;
+  };
+  const groupTickerPending = (itemTicker: string) =>
+    itemTicker === ticker ? loadState === 'loading' : !extraTickerSettled(itemTicker);
+  const groupTickerEmpty = (itemTicker: string) => {
+    if (groupTickerPending(itemTicker)) return false;
+    if (itemTicker === ticker) return selected.bars.length === 0;
+    return !plottedOverlays.some((overlay) => overlay.ticker === itemTicker);
   };
   const showGroupTapReadout = (timeMs: number) => {
     if (!groupMode) return;
@@ -554,7 +608,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
         : [
             {
               ticker,
-              colour: groupSeriesColour(0),
+              colour: seriesColour(ticker),
               label: formatTapValue(closeAtOrBefore(selected.bars, timeMs), indexed, selected.bars, windowMinMs),
             },
           ]),
@@ -787,7 +841,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       });
       series.applyOptions({
         title: chartSeriesTitle(ticker, indexed),
-        color: groupMode ? groupSeriesColour(0) : LINE,
+        color: groupMode ? seriesColour(ticker) : LINE,
       });
       chart.applyOptions({
         leftPriceScale: { visible: dualAxis, borderColor: CHROME_PALETTE.line },
@@ -796,7 +850,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     } catch {
       // A ticker switch remounts the chart while this update is in flight.
     }
-  }, [ready, chartEpoch, indexed, ticker, groupMode, dualAxis, hiddenTickers]);
+  }, [ready, chartEpoch, indexed, ticker, groupMode, dualAxis, hiddenTickers, groupTickers.join('|')]);
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -1203,6 +1257,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
         bands.push({ eventId: band.eventId, label: band.label, left: x0, width: x1 - x0 });
       }
       setPlaced({ markers, bands });
+      setPlotSize((prev) => (prev.width === width && prev.height === height ? prev : { width, height }));
     };
 
     const onRange = () => {
@@ -1420,8 +1475,8 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       <div
         className={`relative mx-2 mt-1 ${
           volumePoints.length > 0
-            ? 'h-[340px] sm:h-[390px] lg:h-[430px]'
-            : 'h-[280px] sm:h-[320px] lg:h-[360px]'
+            ? 'h-[40vh] min-h-[340px] sm:h-[390px] lg:h-[430px]'
+            : 'h-[40vh] min-h-[280px] sm:h-[320px] lg:h-[360px]'
         }`}
         data-min-ms={Math.round(visible.minMs)}
         data-max-ms={Math.round(visible.maxMs)}
@@ -1436,7 +1491,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
         data-series-colours={
           groupMode
             ? [
-                ...(hiddenTickers.has(ticker) ? [] : [`${ticker}:${groupSeriesColour(0)}`]),
+                ...(hiddenTickers.has(ticker) ? [] : [`${ticker}:${seriesColour(ticker)}`]),
                 ...visibleOverlays.map((overlay) => `${overlay.ticker}:${overlayColour(overlay.ticker)}`),
               ].join(',')
             : ''
@@ -1481,6 +1536,17 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           aria-labelledby={labelId}
           aria-label={ariaLabel}
           onKeyDown={onKeyDown}
+          onDoubleClick={() => onResetView?.()}
+          onPointerUp={(event) => {
+            if (event.pointerType !== 'touch' && event.pointerType !== 'pen') return;
+            const now = Date.now();
+            if (now - lastPlotTapRef.current < 320) {
+              lastPlotTapRef.current = 0;
+              onResetView?.();
+              return;
+            }
+            lastPlotTapRef.current = now;
+          }}
           onPointerMove={(event) => {
             if (event.buttons !== 0) userAdjustedRef.current = true;
           }}
@@ -1550,7 +1616,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
                 data-testid={marker.future ? 'price-chart-future-dot' : 'price-chart-dot'}
                 data-event-id={marker.eventId}
                 data-expected={marker.expected ? 'true' : 'false'}
-                className="absolute rounded-full"
+                className={`absolute rounded-full ${flashEventId === marker.eventId ? 'story-flash' : ''}`}
                 style={{
                   left: marker.x - 5,
                   top: marker.y - 5,
@@ -1592,6 +1658,9 @@ export const PriceChart: React.FC<PriceChartProps> = ({
             if (event.detail === 0) {
               const timeMs = markerTimeMs(openCluster ?? fallbackId);
               if (timeMs != null) showGroupTapReadout(timeMs);
+              if (!openCluster && storyFlags.some((flag) => flag.eventId === fallbackId)) {
+                setOpenStoryId(fallbackId);
+              }
               if (groupMode) return;
               if (openCluster) setOpenClusterId(openCluster);
               else onSelectEvent(fallbackId);
@@ -1635,6 +1704,8 @@ export const PriceChart: React.FC<PriceChartProps> = ({
             // Marker hit boxes sit on the plotted line. A phone tap there still
             // has to read each series, including when the tap opens a cluster.
             if (timeMs != null) showGroupTapReadout(timeMs);
+            const storyId = nearest && !groups.some((cluster) => cluster.id === nearest) ? nearest : fallbackId;
+            if (storyFlags.some((flag) => flag.eventId === storyId)) setOpenStoryId(storyId);
             if (groupMode) return;
             if (nearest && groups.some((cluster) => cluster.id === nearest)) {
               setOpenClusterId(nearest);
@@ -1660,7 +1731,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
                     aria-label={marker.ariaLabel}
                     aria-pressed={marker.eventId === selectedEventId}
                     onClick={(event) => resolveTap(event, marker.eventId, null)}
-                    className="absolute z-10 scroll-mt-24 rounded-full"
+                    className="absolute z-10 scroll-mt-36 rounded-full"
                     style={{ left: hit.left, top: hit.top, width: hit.size, height: hit.size }}
                   >
                     <span className="sr-only">{marker.ariaLabel}</span>
@@ -1686,7 +1757,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
                       aria-expanded={open}
                       aria-haspopup="dialog"
                       onClick={(event) => resolveTap(event, cluster.members[0]!.eventId, cluster.id)}
-                      className="absolute z-20 flex items-center justify-center rounded-full border border-brand-border bg-raised text-[10px] font-semibold tabular-nums text-ink"
+                      className="absolute z-40 flex items-center justify-center rounded-full border border-brand-border bg-raised text-[10px] font-semibold tabular-nums text-ink"
                       style={{
                         left: cluster.x - 11,
                         top: cluster.y - 11,
@@ -1745,7 +1816,179 @@ export const PriceChart: React.FC<PriceChartProps> = ({
             </>
           );
         })()}
-        {placed.markers
+        {storyFlags.length > 0
+          ? (() => {
+              const plotWidth = plotSize.width || canvasRef.current?.clientWidth || 320;
+              const plotHeight = plotSize.height || canvasRef.current?.clientHeight || 280;
+              const flagMarkers = placed.markers.flatMap((marker) => {
+                const flag = storyFlags.find((item) => item.eventId === marker.eventId);
+                return flag ? [{ flag, marker }] : [];
+              });
+              const markerClusters = clusterChartMarkers(
+                placed.markers.map((marker) => ({ ...marker, id: marker.eventId })),
+                plotWidth,
+                plotHeight
+              );
+              const occupied = markerClusters.map((cluster) => {
+                const hit = markerHitBox(cluster.x, cluster.y, plotWidth, plotHeight, MARKER_HIT_PX);
+                return { left: hit.left, top: hit.top, width: hit.size, height: hit.size };
+              });
+              const flagBoxes = placeStoryFlags({
+                flags: flagMarkers.map(({ flag, marker }) => ({ eventId: flag.eventId, x: marker.x })),
+                occupied,
+                width: plotWidth,
+                height: plotHeight,
+              });
+              const openStoryFlag = (eventId: string, timeMs: number) => {
+                setOpenStoryClusterId(null);
+                setOpenStoryId(eventId);
+                (onStoryFlagSelect ?? onSelectEvent)(eventId);
+                if (groupMode) showGroupTapReadout(timeMs);
+              };
+              return (
+                <>
+                  {flagMarkers.map(({ flag, marker }) => (
+                    <span
+                      key={`story-line-${flag.eventId}`}
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute top-0 bottom-8 z-10 border-l border-dashed ${
+                        flashEventId === flag.eventId ? 'story-flash' : ''
+                      }`}
+                      style={{ left: marker.x, borderColor: flag.colour }}
+                    />
+                  ))}
+                  {flagBoxes.map((box) => {
+                    if (box.kind === 'flag') {
+                      const item = flagMarkers.find(({ flag }) => flag.eventId === box.eventIds[0]);
+                      if (!item) return null;
+                      const { flag, marker } = item;
+                      return (
+                        <button
+                          key={`story-flag-${flag.eventId}`}
+                          type="button"
+                          data-testid="price-chart-story-flag"
+                          data-event-id={flag.eventId}
+                          data-story-number={flag.number}
+                          data-story-class={flag.classKey}
+                          aria-label={`${flag.number}. ${flag.label}${flag.expected ? ', Expected' : ''}. ${flag.classLabel}`}
+                          onClick={() => openStoryFlag(flag.eventId, marker.timeMs)}
+                          className={`pointer-events-auto absolute z-30 flex h-11 w-11 items-start justify-center ${
+                            flashEventId === flag.eventId ? 'story-flash' : ''
+                          }`}
+                          style={{ left: box.left, top: box.top }}
+                        >
+                          <span
+                            className="rounded px-1 text-[10px] font-semibold tabular-nums"
+                            style={{ color: flag.colour }}
+                          >
+                            {flag.number}
+                          </span>
+                        </button>
+                      );
+                    }
+                    const members = box.eventIds.flatMap((eventId) => {
+                      const item = flagMarkers.find(({ flag }) => flag.eventId === eventId);
+                      return item ? [item] : [];
+                    });
+                    const open = openStoryClusterId === box.id;
+                    const listWidth = Math.min(220, Math.max(140, plotWidth - 16));
+                    const listLeft = Math.max(8, Math.min(box.left, plotWidth - listWidth - 8));
+                    const listTop = Math.min(box.top + box.height + 4, Math.max(8, plotHeight - 52));
+                    return (
+                      <React.Fragment key={box.id}>
+                        <button
+                          type="button"
+                          data-testid="price-chart-story-flag-cluster"
+                          data-flag-count={members.length}
+                          aria-label={`${members.length} story flags`}
+                          aria-expanded={open}
+                          aria-haspopup="dialog"
+                          onClick={() => setOpenStoryClusterId(open ? null : box.id)}
+                          className="pointer-events-auto absolute z-30 flex h-11 w-11 items-center justify-center rounded-md border border-brand-border bg-raised text-[11px] font-semibold tabular-nums text-ink"
+                          style={{ left: box.left, top: box.top }}
+                        >
+                          +{members.length}
+                        </button>
+                        {open ? (
+                          <div
+                            role="dialog"
+                            aria-label="Story flags at this time"
+                            data-testid="price-chart-story-flag-list"
+                            className="absolute z-40 max-h-52 overflow-y-auto rounded-md border border-line bg-surface p-1 shadow-sm"
+                            style={{ left: listLeft, top: listTop, width: listWidth }}
+                          >
+                            {members.map(({ flag, marker }) => (
+                              <button
+                                key={flag.eventId}
+                                type="button"
+                                data-testid="price-chart-story-flag"
+                                data-event-id={flag.eventId}
+                                data-story-number={flag.number}
+                                data-story-class={flag.classKey}
+                                aria-label={`${flag.number}. ${flag.label}${flag.expected ? ', Expected' : ''}. ${flag.classLabel}`}
+                                className="flex min-h-11 w-full items-start rounded px-2 py-1 text-left text-[11px] text-ink"
+                                onClick={() => openStoryFlag(flag.eventId, marker.timeMs)}
+                              >
+                                <span className="mr-1 font-semibold tabular-nums" style={{ color: flag.colour }}>
+                                  {flag.number}
+                                </span>
+                                {flag.label}
+                              </button>
+                            ))}
+                          </div>
+                        ) : null}
+                      </React.Fragment>
+                    );
+                  })}
+                </>
+              );
+            })()
+          : null}
+        {storyFlags.length > 0
+          ? placeStoryCallouts({
+              flags: placed.markers.flatMap((marker) => {
+                const flag = storyFlags.find((item) => item.eventId === marker.eventId);
+                return flag ? [{ eventId: flag.eventId, x: marker.x, y: marker.y }] : [];
+              }),
+              width: plotSize.width,
+              height: plotSize.height,
+            }).map((callout) => {
+              const flag = storyFlags.find((item) => item.eventId === callout.eventId);
+              if (!flag) return null;
+              return (
+                <button
+                  key={`story-callout-${flag.eventId}`}
+                  type="button"
+                  data-testid="price-chart-story-callout"
+                  data-event-id={flag.eventId}
+                  onClick={() => {
+                    setOpenStoryId(flag.eventId);
+                    onSelectEvent(flag.eventId);
+                    if (groupMode) {
+                      const marker = placed.markers.find((item) => item.eventId === flag.eventId);
+                      if (marker) showGroupTapReadout(marker.timeMs);
+                    }
+                  }}
+                  className={`pointer-events-none absolute z-20 rounded-md border border-line bg-surface/95 px-1.5 py-1 text-left text-[10px] leading-tight text-ink ${
+                    flashEventId === flag.eventId ? 'story-flash' : ''
+                  }`}
+                  style={{
+                    left: callout.left,
+                    top: callout.top,
+                    width: callout.width,
+                    height: callout.height,
+                  }}
+                >
+                  <span className="font-semibold tabular-nums" style={{ color: flag.colour }}>
+                    {flag.number}
+                  </span>{' '}
+                  {flag.label}
+                </button>
+              );
+            })
+          : null}
+        {storyFlags.length === 0
+          ? placed.markers
           .filter((marker) => marker.eventId === selectedEventId)
           .map((marker) => {
             const width = canvasRef.current?.clientWidth ?? 320;
@@ -1767,7 +2010,8 @@ export const PriceChart: React.FC<PriceChartProps> = ({
                 {marker.label}
               </div>
             );
-          })}
+          })
+          : null}
         {showLoading ? (
           <div
             role="status"
@@ -1811,27 +2055,26 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           role="group"
           aria-label="Chart series"
         >
-          {[
-            { ticker, label: ticker === DEFAULT_CHART_TICKER ? 'BTC' : ticker, colour: groupSeriesColour(0) },
-            ...plottedOverlays.map((overlay, index) => ({
-              ticker: overlay.ticker,
-              label: overlay.label,
-              colour: groupSeriesColour(index + 1),
-            })),
-          ].map((item) => {
-            const hidden = hiddenTickers.has(item.ticker);
+          {groupTickers.map((itemTicker) => {
+            const hidden = hiddenTickers.has(itemTicker);
+            const pending = groupTickerPending(itemTicker);
+            const empty = groupTickerEmpty(itemTicker);
+            const colour = seriesColour(itemTicker);
+            const label = itemTicker === DEFAULT_CHART_TICKER ? 'BTC' : itemTicker;
             return (
               <button
-                key={item.ticker}
+                key={itemTicker}
                 type="button"
                 aria-pressed={!hidden}
-                data-testid={`price-chart-legend-${item.ticker}`}
-                data-colour={item.colour}
+                data-testid={`price-chart-legend-${itemTicker}`}
+                data-colour={colour}
+                data-loading={pending ? 'true' : 'false'}
+                data-empty={empty ? 'true' : 'false'}
                 onClick={() => {
                   setHiddenTickers((prev) => {
                     const next = new Set(prev);
-                    if (next.has(item.ticker)) next.delete(item.ticker);
-                    else next.add(item.ticker);
+                    if (next.has(itemTicker)) next.delete(itemTicker);
+                    else next.add(itemTicker);
                     return next;
                   });
                 }}
@@ -1842,14 +2085,78 @@ export const PriceChart: React.FC<PriceChartProps> = ({
                 <span
                   aria-hidden="true"
                   className="inline-block h-2 w-2 rounded-full"
-                  style={{ backgroundColor: item.colour }}
+                  style={{ backgroundColor: colour }}
                 />
-                {item.label}
+                {pending ? `${label} · Loading` : empty ? `${label} · no data` : label}
               </button>
             );
           })}
         </div>
       ) : null}
+
+      {storyFlags.length > 0 ? (
+        <div
+          className="flex flex-wrap gap-2 px-4 pt-2"
+          data-testid="price-chart-story-legend"
+          role="group"
+          aria-label="Story flags"
+        >
+          {storyLegend(storyFlags).map((item) => (
+            <button
+              key={item.classKey}
+              type="button"
+              data-testid={`price-chart-story-class-${item.classKey}`}
+              data-colour={item.colour}
+              onClick={() => {
+                const flag = storyFlags.find((entry) => entry.classKey === item.classKey);
+                if (flag) setOpenStoryId(flag.eventId);
+              }}
+              className="inline-flex min-h-11 items-center gap-2 rounded-md border border-line bg-raised px-2 text-[11px] font-medium text-ink"
+            >
+              <span
+                aria-hidden="true"
+                className="inline-block h-2 w-2 rounded-full"
+                style={{ backgroundColor: item.colour }}
+              />
+              {item.classLabel}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {(() => {
+        const openStory = storyFlags.find((flag) => flag.eventId === openStoryId);
+        if (!openStory) return null;
+        return (
+          <div
+            role="dialog"
+            aria-label="Story flag"
+            data-testid="price-chart-story"
+            className="mx-4 mt-2 rounded-md border border-line bg-surface px-3 py-2 text-[12px] text-ink"
+          >
+            <p className="font-medium leading-snug">
+              <span className="tabular-nums" style={{ color: openStory.colour }}>
+                {openStory.number}
+              </span>{' '}
+              {openStory.label}
+            </p>
+            {openStory.expected ? (
+              <p className="mt-1">
+                <ExpectedBadge />
+              </p>
+            ) : null}
+            <p className="mt-1 text-muted">{openStory.classLabel}</p>
+            <p className="mt-1 font-mono tabular-nums text-muted">{formatEasternClock(openStory.timeMs)}</p>
+            <button
+              type="button"
+              className="mt-2 min-h-11 rounded-md border border-line bg-raised px-3 text-[11px] text-ink"
+              onClick={() => setOpenStoryId(null)}
+            >
+              Close
+            </button>
+          </div>
+        );
+      })()}
 
       {tapReadout ? (
         <p

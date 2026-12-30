@@ -40,6 +40,16 @@ export function groupSeriesColour(index: number): string {
 }
 
 /**
+ * Colour for one group ticker, from its place in `groupTickers`.
+ * Primary is index 0. A ticker that later has no bars keeps this colour, so a
+ * later line does not pick up the missing ticker's chip colour.
+ */
+export function groupTickerColour(ticker: string, groupTickers: readonly string[]): string {
+  const index = groupTickers.indexOf(ticker);
+  return groupSeriesColour(index >= 0 ? index : groupTickers.length);
+}
+
+/**
  * Axis mode for the plotted series count.
  * Event-group charts keep raw prices on two axes when exactly two tickers
  * share the plot. Three or more rebase to percent. The BTC overlay still
@@ -77,6 +87,21 @@ function cryptoFillTickers(events: readonly GroupTickerEvent[]): string[] {
   return [...counts.entries()]
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .map(([ticker]) => ticker);
+}
+
+/**
+ * Extra group series wait until the reader opens the event.
+ * Landing auto-select can land on a grouped mover without fetching those series.
+ */
+export function groupTickersForChart(input: {
+  chartFollowsSelection: boolean;
+  selectedEventId: string | null;
+  events: readonly GroupTickerEvent[];
+  eventGroups: readonly EventGroupMembership[];
+  primaryTicker: string;
+}): string[] {
+  if (!input.chartFollowsSelection) return [];
+  return groupChartTickers(input);
 }
 
 /**

@@ -75,8 +75,13 @@ test('future events use a hollow marker and a future forecast shows Expected', a
   const y = Number(await forecastMarker.getAttribute('data-marker-y'));
   await tapAt(page, x, y);
   await expect(page).toHaveURL(/[?&]event=m-forecast-future(?:&|$)/);
-  await expect(timelineSection(page).getByTestId('price-chart-marker-label')).toContainText('Expected');
-  await expect(timelineSection(page).getByTestId('price-chart-marker-label')).toContainText(
+  const storyFlag = timelineSection(page).locator(
+    '[data-testid="price-chart-story-flag"][data-event-id="m-forecast-future"]'
+  );
+  await expect(storyFlag).toHaveAttribute('aria-label', /Expected/);
+  await storyFlag.click();
+  await expect(timelineSection(page).getByTestId('price-chart-story')).toContainText('Expected');
+  await expect(timelineSection(page).getByTestId('price-chart-story')).toContainText(
     'BTC close above the prior week high'
   );
 });
@@ -136,10 +141,15 @@ test('a search with no matches shows the empty state and clearing restores the l
   const panel = page.getByTestId('event-side-panel');
   if ((await panel.getAttribute('data-narrow')) === 'true') {
     const toggle = page.getByTestId('event-panel-toggle');
-    if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+    if ((await toggle.count()) > 0 && (await toggle.getAttribute('aria-expanded')) !== 'true') {
+      await toggle.click();
+    }
   }
   await expect(panel.getByText('No events match this list.')).toBeVisible();
-  if ((await panel.getAttribute('data-narrow')) === 'true') {
+  if (
+    (await panel.getAttribute('data-narrow')) === 'true' &&
+    (await page.getByRole('button', { name: 'Close events' }).count()) > 0
+  ) {
     await page.getByRole('button', { name: 'Close events' }).click();
   }
   await expect(canvas).toBeVisible();

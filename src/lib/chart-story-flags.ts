@@ -1,0 +1,309 @@
+/**
+ * Plain-language story flags for the price chart (#196).
+ * Flag text is the mover short text, verbatim. Classification comes from the
+ * latest public verification check, or from whether the start is still ahead.
+ */
+
+import { moverShortText } from './mover-text.js';
+import { showsExpectedBadge } from './v3-dataset-map.js';
+import type { EventStatus } from '../types/market-graph.js';
+
+export type StoryClassKey =
+  | 'confirmed'
+  | 'refuted'
+  | 'inconclusive'
+  | 'pending'
+  | 'unverified'
+  | 'ahead';
+
+export interface StoryFlagSource {
+  id: string;
+  title: string;
+  shortLabel?: string;
+  summary?: string;
+  timestampMs: number;
+  status: EventStatus;
+  isForecast?: boolean;
+}
+
+export interface StoryFlag {
+  eventId: string;
+  number: number;
+  label: string;
+  classKey: StoryClassKey;
+  classLabel: string;
+  colour: string;
+  timeMs: number;
+  expected: boolean;
+}
+
+export interface StoryLegendItem {
+  classKey: StoryClassKey;
+  classLabel: string;
+  colour: string;
+}
+
+export interface StoryCallout {
+  eventId: string;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** Chart colours that read on the dark plot. Green, teal, orange, and yellow stay unused. */
+export const STORY_CLASS_COLOURS: Readonly<Record<StoryClassKey, string>> = Object.freeze({
+  confirmed: '#60A5FA',
+  refuted: '#BE123C',
+  inconclusive: '#A78BFA',
+  pending: '#94A3B8',
+  unverified: '#CBD5E1',
+  ahead: '#818CF8',
+});
+
+const STORY_CLASS_LABELS: Readonly<Record<StoryClassKey, string>> = Object.freeze({
+  confirmed: 'Checked and confirmed',
+  refuted: 'Checked and not supported',
+  inconclusive: 'Checked, still unclear',
+  pending: 'Check still open',
+  unverified: 'Not checked yet',
+  ahead: 'Still ahead',
+});
+
+export const STORY_CALLOUT_WIDTH = 148;
+export const STORY_CALLOUT_HEIGHT = 44;
+/** Plot width below which callouts stay off. The desktop chart sits beside the list, so this is the plot, not the window. */
+export const STORY_NARROW_PX = 500;
+export const STORY_FLAG_CAP = 12;
+/** Tap target for a numbered flag or a merged flag chip. */
+export const STORY_FLAG_HIT_PX = 44;
+
+export interface StoryFlagPoint {
+  eventId: string;
+  x: number;
+}
+
+export interface StoryOccupiedBox {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export interface StoryFlagBox {
+  kind: 'flag' | 'cluster';
+  id: string;
+  eventIds: string[];
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export function storyClassLabel(classKey: StoryClassKey): string {
+  return STORY_CLASS_LABELS[classKey];
+}
+
+export function storyClassColour(classKey: StoryClassKey): string {
+  return STORY_CLASS_COLOURS[classKey];
+}
+
+/** Latest check, or Still ahead when an unchecked start has not happened yet. */
+export function storyClassOf(status: EventStatus, timestampMs: number, nowMs: number): StoryClassKey {
+  if (status === 'confirmed') return 'confirmed';
+  if (status === 'refuted') return 'refuted';
+  if (status === 'inconclusive') return 'inconclusive';
+  if (status === 'pending') return 'pending';
+  if (Number.isFinite(timestampMs) && Number.isFinite(nowMs) && timestampMs > nowMs) return 'ahead';
+  return 'unverified';
+}
+
+function flagFrom(event: StoryFlagSource, number: number, nowMs: number): StoryFlag | null {
+  const label = moverShortText({
+    title: event.title,
+    shortLabel: event.shortLabel ?? '',
+    summary: event.summary ?? '',
+  });
+  if (!label || !Number.isFinite(event.timestampMs)) return null;
+  const classKey = storyClassOf(event.status, event.timestampMs, nowMs);
+  return {
+    eventId: event.id,
+    number,
+    label,
+    classKey,
+    classLabel: storyClassLabel(classKey),
+    colour: storyClassColour(classKey),
+    timeMs: event.timestampMs,
+    expected: showsExpectedBadge(event.isForecast, event.timestampMs, nowMs),
+  };
+}
+
+/**
+ * Movers that tell the selected price story.
+ * A group with two or more members uses those members. Otherwise the selection
+ * and the events that led up to it.
+ */
+export function storyFlagEvents(input: {
+  selectedEventId: string | null;
+  events: readonly StoryFlagSource[];
+  groupMemberIds: readonly string[];
+  ledUpToIds: readonly string[];
+}): StoryFlagSource[] {
+  if (!input.selectedEventId) return [];
+  const byId = new Map(input.events.map((event) => [event.id, event]));
+  const selected = byId.get(input.selectedEventId);
+  if (!selected) return [];
+  const groupIds = [...new Set(input.groupMemberIds)].filter((id) => byId.has(id));
+  const ids =
+    groupIds.length >= 2 && groupIds.includes(input.selectedEventId)
+      ? groupIds
+      : [input.selectedEventId, ...input.ledUpToIds];
+  const seen = new Set<string>();
+  const picked: StoryFlagSource[] = [];
+  for (const id of ids) {
+    if (seen.has(id)) continue;
+    const event = byId.get(id);
+    if (!event) continue;
+    seen.add(id);
+    picked.push(event);
+  }
+  return picked
+    .sort((a, b) => a.timestampMs - b.timestampMs || a.id.localeCompare(b.id))
+    .slice(0, STORY_FLAG_CAP);
+}
+
+export function storyFlags(input: {
+  selectedEventId: string | null;
+  events: readonly StoryFlagSource[];
+  groupMemberIds: readonly string[];
+  ledUpToIds: readonly string[];
+  nowMs: number;
+}): StoryFlag[] {
+  return storyFlagEvents(input)
+    .map((event, index) => flagFrom(event, index + 1, input.nowMs))
+    .filter((flag): flag is StoryFlag => flag !== null);
+}
+
+export function storyLegend(flags: readonly StoryFlag[]): StoryLegendItem[] {
+  const seen = new Set<StoryClassKey>();
+  const items: StoryLegendItem[] = [];
+  for (const flag of flags) {
+    if (seen.has(flag.classKey)) continue;
+    seen.add(flag.classKey);
+    items.push({
+      classKey: flag.classKey,
+      classLabel: flag.classLabel,
+      colour: flag.colour,
+    });
+  }
+  return items;
+}
+
+function overlaps(
+  a: { left: number; top: number; width: number; height: number },
+  b: { left: number; top: number; width: number; height: number }
+): boolean {
+  return (
+    a.left < b.left + b.width &&
+    a.left + a.width > b.left &&
+    a.top < b.top + b.height &&
+    a.top + a.height > b.top
+  );
+}
+
+function clusterStoryFlagPoints(flags: readonly StoryFlagPoint[]): StoryFlagPoint[][] {
+  const sorted = flags
+    .filter((flag) => Number.isFinite(flag.x))
+    .slice()
+    .sort((a, b) => a.x - b.x || a.eventId.localeCompare(b.eventId));
+  const groups: StoryFlagPoint[][] = [];
+  for (const flag of sorted) {
+    const last = groups[groups.length - 1];
+    const previous = last?.[last.length - 1];
+    if (last && previous && flag.x - previous.x < STORY_FLAG_HIT_PX) last.push(flag);
+    else groups.push([flag]);
+  }
+  return groups;
+}
+
+function flagBoxAt(
+  group: readonly StoryFlagPoint[],
+  left: number,
+  top: number
+): StoryFlagBox {
+  const eventIds = group.map((flag) => flag.eventId);
+  const kind = eventIds.length > 1 ? 'cluster' : 'flag';
+  return {
+    kind,
+    id: kind === 'cluster' ? `story-cluster-${eventIds.join('-')}` : eventIds[0]!,
+    eventIds,
+    left,
+    top,
+    width: STORY_FLAG_HIT_PX,
+    height: STORY_FLAG_HIT_PX,
+  };
+}
+
+/**
+ * Place numbered flags so 44px tap targets do not cover each other or a marker.
+ * Flags closer than 44px merge into one chip. A chip that would cover a marker
+ * moves down to the next lane.
+ */
+export function placeStoryFlags(input: {
+  flags: readonly StoryFlagPoint[];
+  occupied: readonly StoryOccupiedBox[];
+  width: number;
+  height: number;
+}): StoryFlagBox[] {
+  if (input.width <= 0 || input.height <= 0) return [];
+  const size = STORY_FLAG_HIT_PX;
+  const maxLeft = Math.max(0, input.width - size);
+  const maxTop = Math.max(0, input.height - size);
+  const placed: StoryFlagBox[] = [];
+  for (const group of clusterStoryFlagPoints(input.flags)) {
+    const centre = group.reduce((sum, flag) => sum + flag.x, 0) / group.length;
+    const left = Math.max(0, Math.min(centre - size / 2, maxLeft));
+    let chosen: StoryFlagBox | null = null;
+    for (let top = 2; top <= maxTop; top += size) {
+      const box = flagBoxAt(group, left, top);
+      const blocked = [...input.occupied, ...placed].some((other) => overlaps(box, other));
+      if (!blocked) {
+        chosen = box;
+        break;
+      }
+    }
+    placed.push(chosen ?? flagBoxAt(group, left, Math.min(2, maxTop)));
+  }
+  return placed;
+}
+
+/**
+ * Place short callouts beside flags. Narrow charts keep the numbered flags only,
+ * so the story opens on tap instead of crowding the plot.
+ */
+export function placeStoryCallouts(input: {
+  flags: readonly { eventId: string; x: number; y: number }[];
+  width: number;
+  height: number;
+}): StoryCallout[] {
+  if (input.width < STORY_NARROW_PX || input.width <= 0 || input.height <= 0) return [];
+  const placed: StoryCallout[] = [];
+  const width = Math.min(STORY_CALLOUT_WIDTH, Math.max(96, input.width - 16));
+  const height = STORY_CALLOUT_HEIGHT;
+  for (const flag of input.flags) {
+    const left = Math.max(8, Math.min(flag.x - width / 2, input.width - width - 8));
+    const above = flag.y - height - 18;
+    const below = flag.y + 18;
+    const candidates = flag.y > input.height * 0.45 ? [above, below] : [below, above];
+    let chosen: StoryCallout | null = null;
+    for (const top of candidates) {
+      if (top < 4 || top + height > input.height - 4) continue;
+      const box = { eventId: flag.eventId, left, top, width, height };
+      if (placed.some((other) => overlaps(box, other))) continue;
+      chosen = box;
+      break;
+    }
+    if (chosen) placed.push(chosen);
+  }
+  return placed;
+}

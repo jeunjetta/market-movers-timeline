@@ -19,7 +19,14 @@ export const NonProdDbBanner: React.FC = () => {
 
   const loadHealth = useCallback(async () => {
     try {
-      const res = await fetch('/api/health', { cache: 'no-store' });
+      const live = await fetch('/api/health', { cache: 'no-store' });
+      const liveness = (await live.json()) as HealthBannerPayload;
+      const environment = (liveness.environment ?? '').trim().toLowerCase();
+      if (!environment || environment === 'prod' || environment === 'production') {
+        setBanner(null);
+        return;
+      }
+      const res = await fetch('/api/health?deep=1', { cache: 'no-store' });
       const data = (await res.json()) as HealthBannerPayload;
       setBanner(deriveNonProdDbBanner(data));
     } catch {

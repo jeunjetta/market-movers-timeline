@@ -23,7 +23,14 @@ describe('cold start without a v3 database', () => {
     assert.ok(address && typeof address === 'object');
     const base = `http://127.0.0.1:${address.port}`;
 
-    const healthRes = await fetch(`${base}/api/health`);
+    const liveRes = await fetch(`${base}/api/health`);
+    assert.equal(liveRes.status, 200);
+    const live = (await liveRes.json()) as { ok: boolean; status: string; buildVersion: string };
+    assert.equal(live.ok, true);
+    assert.equal(live.status, 'ok');
+    assert.match(live.buildVersion, /^v\d+\.\d+\.\d+/);
+
+    const healthRes = await fetch(`${base}/api/health?deep=1`);
     assert.equal(healthRes.status, 503);
     const health = (await healthRes.json()) as {
       ok: boolean;

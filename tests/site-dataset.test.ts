@@ -234,7 +234,14 @@ describe('v3 site dataset', () => {
     );
     assert.equal(graph.events.length < 100, true);
 
-    const healthRes = await fetch(`${base}/api/health`);
+    const liveRes = await fetch(`${base}/api/health`);
+    assert.equal(liveRes.status, 200);
+    const live = (await liveRes.json()) as { ok: boolean; status: string; marketEventsCount?: number };
+    assert.equal(live.ok, true);
+    assert.equal(live.status, 'ok');
+    assert.equal(live.marketEventsCount, undefined);
+
+    const healthRes = await fetch(`${base}/api/health?deep=1`);
     assert.equal(healthRes.status, 200);
     const health = (await healthRes.json()) as {
       ok: boolean;
@@ -249,7 +256,7 @@ describe('v3 site dataset', () => {
     assert.equal(health.datasetSource, 'v3');
     assert.equal(health.db?.connected, true);
 
-    const headed = await fetch(`${base}/api/health`, { method: 'HEAD' });
+    const headed = await fetch(`${base}/api/health?deep=1`, { method: 'HEAD' });
     assert.equal(headed.status, 200);
     assert.equal(await headed.text(), '');
 
@@ -363,7 +370,9 @@ describe('v3 site dataset', () => {
     const stream = await fetch(`${base}/api/market/stream`);
     assert.equal(stream.status, 503);
 
-    const healthRes = await fetch(`${base}/api/health`);
+    const liveRes = await fetch(`${base}/api/health`);
+    assert.equal(liveRes.status, 200);
+    const healthRes = await fetch(`${base}/api/health?deep=1`);
     assert.equal(healthRes.status, 503);
     const healthRaw = await healthRes.text();
     assert.equal(healthRaw.includes('MOTHERDUCK'), false);
@@ -384,7 +393,7 @@ describe('v3 site dataset', () => {
     assert.equal(health.meta, undefined);
     assert.equal(health.db?.connected, false);
 
-    const headed = await fetch(`${base}/api/health`, { method: 'HEAD' });
+    const headed = await fetch(`${base}/api/health?deep=1`, { method: 'HEAD' });
     assert.equal(headed.status, 503);
     assert.equal(await headed.text(), '');
   });
@@ -405,7 +414,9 @@ describe('v3 site dataset', () => {
     assert.ok(address && typeof address === 'object');
     const graph = await fetch(`http://127.0.0.1:${address.port}/api/market/graph`);
     assert.equal(graph.status, 503);
-    const healthRes = await fetch(`http://127.0.0.1:${address.port}/api/health`);
+    const liveRes = await fetch(`http://127.0.0.1:${address.port}/api/health`);
+    assert.equal(liveRes.status, 200);
+    const healthRes = await fetch(`http://127.0.0.1:${address.port}/api/health?deep=1`);
     assert.equal(healthRes.status, 503);
     const health = (await healthRes.json()) as {
       ok: boolean;
@@ -420,7 +431,7 @@ describe('v3 site dataset', () => {
     assert.equal(health.datasetSource, 'v3');
     assert.equal(health.db?.connected, false);
 
-    const headed = await fetch(`http://127.0.0.1:${address.port}/api/health`, { method: 'HEAD' });
+    const headed = await fetch(`http://127.0.0.1:${address.port}/api/health?deep=1`, { method: 'HEAD' });
     assert.equal(headed.status, 503);
     assert.equal(await headed.text(), '');
   });

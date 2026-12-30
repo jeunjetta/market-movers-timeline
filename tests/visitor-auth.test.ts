@@ -337,7 +337,16 @@ describe('visitor auth HTTP API', () => {
     process.env.CLERK_SECRET_KEY = `sk_test_${SECRET_MARKER}`;
     process.env.VITE_CLERK_PUBLISHABLE_KEY = 'pk_test_public_key';
     try {
-      const healthRes = await fetch(`${base}/api/health`);
+      const liveRes = await fetch(`${base}/api/health`);
+      const liveRaw = await liveRes.text();
+      assert.equal(liveRes.status, 200);
+      assert.equal(liveRaw.includes(SECRET_MARKER), false);
+      assert.equal(liveRaw.includes('sk_test_'), false);
+      const live = JSON.parse(liveRaw) as { ok: boolean; authConfigured?: boolean };
+      assert.equal(live.ok, true);
+      assert.equal(live.authConfigured, undefined);
+
+      const healthRes = await fetch(`${base}/api/health?deep=1`);
       const healthRaw = await healthRes.text();
       assert.equal(healthRes.status, 200);
       assert.equal(healthRaw.includes(SECRET_MARKER), false);
@@ -363,7 +372,7 @@ describe('visitor auth HTTP API', () => {
       delete process.env.VITE_CLERK_PUBLISHABLE_KEY;
     }
 
-    const closed = (await (await fetch(`${base}/api/health`)).json()) as { authConfigured: boolean };
+    const closed = (await (await fetch(`${base}/api/health?deep=1`)).json()) as { authConfigured: boolean };
     assert.equal(closed.authConfigured, false);
     const config = (await (await fetch(`${base}/api/auth/config`)).json()) as { publishableKey: string | null };
     assert.equal(config.publishableKey, null);

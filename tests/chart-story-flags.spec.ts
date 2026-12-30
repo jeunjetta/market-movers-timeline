@@ -217,6 +217,43 @@ test('Escape closes an expanded story-flag chip', async ({ page }) => {
   await expect(cluster).toBeFocused();
 });
 
+test('Escape closes Filters first when a story and Filters are both open', async ({ page }) => {
+  await page.goto('/?event=m-edge-story');
+  await expect(page.getByTestId('price-chart')).toBeVisible();
+  await expect(chartCanvas(page)).toHaveAttribute('data-load-state', 'ready');
+  const flag = page.locator('[data-testid="price-chart-story-flag"][data-event-id="m-edge-story"]');
+  await expect(flag).toBeVisible();
+  await flag.click();
+  const story = page.getByTestId('price-chart-story');
+  await expect(story).toBeVisible();
+  await page.getByRole('button', { name: 'Filters ▾', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Filters' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Filters' })).toHaveCount(0);
+  await expect(story).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('price-chart-story')).toHaveCount(0);
+});
+
+test('Escape closes a story first when Filters was opened before the story', async ({ page }) => {
+  await page.goto('/?event=m-edge-story');
+  await expect(page.getByTestId('price-chart')).toBeVisible();
+  await expect(chartCanvas(page)).toHaveAttribute('data-load-state', 'ready');
+  await page.getByRole('button', { name: 'Filters ▾', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Filters' })).toBeVisible();
+  const flag = page.locator('[data-testid="price-chart-story-flag"][data-event-id="m-edge-story"]');
+  await expect(flag).toBeVisible();
+  await flag.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('price-chart-story')).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Filters' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('price-chart-story')).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Filters' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Filters' })).toHaveCount(0);
+});
+
 test('Escape closes a story opened from the keyboard and returns focus to the flag', async ({
   page,
 }) => {

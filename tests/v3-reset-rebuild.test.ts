@@ -1155,6 +1155,7 @@ describe('Metsuke QC: visitor INSERT and submitter_email', () => {
     try {
       const publicPaths = [
         '/api/health',
+        '/api/health?deep=1',
         '/api/auth/config',
         '/api/v2/movers',
         '/api/market/graph',

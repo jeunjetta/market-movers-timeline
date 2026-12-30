@@ -5,9 +5,9 @@ Snapshot for the next agent or reviewer. GitHub `main` is the source of truth. T
 ## Live site and data
 
 - Public site: https://marketmoverstimeline.com/
-- Health: https://marketmoverstimeline.com/api/health
+- Health: https://marketmoverstimeline.com/api/health (liveness). Dataset counts: https://marketmoverstimeline.com/api/health?deep=1
 - Dataset: `datasetSource` is `v3`. MotherDuck database `market-movers-db`.
-- Counts from `/api/health` on 24 Dec 2026: 267 movers, 267 verified, 255 price moves, 22 event groups, 228 actors, 435 sources, 1547 edges. `price_bars` held 7814 closed bars. Live build `v1.0.0+00080-vkt`.
+- Counts from `/api/health?deep=1` on 24 Dec 2026: 267 movers, 267 verified, 255 price moves, 22 event groups, 228 actors, 435 sources, 1547 edges. `price_bars` held 7814 closed bars. Live build `v1.0.0+00080-vkt`.
 - Public reads keep only `staging IS NULL` and hide an edge whose other end is not live.
 - Times in the API stay UTC ISO. Charts, axes, event times, and timestamps shown to readers use US Eastern, with `ET` next to the time.
 - Privacy (P0, #1): Karin's trades, holdings, stop levels, and personal coin positions must never appear on the public site, in published sheets, or in any file served from it.

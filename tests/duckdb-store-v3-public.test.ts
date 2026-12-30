@@ -295,7 +295,7 @@ describe('public v3 live-row reads', () => {
     assert.equal(moversBody.includes('submitter_email'), false);
     assert.equal(moversBody.includes('visitor@example.com'), false);
 
-    const healthBody = await (await fetch(`${base}/api/health`)).text();
+    const healthBody = await (await fetch(`${base}/api/health?deep=1`)).text();
     const health = JSON.parse(healthBody) as {
       db: { counts?: { movers?: number; verified?: number; edges?: number; links?: number } };
     };

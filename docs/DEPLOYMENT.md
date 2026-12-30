@@ -43,7 +43,7 @@ Choose the workflow based on whether you are **only updating market data** or **
 The public site no longer boots from `data/market_graph.json`. Published events come from the v3 database. Use Option A5 to reload the sheet.
 
 ### Option A4 — Retired v2 sheet import
-`npm run import:v2` and `POST /api/v2/import` are removed (#123). `GET /api/v2/movers` and `POST /api/v2/import` return HTTP 404. Reload the seven public tabs with `npm run reset:v3` (Option A5). After a successful v3 read, `GET /api/health` includes `db.counts`.
+`npm run import:v2` and `POST /api/v2/import` are removed (#123). `GET /api/v2/movers` and `POST /api/v2/import` return HTTP 404. Reload the seven public tabs with `npm run reset:v3` (Option A5). After a successful v3 read, `GET /api/health?deep=1` includes `db.counts`.
 
 ### Option A5 — v3 reset-and-rebuild (`npm run reset:v3`)
 
@@ -108,7 +108,7 @@ npm run db:clones -- --prune --older-than 14 --dry-run
 npm run db:clones -- --prune --keep 5
 ```
 
-- Test bots should run `npm run db:clone -- --tag test`, point `MOTHERDUCK_DB` at the printed clone name, and record both `environment` and `db.database` from `GET /api/health` in test reports so developers can reproduce bugs against the exact snapshot.
+- Test bots should run `npm run db:clone -- --tag test`, point `MOTHERDUCK_DB` at the printed clone name, and record `environment` from `GET /api/health` plus `db.database` from `GET /api/health?deep=1` in test reports so developers can reproduce bugs against the exact snapshot.
 - If `MOTHERDUCK_TOKEN` is set in non-prod without `MOTHERDUCK_DB` or `DUCKDB_PATH`, startup auto-selects the newest timestamped clone (or falls back to `:memory:`), logs a warning, and shows a dismissible non-prod banner with a 1-click **Copy `MOTHERDUCK_DB=<name>`** button.
 - `market-movers-db` and `*_backup_*` databases are never overwritten or deleted by `db:clone` or `db:clones`.
 
@@ -122,7 +122,7 @@ In the [Clerk dashboard](https://dashboard.clerk.com), enable Google, GitHub, an
 | --- | --- | --- |
 | `VITE_CLERK_PUBLISHABLE_KEY` | Build env and/or Cloud Run runtime env | Public `pk_…` key. Vite inlines it when it is present at `npm run build`. If the image was built without it, set it on the Cloud Run service; the browser reads `GET /api/auth/config`. |
 | `CLERK_PUBLISHABLE_KEY` | Cloud Run runtime env (optional) | Same public key, used only when the Vite variable is unset. |
-| `CLERK_SECRET_KEY` | Secret Manager → Cloud Run | Server-only `sk_…` key. Never commit it, pass it with `--set-env-vars`, log it, or return it. `/api/health` exposes only `authConfigured: true/false`. |
+| `CLERK_SECRET_KEY` | Secret Manager → Cloud Run | Server-only `sk_…` key. Never commit it, pass it with `--set-env-vars`, log it, or return it. `/api/health?deep=1` exposes only `authConfigured: true/false`. |
 
 ```bash
 gcloud run deploy <YOUR_SERVICE_NAME> \
@@ -150,7 +150,8 @@ npm run build
 ```
 - Confirm `npm run build` succeeds cleanly (produces `dist/`).
 - Spot-check locally via `npm run dev` on port `3000`:
-  - `GET /api/health` returns HTTP 200 with `ok: true`, `datasetSource: "v3"`, and the expected `marketEventsCount`. A failed v3 read returns HTTP 503 with `ok: false` and `status: degraded`.
+  - `GET /api/health` returns HTTP 200 with `ok: true`, `status: "ok"`, `environment`, and `buildVersion`. It does not read the v3 dataset or MotherDuck.
+  - `GET /api/health?deep=1` returns HTTP 200 with `ok: true`, `datasetSource: "v3"`, and the expected `marketEventsCount`. A failed v3 read returns HTTP 503 with `ok: false` and `status: degraded`.
   - Chart, Search + `Zoom`, `Reset`, Network Graph modes, and `+ Add Event` all work cleanly.
 
 ### 2. Deploy to Cloud Run
@@ -174,14 +175,15 @@ gcloud run deploy <YOUR_SERVICE_NAME> \
 *(Never commit `.env` or API keys to Git.)*
 
 ### 3. Post-Deploy Smoke Check
-1. Open `https://<your-custom-domain>/api/health` — verify HTTP 200, `ok: true`, `datasetSource: "v3"`, `hasApiKey: true`, and `marketEventsCount > 0`. A failed v3 read returns HTTP 503 with `ok: false` and `status: degraded`.
-2. Open the app in a browser (and on tablet/mobile) and verify:
+1. Open `https://<your-custom-domain>/api/health` — verify HTTP 200, `ok: true`, `status: "ok"`, `environment`, and `buildVersion`. This liveness check does not read the v3 dataset or MotherDuck.
+2. Open `https://<your-custom-domain>/api/health?deep=1` — verify HTTP 200, `ok: true`, `datasetSource: "v3"`, `hasApiKey: true`, and `marketEventsCount > 0`. A failed v3 read returns HTTP 503 with `ok: false` and `status: degraded`. Metsuke post-deploy smoke checks and reload checks read these dataset-count fields.
+3. Open the app in a browser (and on tablet/mobile) and verify:
    - Live Coinbase BTC curve renders full-width on load (`Real Coinbase candles (...)`).
    - Filtering + **Zoom** + **Reset** works cleanly.
    - Published events come from the v3 database. A sheet reload uses `npm run reset:v3` after Karin says go.
-3. Open `https://<your-custom-domain>/api/health` and check the `db` block (DuckDB / MotherDuck price-bar store, issue #47):
+4. Open `https://<your-custom-domain>/api/health?deep=1` and check the `db` block (DuckDB / MotherDuck price-bar store, issue #47):
    - `db.backend` is `motherduck` when `MOTHERDUCK_TOKEN` is mounted from Secret Manager (`duckdb-memory` / `duckdb-local` otherwise) and `db.connected` is `true`.
    - `db.barCount` grows after `/api/market/prices` requests; `db.error` appears only when `connected` is `false` and never contains the token. A failed connection never takes the site down: prices keep working from the in-memory cache and the connection is retried after about a minute.
    - The first MotherDuck connection after a cold start downloads the `motherduck` DuckDB extension (needs outbound internet from Cloud Run). The `Dockerfile` uses `node:22-bookworm-slim` (glibc), which `@duckdb/node-api` supports natively.
-   - When the v3 read succeeds, `db.counts` lists live row counts for `movers`, `verified`, `price_move`, `event_groups`, `actors`, `edges`, and `sources`. A failed count query leaves the rest of `/api/health` intact.
+   - When the v3 read succeeds, `db.counts` lists live row counts for `movers`, `verified`, `price_move`, `event_groups`, `actors`, `edges`, and `sources`. A failed count query leaves the rest of `/api/health?deep=1` intact.
    - `POST /api/v2/import` returns HTTP 404.

@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
+import { pushEscapeLayer } from '../lib/escape-layers';
 import { CATEGORY_GROUPS } from '../types/market-graph';
 
 export type RangeFilter = 'all' | 'occurred' | 'upcoming';
@@ -38,20 +39,17 @@ export const ChartFiltersMenu: React.FC<ChartFiltersMenuProps> = ({
   useEffect(() => {
     if (!open) return;
     firstFieldRef.current?.focus();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
+    const popEscape = pushEscapeLayer('filters', () => {
       setOpen(false);
       buttonRef.current?.focus();
-    };
+    });
     const onPointerDown = (event: PointerEvent) => {
       if (rootRef.current?.contains(event.target as Node)) return;
       setOpen(false);
     };
-    document.addEventListener('keydown', onKeyDown);
     document.addEventListener('pointerdown', onPointerDown);
     return () => {
-      document.removeEventListener('keydown', onKeyDown);
+      popEscape();
       document.removeEventListener('pointerdown', onPointerDown);
     };
   }, [open]);

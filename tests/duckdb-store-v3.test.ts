@@ -168,13 +168,13 @@ describe('DuckDbStore on a v3 schema', () => {
     assert.equal(String(created.getRowObjectsJS()[0]?.created_by), PENDING_SUBMISSION_CREATED_BY);
   });
 
-  it('reports v3 counts on GET /api/health without a links field', async () => {
+  it('reports v3 counts on GET /api/health?deep=1 without a links field', async () => {
     const { store } = await v3MemoryStore();
     const server = createAskHttpServer({ dbStore: store });
     servers.push(server);
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const port = (server.address() as { port: number }).port;
-    const body = (await (await fetch(`http://127.0.0.1:${port}/api/health`)).json()) as {
+    const body = (await (await fetch(`http://127.0.0.1:${port}/api/health?deep=1`)).json()) as {
       db: { connected: boolean; counts?: { links?: number; edges?: number; movers?: number } };
     };
     assert.equal(body.db.connected, true);

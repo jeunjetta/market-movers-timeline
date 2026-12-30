@@ -46,6 +46,13 @@ import { MARKER_HIT_PX, clampMarkerY, markerHitBox, markerHitBoxes, markerIsOnPl
 import { formatEasternClock } from '../lib/time-format';
 import { ExpectedBadge } from './ExpectedBadge';
 import { chartPriceLoadState } from '../lib/chart-price-load';
+import {
+  chartScaleMode,
+  closeAtOrBefore,
+  eventWindowPrices,
+  groupSeriesColour,
+} from '../lib/chart-group-tickers';
+import type { LightweightPriceLineApi } from '../lib/lightweight-charts-loader';
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -63,6 +70,26 @@ const CAUSE_MARKER = '#93C5FD';
 const FUTURE_MARKER = '#93C5FD';
 const BAND_FILL = 'rgba(45, 212, 191, 0.18)';
 const CARRY_LINE = '#93C5FD';
+
+function formatTapValue(
+  price: number | null,
+  indexed: boolean,
+  bars: readonly { tsMs: number; close: number }[],
+  windowMinMs: number
+): string {
+  if (price === null) return '—';
+  if (!indexed) {
+    const digits = Math.abs(price) >= 1000 ? 0 : 2;
+    return `$${price.toLocaleString('en-US', {
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    })}`;
+  }
+  const start = closeAtOrBefore(bars, windowMinMs) ?? bars[0]?.close ?? null;
+  if (start === null || start === 0) return '—';
+  const pct = (price / start - 1) * 100;
+  return `${pct > 0 ? '+' : ''}${pct.toFixed(1)}%`;
+}
 
 function chartPriceFormatter(indexed: boolean): (price: number) => string {
   return (price: number) => {
@@ -122,7 +149,16 @@ export interface PriceChartProps {
   nowMs?: number;
   /** Incrementing signal that resets manual pan/zoom back to the landing window. */
   resetSignal?: number;
+  /**
+   * Tickers for the selected event group, primary first. Two tickers keep
+   * separate price axes; three or more share a percent axis. Empty on landing.
+   */
+  groupTickers?: readonly string[];
+  /** Selected event window. Start and end closes draw as price lines. */
+  eventWindow?: { startMs: number; endMs?: number | null } | null;
 }
+
+const NO_GROUP_TICKERS: readonly string[] = [];
 
 /** Stable default so an omitted overlays prop does not rebuild the BTC overlay every render. */
 const NO_OVERLAYS: readonly OverlaySeries[] = [];
@@ -222,6 +258,8 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   linkedCauseIds,
   nowMs = Date.now(),
   resetSignal = 0,
+  groupTickers = NO_GROUP_TICKERS,
+  eventWindow = null,
 }) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
@@ -233,6 +271,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   const volumeSeriesRef = useRef<LightweightSeriesApi | null>(null);
   const carrySeriesRef = useRef<LightweightSeriesApi | null>(null);
   const overlaySeriesRef = useRef<LightweightSeriesApi[]>([]);
+  const priceLinesRef = useRef<LightweightPriceLineApi[]>([]);
   const markersRef = useRef<LightweightMarkersApi | null>(null);
   const markerPayloadRef = useRef<readonly Record<string, unknown>[]>([]);
   const userAdjustedRef = useRef(false);
@@ -255,6 +294,13 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   const [daily, setDaily] = useState<ChartBar[] | null>(null);
   const [btcHourly, setBtcHourly] = useState<ChartBar[] | null>(null);
   const [btcDaily, setBtcDaily] = useState<ChartBar[] | null>(null);
+  const [groupHourly, setGroupHourly] = useState<Record<string, ChartBar[] | null>>({});
+  const [groupDaily, setGroupDaily] = useState<Record<string, ChartBar[] | null>>({});
+  const [hiddenTickers, setHiddenTickers] = useState<ReadonlySet<string>>(new Set());
+  const [tapReadout, setTapReadout] = useState<{
+    time: string;
+    rows: { ticker: string; label: string; colour: string }[];
+  } | null>(null);
   const [ready, setReady] = useState(false);
   // Bumps on every chart create so data effects rebind even when `ready` stays true.
   const [chartEpoch, setChartEpoch] = useState(0);
@@ -268,6 +314,10 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     bands: [],
   });
   const [todayX, setTodayX] = useState<number | null>(null);
+  const [windowMarks, setWindowMarks] = useState<{ startX: number | null; endX: number | null }>({
+    startX: null,
+    endX: null,
+  });
   const [openClusterId, setOpenClusterId] = useState<string | null>(null);
   useEffect(() => {
     if (!openClusterId) return;
@@ -322,7 +372,12 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     };
   }, [ticker, windowMinMs, windowMaxMs]);
 
-  const overlayWanted = overlayBtc && ticker !== DEFAULT_CHART_TICKER;
+  const groupMode = groupTickers.length >= 2;
+  const extraGroupTickers = useMemo(
+    () => groupTickers.filter((item) => item !== ticker),
+    [groupTickers, ticker]
+  );
+  const overlayWanted = !groupMode && overlayBtc && ticker !== DEFAULT_CHART_TICKER;
   useEffect(() => {
     if (!overlayWanted) {
       setBtcHourly(null);
@@ -354,6 +409,50 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     };
   }, [overlayWanted, windowMinMs, windowMaxMs]);
 
+  useEffect(() => {
+    setHiddenTickers(new Set());
+    setTapReadout(null);
+  }, [ticker, groupTickers.join('|')]);
+
+  useEffect(() => {
+    if (extraGroupTickers.length === 0) {
+      setGroupHourly({});
+      setGroupDaily({});
+      return;
+    }
+    let cancelled = false;
+    const pendingHourly: Record<string, ChartBar[] | null> = {};
+    const pendingDaily: Record<string, ChartBar[] | null> = {};
+    for (const item of extraGroupTickers) {
+      pendingHourly[item] = null;
+      pendingDaily[item] = null;
+    }
+    setGroupHourly(pendingHourly);
+    setGroupDaily(pendingDaily);
+    const toMs = Math.max(windowMaxMs, windowMinMs + HOUR_MS);
+    const hourlyFrom = Math.max(windowMinMs, toMs - MAX_HOURLY_SPAN_MS);
+    const dailyFrom = Math.min(windowMinMs - DAY_MS, toMs - SMA_LOOKBACK_MS);
+    for (const item of extraGroupTickers) {
+      void fetchTickerBars(item, '1h', hourlyFrom, toMs)
+        .then((bars) => {
+          if (!cancelled) setGroupHourly((prev) => ({ ...prev, [item]: bars }));
+        })
+        .catch(() => {
+          if (!cancelled) setGroupHourly((prev) => ({ ...prev, [item]: [] }));
+        });
+      void fetchTickerBars(item, '1d', dailyFrom, toMs)
+        .then((bars) => {
+          if (!cancelled) setGroupDaily((prev) => ({ ...prev, [item]: bars }));
+        })
+        .catch(() => {
+          if (!cancelled) setGroupDaily((prev) => ({ ...prev, [item]: [] }));
+        });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [extraGroupTickers.join('|'), windowMinMs, windowMaxMs]);
+
   const allowBtcFallback = ticker === DEFAULT_CHART_TICKER;
   const fetchedSelected = useMemo(() => {
     const fetched = selectChartBars(hourly ?? [], daily ?? [], windowMinMs, windowMaxMs);
@@ -382,11 +481,39 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   }, [overlayWanted, btcHourly, btcDaily, fallbackPrices, windowMinMs, windowMaxMs]);
   const plottedOverlays = useMemo(() => {
     const extra = [...overlays];
+    if (groupMode) {
+      for (const item of extraGroupTickers) {
+        const hourly = groupHourly[item];
+        const daily = groupDaily[item];
+        if (hourly === undefined && daily === undefined) continue;
+        if (hourly === null && daily === null) continue;
+        const fetched = selectChartBars(hourly ?? [], daily ?? [], windowMinMs, windowMaxMs);
+        const bars = barsThroughNow(fetched.bars, nowMs);
+        if (bars.length === 0) continue;
+        extra.push({ ticker: item, label: item === DEFAULT_CHART_TICKER ? 'BTC' : item, bars });
+      }
+      return extra;
+    }
     if (overlayWanted && btcOverlayBars.length > 0) {
       extra.unshift({ ticker: DEFAULT_CHART_TICKER, label: 'BTC', bars: btcOverlayBars });
     }
     return extra;
-  }, [overlays, overlayWanted, btcOverlayBars]);
+  }, [
+    overlays,
+    groupMode,
+    extraGroupTickers,
+    groupHourly,
+    groupDaily,
+    overlayWanted,
+    btcOverlayBars,
+    windowMinMs,
+    windowMaxMs,
+    nowMs,
+  ]);
+  const visibleOverlays = useMemo(
+    () => plottedOverlays.filter((overlay) => !hiddenTickers.has(overlay.ticker)),
+    [plottedOverlays, hiddenTickers]
+  );
   const smaPoints = useMemo(() => {
     if (!showSma200 || !daily) return [];
     return simpleMovingAverage(daily, SMA_200_PERIOD);
@@ -412,7 +539,10 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     onVolumeAvailableRef.current?.(volumeToggleAvailable(hourly, daily, selected.bars));
   }, [hourly, daily, selected.bars]);
 
-  const indexed = shouldIndexOverlay(1 + plottedOverlays.length);
+  const seriesCount = 1 + plottedOverlays.length;
+  const scaleMode = chartScaleMode(seriesCount, groupMode);
+  const indexed = scaleMode === 'percent' || (!groupMode && shouldIndexOverlay(seriesCount));
+  const dualAxis = scaleMode === 'dual';
   indexedRef.current = indexed;
   const mainPercent = useMemo(() => {
     if (!indexed) return [];
@@ -535,6 +665,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
             horzLines: { color: CHROME_PALETTE.line },
           },
           rightPriceScale: { borderColor: CHROME_PALETTE.line },
+          leftPriceScale: { visible: false, borderColor: CHROME_PALETTE.line },
           timeScale: {
             borderColor: CHROME_PALETTE.line,
             timeVisible: true,
@@ -612,6 +743,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       volumeSeriesRef.current = null;
       carrySeriesRef.current = null;
       overlaySeriesRef.current = [];
+      priceLinesRef.current = [];
       chart?.remove();
       chartRef.current = null;
       setReady(false);
@@ -629,11 +761,18 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           priceFormatter: chartPriceFormatter(indexed),
         },
       });
-      series.applyOptions({ title: chartSeriesTitle(ticker, indexed) });
+      series.applyOptions({
+        title: chartSeriesTitle(ticker, indexed),
+        color: groupMode ? groupSeriesColour(0) : LINE,
+      });
+      chart.applyOptions({
+        leftPriceScale: { visible: dualAxis, borderColor: CHROME_PALETTE.line },
+      });
+      series.applyOptions({ visible: !hiddenTickers.has(ticker) });
     } catch {
       // A ticker switch remounts the chart while this update is in flight.
     }
-  }, [ready, chartEpoch, indexed, ticker]);
+  }, [ready, chartEpoch, indexed, ticker, groupMode, dualAxis, hiddenTickers]);
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -731,25 +870,31 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       if (cancelled || chartRef.current !== chart) return;
       try {
         clearOverlaySeries();
-        if (!indexed) {
+        if (!indexed && !dualAxis) {
           applySeriesMarkers();
           return;
         }
-        plottedOverlays.forEach((overlay, index) => {
+        visibleOverlays.forEach((overlay, index) => {
           if (cancelled || chartRef.current !== chart) return;
-          const rebased = rebaseSeriesToPercentChange(
-            { t: overlay.bars.map((bar) => bar.tsMs), c: overlay.bars.map((bar) => bar.close) },
-            windowMinMs,
-            windowMaxMs
-          );
+          const colour = groupMode ? groupSeriesColour(index + 1) : index === 0 ? TEAL : CHROME_PALETTE.muted;
           const line = chart.addSeries(lib.LineSeries, {
-            color: index === 0 ? TEAL : CHROME_PALETTE.muted,
+            color: colour,
             lineWidth: 2,
             priceLineVisible: false,
-            lastValueVisible: false,
+            lastValueVisible: dualAxis,
             title: overlay.label,
+            priceScaleId: dualAxis ? 'left' : 'right',
           });
-          line.setData(rebased.points.map((point) => ({ time: toUnix(point.tsMs), value: point.value })));
+          if (indexed) {
+            const rebased = rebaseSeriesToPercentChange(
+              { t: overlay.bars.map((bar) => bar.tsMs), c: overlay.bars.map((bar) => bar.close) },
+              windowMinMs,
+              windowMaxMs
+            );
+            line.setData(rebased.points.map((point) => ({ time: toUnix(point.tsMs), value: point.value })));
+          } else {
+            line.setData(overlay.bars.map((bar) => ({ time: toUnix(bar.tsMs), value: bar.close })));
+          }
           overlaySeriesRef.current.push(line);
         });
         // Adding the BTC overlay drops the catalyst dots and can clamp the
@@ -777,7 +922,59 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       cancelled = true;
       clearOverlaySeries();
     };
-  }, [ready, chartEpoch, indexed, plottedOverlays, mainPoints, windowMinMs, windowMaxMs]);
+  }, [
+    ready,
+    chartEpoch,
+    indexed,
+    dualAxis,
+    groupMode,
+    visibleOverlays,
+    mainPoints,
+    windowMinMs,
+    windowMaxMs,
+  ]);
+
+  useEffect(() => {
+    const series = seriesRef.current;
+    if (!series || !ready) return;
+    const dropLines = () => {
+      for (const line of priceLinesRef.current) {
+        try {
+          series.removePriceLine?.(line);
+        } catch {
+          // Remount can drop the series first.
+        }
+      }
+      priceLinesRef.current = [];
+    };
+    dropLines();
+    if (!eventWindow || !Number.isFinite(eventWindow.startMs)) return dropLines;
+    const prices = eventWindowPrices(selected.bars, eventWindow.startMs, eventWindow.endMs);
+    const toPlotted = (price: number | null): number | null => {
+      if (price === null) return null;
+      if (!indexed) return price;
+      const start = closeAtOrBefore(selected.bars, windowMinMs) ?? selected.bars[0]?.close ?? null;
+      if (start === null || start === 0) return null;
+      return (price / start - 1) * 100;
+    };
+    const addLine = (price: number | null, title: string, colour: string) => {
+      const plotted = toPlotted(price);
+      if (plotted === null || !series.createPriceLine) return;
+      priceLinesRef.current.push(
+        series.createPriceLine({
+          price: plotted,
+          color: colour,
+          lineWidth: 1,
+          lineStyle: 2,
+          axisLabelVisible: true,
+          title,
+        })
+      );
+    };
+    addLine(prices.startPrice, 'Start', '#93C5FD');
+    addLine(prices.endPrice, 'End', '#F3F6FA');
+    return dropLines;
+  }, [ready, chartEpoch, eventWindow, selected.bars, indexed, windowMinMs]);
 
   const applySeriesMarkers = () => {
     const markersApi = markersRef.current;
@@ -959,6 +1156,18 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       }
       const todayCoord = scale.timeToCoordinate(toUnix(nowMs));
       setTodayX(todayCoord !== null && markerIsOnPlot(todayCoord, width) ? todayCoord : null);
+      const startCoord =
+        eventWindow && Number.isFinite(eventWindow.startMs)
+          ? scale.timeToCoordinate(toUnix(eventWindow.startMs))
+          : null;
+      const endCoord =
+        eventWindow?.endMs != null && Number.isFinite(eventWindow.endMs)
+          ? scale.timeToCoordinate(toUnix(eventWindow.endMs))
+          : null;
+      setWindowMarks({
+        startX: startCoord !== null && markerIsOnPlot(startCoord, width) ? startCoord : null,
+        endX: endCoord !== null && markerIsOnPlot(endCoord, width) ? endCoord : null,
+      });
       const bands: PlacedBand[] = [];
       for (const band of graphics.bands) {
         const left = scale.timeToCoordinate(toUnix(band.startMs));
@@ -1015,6 +1224,21 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       }
       if (typeof param.time !== 'number') return;
       const timeMs = param.time * 1000;
+      if (groupMode) {
+        const rows = [
+          {
+            ticker,
+            colour: groupSeriesColour(0),
+            label: formatTapValue(closeAtOrBefore(selected.bars, timeMs), indexed, selected.bars, windowMinMs),
+          },
+          ...visibleOverlays.map((overlay, index) => ({
+            ticker: overlay.ticker,
+            colour: groupSeriesColour(index + 1),
+            label: formatTapValue(closeAtOrBefore(overlay.bars, timeMs), indexed, overlay.bars, windowMinMs),
+          })),
+        ];
+        setTapReadout({ time: formatEasternClock(timeMs), rows });
+      }
       let nearest: { id: string; gap: number } | null = null;
       for (const marker of graphics.markers) {
         const gap = Math.abs(marker.timeMs - timeMs);
@@ -1056,7 +1280,21 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       chart.unsubscribeCrosshairMove(onMove);
       chart.timeScale().unsubscribeVisibleTimeRangeChange(onRange);
     };
-  }, [ready, chartEpoch, graphics, barTimes, events, selected.bars, nowMs]);
+  }, [
+    ready,
+    chartEpoch,
+    graphics,
+    barTimes,
+    events,
+    selected.bars,
+    nowMs,
+    eventWindow,
+    groupMode,
+    visibleOverlays,
+    indexed,
+    ticker,
+    windowMinMs,
+  ]);
 
   const shiftRange = (fraction: number) => {
     const chart = chartRef.current;
@@ -1145,6 +1383,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
             {ticker}
           </span>
           {indexed ? <span> · % change from window start</span> : null}
+          {dualAxis ? <span> · left and right price axes</span> : null}
         </p>
         <a
           href="https://www.tradingview.com/"
@@ -1168,7 +1407,10 @@ export const PriceChart: React.FC<PriceChartProps> = ({
         data-bar-count={selected.bars.length}
         data-load-state={loadState}
         data-indexed={indexed ? 'true' : 'false'}
-        data-index-mode={indexed ? 'percent' : 'price'}
+        data-index-mode={indexed ? 'percent' : dualAxis ? 'dual' : 'price'}
+        data-scale-mode={scaleMode}
+        data-series-count={String(seriesCount)}
+        data-group-tickers={groupMode ? groupTickers.join(',') : ''}
         data-overlay={plottedOverlays[0]?.ticker ?? ''}
         data-main-pct={mainPercent.length > 0 ? String(mainPercent[mainPercent.length - 1]!.value) : ''}
         data-overlay-pct={overlayPercent.length > 0 ? String(overlayPercent[overlayPercent.length - 1]!.value) : ''}
@@ -1221,6 +1463,34 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           className="h-full w-full touch-pan-y outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2"
         />
         <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+          {eventWindow?.endMs != null &&
+          windowMarks.startX !== null &&
+          windowMarks.endX !== null &&
+          Math.abs(windowMarks.endX - windowMarks.startX) >= 2 ? (
+            <div
+              data-testid="price-chart-event-window"
+              className="absolute top-0 bottom-8"
+              style={{
+                left: Math.min(windowMarks.startX, windowMarks.endX),
+                width: Math.abs(windowMarks.endX - windowMarks.startX),
+                backgroundColor: 'rgba(147, 197, 253, 0.12)',
+              }}
+            />
+          ) : null}
+          {windowMarks.startX !== null ? (
+            <div
+              data-testid="price-chart-window-start"
+              className="absolute top-0 bottom-8 w-px bg-link"
+              style={{ left: windowMarks.startX }}
+            />
+          ) : null}
+          {windowMarks.endX !== null ? (
+            <div
+              data-testid="price-chart-window-end"
+              className="absolute top-0 bottom-8 w-px bg-ink"
+              style={{ left: windowMarks.endX }}
+            />
+          ) : null}
           {placed.bands.map((band) => (
             <div
               key={band.eventId}
@@ -1479,6 +1749,71 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           </div>
         ) : null}
       </div>
+
+      {groupMode ? (
+        <div
+          className="flex flex-wrap gap-2 px-4 pt-2"
+          data-testid="price-chart-legend"
+          role="group"
+          aria-label="Chart series"
+        >
+          {[
+            { ticker, label: ticker === DEFAULT_CHART_TICKER ? 'BTC' : ticker, colour: groupSeriesColour(0) },
+            ...plottedOverlays.map((overlay, index) => ({
+              ticker: overlay.ticker,
+              label: overlay.label,
+              colour: groupSeriesColour(index + 1),
+            })),
+          ].map((item) => {
+            const hidden = hiddenTickers.has(item.ticker);
+            return (
+              <button
+                key={item.ticker}
+                type="button"
+                aria-pressed={!hidden}
+                data-testid={`price-chart-legend-${item.ticker}`}
+                onClick={() => {
+                  setHiddenTickers((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(item.ticker)) next.delete(item.ticker);
+                    else next.add(item.ticker);
+                    return next;
+                  });
+                }}
+                className={`inline-flex min-h-11 items-center gap-2 rounded-md border px-2 text-[11px] font-medium tabular-nums ${
+                  hidden ? 'border-line bg-surface text-muted' : 'border-line bg-raised text-ink'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className="inline-block h-2 w-2 rounded-full"
+                  style={{ backgroundColor: item.colour }}
+                />
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {tapReadout ? (
+        <p
+          className="px-4 pt-2 text-[11px] text-ink tabular-nums"
+          data-testid="price-chart-tap-readout"
+        >
+          <span className="text-muted">{tapReadout.time}</span>
+          {tapReadout.rows.map((row) => (
+            <span key={row.ticker} className="ml-2">
+              <span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ backgroundColor: row.colour }} />
+              {row.ticker} {row.label}
+            </span>
+          ))}
+        </p>
+      ) : groupMode ? (
+        <p className="px-4 pt-2 text-[11px] text-muted" data-testid="price-chart-tap-hint">
+          Tap the chart to read each series at that time.
+        </p>
+      ) : null}
 
       {loadError ? (
         <p role="alert" className="px-4 py-2 text-xs text-muted">

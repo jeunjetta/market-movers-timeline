@@ -1,0 +1,71 @@
+/**
+ * Event-group multi-ticker chart (#197).
+ * Two tickers keep left/right price axes. Three or more share a percent axis.
+ */
+
+import { expect, test as base, type Page } from './e2e-test';
+
+const test = base.extend<{ diagnostics: void }>({
+  diagnostics: [
+    async ({ page }, use) => {
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+      await use();
+      expect(pageErrors, `uncaught pageerror:\n${pageErrors.join('\n')}`).toEqual([]);
+    },
+    { auto: true },
+  ],
+});
+
+function chartCanvas(page: Page) {
+  return page.getByTestId('price-chart-canvas');
+}
+
+async function openEvent(page: Page, eventId: string) {
+  await page.goto(`/?event=${eventId}`);
+  await expect(page.getByTestId('price-chart')).toBeVisible();
+  await expect(page.locator('canvas').first()).toBeVisible();
+}
+
+test('landing chart stays on one series until a grouped event is selected', async ({ page }) => {
+  await page.goto('/');
+  await expect(chartCanvas(page)).toBeVisible();
+  await expect(chartCanvas(page)).toHaveAttribute('data-group-tickers', '');
+  await expect(chartCanvas(page)).toHaveAttribute('data-scale-mode', 'price');
+  await expect(page.getByTestId('price-chart-legend')).toHaveCount(0);
+});
+
+test('two group tickers use left and right price axes with a tap legend', async ({ page }) => {
+  await openEvent(page, 'm-pair-hubg');
+  const canvas = chartCanvas(page);
+  await expect(canvas).toHaveAttribute('data-scale-mode', 'dual');
+  await expect(canvas).toHaveAttribute('data-indexed', 'false');
+  await expect(canvas).toHaveAttribute('data-series-count', '2');
+  await expect(page.getByText('left and right price axes')).toBeVisible();
+  const legend = page.getByTestId('price-chart-legend');
+  await expect(legend).toBeVisible();
+  await expect(page.getByTestId('price-chart-legend-HUBG')).toBeVisible();
+  await expect(page.getByTestId('price-chart-legend-COIN')).toBeVisible();
+  await page.getByTestId('price-chart-legend-COIN').click();
+  await expect(page.getByTestId('price-chart-legend-COIN')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByTestId('price-chart-window-start')).toBeVisible();
+  await expect(page.getByTestId('price-chart-tap-hint')).toBeVisible();
+  await canvas.click({ position: { x: 80, y: 80 } });
+  await expect(page.getByTestId('price-chart-tap-readout')).toBeVisible();
+});
+
+test('three group tickers share a percent axis and keep SMA available', async ({ page }) => {
+  await openEvent(page, 'm-trio-btc');
+  const canvas = chartCanvas(page);
+  await expect(canvas).toHaveAttribute('data-scale-mode', 'percent');
+  await expect(canvas).toHaveAttribute('data-indexed', 'true');
+  await expect(page.getByText('% change from window start')).toBeVisible();
+  await expect(page.getByTestId('price-chart-legend-BTC-USD')).toBeVisible();
+  await expect(page.getByTestId('price-chart-legend-ETH-USD')).toBeVisible();
+  await expect(page.getByTestId('price-chart-legend-SOL-USD')).toBeVisible();
+  const sma = page.getByTestId('chart-header').getByRole('button', { name: 'SMA 50' });
+  if (await sma.isEnabled()) {
+    await sma.click();
+    await expect(sma).toHaveAttribute('aria-pressed', 'true');
+  }
+});

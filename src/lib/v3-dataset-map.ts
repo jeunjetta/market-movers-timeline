@@ -99,6 +99,8 @@ export interface V3MapVerified {
 export interface V3MapEventGroup {
   id: string;
   short_text: string;
+  start_at?: Date | string | number | null;
+  end_at?: Date | string | number | null;
   staging?: string | null;
 }
 
@@ -507,6 +509,8 @@ export function mapV3ToDataset(input: V3DatasetInput): MarketGraphDataset {
     memberIds: edges
       .filter((edge) => edge.type === 'member_of' && edge.to_id === group.id && edge.from_type === 'mover')
       .map((edge) => edge.from_id),
+    startAtMs: toMs(group.start_at),
+    endAtMs: toMs(group.end_at),
   }));
 
   return {

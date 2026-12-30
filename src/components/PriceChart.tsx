@@ -352,14 +352,17 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   const [openStoryId, setOpenStoryId] = useState<string | null>(null);
   const [openStoryClusterId, setOpenStoryClusterId] = useState<string | null>(null);
   const [plotSize, setPlotSize] = useState({ width: 0, height: 280 });
+  const openedStoryRef = useRef<StoryFlag | null>(null);
   useEffect(() => {
-    if (!openClusterId) return;
+    if (!openClusterId && !openStoryClusterId) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpenClusterId(null);
+      if (event.key !== 'Escape') return;
+      setOpenClusterId(null);
+      setOpenStoryClusterId(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [openClusterId]);
+  }, [openClusterId, openStoryClusterId]);
   const [visible, setVisible] = useState({ minMs: windowMinMs, maxMs: windowMaxMs });
   spanRef.current = Math.max(HOUR_MS, visible.maxMs - visible.minMs);
 
@@ -1818,8 +1821,8 @@ export const PriceChart: React.FC<PriceChartProps> = ({
         })()}
         {storyFlags.length > 0
           ? (() => {
-              const plotWidth = plotSize.width || canvasRef.current?.clientWidth || 320;
-              const plotHeight = plotSize.height || canvasRef.current?.clientHeight || 280;
+              const plotWidth = canvasRef.current?.clientWidth || plotSize.width || 320;
+              const plotHeight = canvasRef.current?.clientHeight || plotSize.height || 280;
               const flagMarkers = placed.markers.flatMap((marker) => {
                 const flag = storyFlags.find((item) => item.eventId === marker.eventId);
                 return flag ? [{ flag, marker }] : [];
@@ -1829,9 +1832,18 @@ export const PriceChart: React.FC<PriceChartProps> = ({
                 plotWidth,
                 plotHeight
               );
-              const occupied = markerClusters.map((cluster) => {
+              const occupied = markerClusters.flatMap((cluster) => {
                 const hit = markerHitBox(cluster.x, cluster.y, plotWidth, plotHeight, MARKER_HIT_PX);
-                return { left: hit.left, top: hit.top, width: hit.size, height: hit.size };
+                const boxes = [{ left: hit.left, top: hit.top, width: hit.size, height: hit.size }];
+                if (cluster.members.length > 1) {
+                  boxes.push({
+                    left: Math.max(0, cluster.x - 11),
+                    top: Math.max(0, cluster.y - 11),
+                    width: 22,
+                    height: 22,
+                  });
+                }
+                return boxes;
               });
               const flagBoxes = placeStoryFlags({
                 flags: flagMarkers.map(({ flag, marker }) => ({ eventId: flag.eventId, x: marker.x })),
@@ -1840,6 +1852,8 @@ export const PriceChart: React.FC<PriceChartProps> = ({
                 height: plotHeight,
               });
               const openStoryFlag = (eventId: string, timeMs: number) => {
+                const flag = storyFlags.find((item) => item.eventId === eventId) ?? null;
+                openedStoryRef.current = flag;
                 setOpenStoryClusterId(null);
                 setOpenStoryId(eventId);
                 (onStoryFlagSelect ?? onSelectEvent)(eventId);
@@ -1962,6 +1976,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
                   data-testid="price-chart-story-callout"
                   data-event-id={flag.eventId}
                   onClick={() => {
+                    openedStoryRef.current = flag;
                     setOpenStoryId(flag.eventId);
                     onSelectEvent(flag.eventId);
                     if (groupMode) {
@@ -2109,7 +2124,10 @@ export const PriceChart: React.FC<PriceChartProps> = ({
               data-colour={item.colour}
               onClick={() => {
                 const flag = storyFlags.find((entry) => entry.classKey === item.classKey);
-                if (flag) setOpenStoryId(flag.eventId);
+                if (flag) {
+                  openedStoryRef.current = flag;
+                  setOpenStoryId(flag.eventId);
+                }
               }}
               className="inline-flex min-h-11 items-center gap-2 rounded-md border border-line bg-raised px-2 text-[11px] font-medium text-ink"
             >
@@ -2125,7 +2143,9 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       ) : null}
 
       {(() => {
-        const openStory = storyFlags.find((flag) => flag.eventId === openStoryId);
+        const openStory =
+          storyFlags.find((flag) => flag.eventId === openStoryId) ??
+          (openedStoryRef.current?.eventId === openStoryId ? openedStoryRef.current : null);
         if (!openStory) return null;
         return (
           <div
@@ -2150,7 +2170,10 @@ export const PriceChart: React.FC<PriceChartProps> = ({
             <button
               type="button"
               className="mt-2 min-h-11 rounded-md border border-line bg-raised px-3 text-[11px] text-ink"
-              onClick={() => setOpenStoryId(null)}
+              onClick={() => {
+                openedStoryRef.current = null;
+                setOpenStoryId(null);
+              }}
             >
               Close
             </button>

@@ -85,6 +85,33 @@ describe('storyFlags', () => {
     );
   });
 
+  it('keeps the selected event when a second group pushes the story past the flag cap', () => {
+    const crowded = Array.from({ length: 13 }, (_, index) => ({
+      id: `m-chip-${index}`,
+      title: `Chip desk note ${index}`,
+      timestampMs: nowMs - (40 - index) * 3_600_000,
+      status: 'confirmed' as const,
+    }));
+    const memory = {
+      id: 'm-memory-q1',
+      title: 'Micron beats quarterly forecasts, but shares fall 6.22% the next day',
+      timestampMs: nowMs - 2 * 3_600_000,
+      status: 'confirmed' as const,
+    };
+    const flags = storyFlags({
+      selectedEventId: memory.id,
+      events: [...crowded, memory],
+      groupMemberIds: [...crowded.map((event) => event.id), memory.id],
+      ledUpToIds: [],
+      nowMs,
+    });
+    assert.equal(flags.length, 12);
+    assert.equal(
+      flags.some((flag) => flag.eventId === memory.id && flag.label === memory.title),
+      true
+    );
+  });
+
   it('lists each classification once for the legend', () => {
     const flags = storyFlags({
       selectedEventId: 'm-later',
@@ -196,6 +223,42 @@ describe('placeStoryFlags', () => {
       assert.ok(box.top + box.height <= 280);
     }
     assert.equal(boxesOverlap(placed[0]!, placed[1]!), false);
+  });
+
+  it('never parks a flag under a marker when every lane is taken', () => {
+    const occupied = [];
+    for (let top = 0; top < 280; top += 44) {
+      occupied.push({ left: 0, top, width: 360, height: 44 });
+    }
+    const placed = placeStoryFlags({
+      flags: [{ eventId: 'left', x: 18 }],
+      occupied,
+      width: 360,
+      height: 280,
+    });
+    for (const box of placed) {
+      for (const other of occupied) {
+        assert.equal(boxesOverlap(box, other), false);
+      }
+    }
+  });
+
+  it('shifts a left-edge flag sideways when the marker lanes stay blocked', () => {
+    const occupied = [];
+    for (let top = 0; top < 280; top += 44) {
+      occupied.push({ left: 0, top, width: 80, height: 44 });
+    }
+    const placed = placeStoryFlags({
+      flags: [{ eventId: 'left', x: 18 }],
+      occupied,
+      width: 360,
+      height: 280,
+    });
+    assert.equal(placed.length, 1);
+    for (const other of occupied) {
+      assert.equal(boxesOverlap(placed[0]!, other), false);
+    }
+    assert.ok(placed[0]!.left >= 80);
   });
 });
 

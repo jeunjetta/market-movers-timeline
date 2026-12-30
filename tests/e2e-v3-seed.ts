@@ -326,6 +326,55 @@ function fixtureMovers(): FixtureMover[] {
       bar: false,
     },
     {
+      id: 'm-edge-a',
+      start: hoursFromClockIso(-556),
+      title: 'Left edge desk print A',
+      impact: 'high',
+      bar: false,
+    },
+    {
+      id: 'm-edge-b',
+      start: hoursFromClockIso(-556),
+      title: 'Left edge desk print B',
+      impact: 'high',
+      bar: false,
+    },
+    {
+      id: 'm-edge-c',
+      start: hoursFromClockIso(-555),
+      title: 'Left edge desk print C',
+      impact: 'high',
+      bar: false,
+    },
+    {
+      id: 'm-edge-story',
+      start: hoursFromClockIso(-388),
+      title: 'Left edge story print',
+      impact: 'high',
+      bar: false,
+    },
+    {
+      id: 'm-memory-deal',
+      start: hoursFromClockIso(-408),
+      title: 'Apple memory deal with Micron',
+      impact: 'high',
+      bar: false,
+    },
+    {
+      id: 'm-memory-q1',
+      start: hoursFromClockIso(-407),
+      title: 'Micron beats quarterly forecasts but shares fall 6.22% the next day',
+      impact: 'high',
+      bar: false,
+    },
+    ...Array.from({ length: 13 }, (_, index) => ({
+      id: `m-chip-${String(index).padStart(2, '0')}`,
+      start: hoursFromClockIso(-700 + index),
+      title: `Chip desk note ${index}`,
+      impact: 'medium' as const,
+      bar: false,
+    })),
+    {
       id: 'm-journey-cause',
       start: hoursFromClockIso(-20),
       title: 'Earlier funding squeeze',
@@ -368,6 +417,7 @@ export function e2eFixtureTabs(): Record<string, string> {
       'act-fed,Federal Reserve,regulator,Market Hound,,,\n' +
       'act-hubg,Hub Group,organisation,Market Hound,,,HUBG\n' +
       'act-mu,Micron,organisation,Market Hound,,,MU\n' +
+      'act-sndk,SanDisk,organisation,Market Hound,,,SNDK\n' +
       'act-coin,Coinbase,organisation,Market Hound,,,COIN',
     movers: [
       'id,start_at,short_text,long_text,type,potential_impact,perceived_impact_pathway,who_benefits,is_commentary,created_by,staging,staging_note,is_forecast',
@@ -379,6 +429,8 @@ export function e2eFixtureTabs(): Record<string, string> {
       `ver-forecast,m-forecast-verified,80,confirmed,ETF flow call verified,ETF flow call verified in the fixture,Market Hound,${hoursFromClockIso(-27)},Market Hound,,`,
       `ver-pair-hubg,m-pair-hubg,80,confirmed,Hub pair checked,Hub pair checked in the fixture,Market Hound,${hoursFromClockIso(-406)},Market Hound,,`,
       `ver-pair-coin,m-pair-coin,70,refuted,Coinbase pair not supported,Coinbase pair not supported in the fixture,Market Hound,${hoursFromClockIso(-405)},Market Hound,,`,
+      `ver-memory-deal,m-memory-deal,80,confirmed,Memory deal checked,Memory deal checked in the fixture,Market Hound,${hoursFromClockIso(-406)},Market Hound,,`,
+      `ver-memory-q1,m-memory-q1,80,confirmed,Micron fiscal Q1 checked,Micron fiscal Q1 checked in the fixture,Market Hound,${hoursFromClockIso(-405)},Market Hound,,`,
     ].join('\n'),
     event_groups: [
       'id,short_text,long_text,group_type,start_at,end_at,created_by,staging,staging_note',
@@ -387,6 +439,9 @@ export function e2eFixtureTabs(): Record<string, string> {
       `g-trio,Crypto trio,Three fixture coins,correlation,${hoursFromClockIso(-404)},${hoursFromClockIso(-400)},Market Hound,,`,
       `g-land,Quiet print and Coinbase,Landing group for the first-load check,correlation,${hoursFromClockIso(-30)},${hoursFromClockIso(-1)},Market Hound,,`,
       `g-pack,Packed flag group,Nearby fixture flags for the overlap check,correlation,${hoursFromClockIso(-390)},${hoursFromClockIso(-360)},Market Hound,,`,
+      `g-edge,Left edge flag group,Story flag beside left-edge cluster markers,correlation,${hoursFromClockIso(-556)},${hoursFromClockIso(-388)},Market Hound,,`,
+      `g-memory,Micron and SanDisk memory moves,Two fixture memory tickers,correlation,${hoursFromClockIso(-408)},${hoursFromClockIso(-405)},Market Hound,,`,
+      `g-chips,Chip stocks,Larger fixture group that also holds the Micron print,correlation,${hoursFromClockIso(-700)},${hoursFromClockIso(-405)},Market Hound,,`,
     ].join('\n'),
     price_move: [
       'id,ticker,start_at,end_at,price_delta_pct,bounce_back,created_by,staging,staging_note',
@@ -403,6 +458,14 @@ export function e2eFixtureTabs(): Record<string, string> {
       `pm-pack-next,BTC-USD,${hoursFromClockIso(-389)},${hoursFromClockIso(-389)},-0.80,no,Market Hound,,`,
       `pm-pack-later,BTC-USD,${hoursFromClockIso(-388)},${hoursFromClockIso(-388)},-0.60,no,Market Hound,,`,
       `pm-pack-apart,BTC-USD,${hoursFromClockIso(-360)},${hoursFromClockIso(-360)},1.40,no,Market Hound,,`,
+      `pm-edge-a,BTC-USD,${hoursFromClockIso(-556)},${hoursFromClockIso(-556)},-0.40,no,Market Hound,,`,
+      `pm-edge-b,BTC-USD,${hoursFromClockIso(-556)},${hoursFromClockIso(-556)},-0.50,no,Market Hound,,`,
+      `pm-edge-c,BTC-USD,${hoursFromClockIso(-555)},${hoursFromClockIso(-555)},-0.30,no,Market Hound,,`,
+      `pm-edge-story,BTC-USD,${hoursFromClockIso(-388)},${hoursFromClockIso(-388)},0.20,no,Market Hound,,`,
+      `pm-memory-deal-mu,MU,${hoursFromClockIso(-408)},${hoursFromClockIso(-408)},7.87,no,Market Hound,,`,
+      `pm-memory-deal-sndk,SNDK,${hoursFromClockIso(-408)},${hoursFromClockIso(-408)},11.87,no,Market Hound,,`,
+      `pm-memory-q1-mu,MU,${hoursFromClockIso(-407)},${hoursFromClockIso(-407)},-6.22,no,Market Hound,,`,
+      `pm-memory-q1-sndk,SNDK,${hoursFromClockIso(-407)},${hoursFromClockIso(-407)},-4.38,no,Market Hound,,`,
       `pm-now,BTC-USD,${hoursFromClockIso(-6)},${hoursFromClockIso(-6)},-8.50,no,Market Hound,,`,
       `pm-journey-lock,SOXX,${hoursFromClockIso(-11)},${hoursFromClockIso(-11)},-5.10,no,Market Hound,,`,
       `pm-journey-mirror,GLD,${hoursFromClockIso(-3)},${hoursFromClockIso(-3)},2.10,no,Market Hound,,`,
@@ -445,6 +508,25 @@ export function e2eFixtureTabs(): Record<string, string> {
       'e-pack-next,m-pack-next,mover,g-pack,event_group,member_of,,Market Hound,,',
       'e-pack-later,m-pack-later,mover,g-pack,event_group,member_of,,Market Hound,,',
       'e-pack-apart,m-pack-apart,mover,g-pack,event_group,member_of,,Market Hound,,',
+      'e-edge-a-move,pm-edge-a,price_move,m-edge-a,mover,triggered_by,,Market Hound,,',
+      'e-edge-b-move,pm-edge-b,price_move,m-edge-b,mover,triggered_by,,Market Hound,,',
+      'e-edge-c-move,pm-edge-c,price_move,m-edge-c,mover,triggered_by,,Market Hound,,',
+      'e-edge-a,m-edge-a,mover,g-edge,event_group,member_of,,Market Hound,,',
+      'e-edge-b,m-edge-b,mover,g-edge,event_group,member_of,,Market Hound,,',
+      'e-edge-c,m-edge-c,mover,g-edge,event_group,member_of,,Market Hound,,',
+      'e-edge-story-move,pm-edge-story,price_move,m-edge-story,mover,triggered_by,,Market Hound,,',
+      'e-edge-story,m-edge-story,mover,g-edge,event_group,member_of,,Market Hound,,',
+      'e-memory-deal-mu,pm-memory-deal-mu,price_move,m-memory-deal,mover,triggered_by,,Market Hound,,',
+      'e-memory-deal-sndk,pm-memory-deal-sndk,price_move,m-memory-deal,mover,triggered_by,,Market Hound,,',
+      'e-memory-q1-mu,pm-memory-q1-mu,price_move,m-memory-q1,mover,triggered_by,,Market Hound,,',
+      'e-memory-q1-sndk,pm-memory-q1-sndk,price_move,m-memory-q1,mover,triggered_by,,Market Hound,,',
+      'e-memory-deal,m-memory-deal,mover,g-memory,event_group,member_of,,Market Hound,,',
+      'e-memory-q1,m-memory-q1,mover,g-memory,event_group,member_of,,Market Hound,,',
+      'e-memory-q1-chips,m-memory-q1,mover,g-chips,event_group,member_of,,Market Hound,,',
+      ...Array.from({ length: 13 }, (_, index) => {
+        const id = `m-chip-${String(index).padStart(2, '0')}`;
+        return `e-chip-${String(index).padStart(2, '0')},${id},mover,g-chips,event_group,member_of,,Market Hound,,`;
+      }),
       'e-land-coin,m-coin,mover,g-land,event_group,member_of,,Market Hound,,',
       'e-now,m-now-past,mover,m-now,mover,in_response_to,,Market Hound,,',
       'e-quiet,m-now,mover,m-now-quiet,mover,in_response_to,,Market Hound,,',
@@ -570,6 +652,23 @@ export async function seedE2eDatabase(file: string): Promise<void> {
       await setup.run(
         `INSERT INTO price_bars (ticker, "interval", ts_ms, close, volume, source, fetched_at)
          VALUES ('COIN', '1h', ${ts}, ${coinClose}, ${70 + (ts / hourMs) % 10}, 'fixture', ${ts})
+         ON CONFLICT DO NOTHING`
+      );
+    }
+    // Memory-group window sits with the other group fixtures, before the landing fetch.
+    let muGroup = 740;
+    let sndkGroup = 80;
+    for (let ts = nowMs - 28 * 24 * hourMs; ts <= nowMs - 8 * 24 * hourMs; ts += hourMs) {
+      muGroup += 0.3;
+      sndkGroup += 0.05;
+      await setup.run(
+        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, volume, source, fetched_at)
+         VALUES ('MU', '1h', ${ts}, ${muGroup}, ${100 + (ts / hourMs) % 10}, 'fixture', ${ts})
+         ON CONFLICT DO NOTHING`
+      );
+      await setup.run(
+        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, volume, source, fetched_at)
+         VALUES ('SNDK', '1h', ${ts}, ${sndkGroup}, ${80 + (ts / hourMs) % 10}, 'fixture', ${ts})
          ON CONFLICT DO NOTHING`
       );
     }

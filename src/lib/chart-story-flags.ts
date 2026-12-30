@@ -167,9 +167,42 @@ export function storyFlagEvents(input: {
     seen.add(id);
     picked.push(event);
   }
-  return picked
-    .sort((a, b) => a.timestampMs - b.timestampMs || a.id.localeCompare(b.id))
+  const sorted = picked.sort((a, b) => a.timestampMs - b.timestampMs || a.id.localeCompare(b.id));
+  return keepSelectedStoryEvents(sorted, input.selectedEventId);
+}
+
+/**
+ * A mover can belong to more than one group. Selecting it unions those members,
+ * and a plain earliest-12 cap can drop the selected story. Keep that event and
+ * the members nearest it in time.
+ */
+function keepSelectedStoryEvents(
+  sorted: readonly StoryFlagSource[],
+  selectedEventId: string
+): StoryFlagSource[] {
+  if (sorted.length <= STORY_FLAG_CAP) return [...sorted];
+  const selected = sorted.find((event) => event.id === selectedEventId);
+  const anchorMs = selected?.timestampMs ?? sorted[0]!.timestampMs;
+  const nearest = sorted
+    .slice()
+    .sort((a, b) => {
+      const delta = Math.abs(a.timestampMs - anchorMs) - Math.abs(b.timestampMs - anchorMs);
+      return delta || a.timestampMs - b.timestampMs || a.id.localeCompare(b.id);
+    })
     .slice(0, STORY_FLAG_CAP);
+  const kept = new Set(nearest.map((event) => event.id));
+  if (selected && !kept.has(selected.id)) {
+    const farthest = nearest
+      .filter((event) => event.id !== selected.id)
+      .sort(
+        (a, b) =>
+          Math.abs(b.timestampMs - anchorMs) - Math.abs(a.timestampMs - anchorMs) ||
+          b.id.localeCompare(a.id)
+      )[0];
+    if (farthest) kept.delete(farthest.id);
+    kept.add(selected.id);
+  }
+  return sorted.filter((event) => kept.has(event.id));
 }
 
 export function storyFlags(input: {
@@ -247,7 +280,7 @@ function flagBoxAt(
 /**
  * Place numbered flags so 44px tap targets do not cover each other or a marker.
  * Flags closer than 44px merge into one chip. A chip that would cover a marker
- * moves down to the next lane.
+ * moves down to the next lane, then sideways. A flag with no free place is left off.
  */
 export function placeStoryFlags(input: {
   flags: readonly StoryFlagPoint[];
@@ -263,18 +296,33 @@ export function placeStoryFlags(input: {
   for (const group of clusterStoryFlagPoints(input.flags)) {
     const centre = group.reduce((sum, flag) => sum + flag.x, 0) / group.length;
     const left = Math.max(0, Math.min(centre - size / 2, maxLeft));
-    let chosen: StoryFlagBox | null = null;
-    for (let top = 2; top <= maxTop; top += size) {
-      const box = flagBoxAt(group, left, top);
-      const blocked = [...input.occupied, ...placed].some((other) => overlaps(box, other));
-      if (!blocked) {
-        chosen = box;
-        break;
-      }
-    }
-    placed.push(chosen ?? flagBoxAt(group, left, Math.min(2, maxTop)));
+    const chosen = firstClearFlagBox(group, left, maxLeft, maxTop, size, [...input.occupied, ...placed]);
+    if (chosen) placed.push(chosen);
   }
   return placed;
+}
+
+/** Prefer the event's own column, then the nearest free column. Never cover a marker. */
+function firstClearFlagBox(
+  group: readonly StoryFlagPoint[],
+  preferredLeft: number,
+  maxLeft: number,
+  maxTop: number,
+  size: number,
+  occupied: readonly StoryOccupiedBox[]
+): StoryFlagBox | null {
+  const lefts = [preferredLeft];
+  for (let shift = 8; shift <= maxLeft + 8; shift += 8) {
+    lefts.push(preferredLeft + shift, preferredLeft - shift);
+  }
+  for (const rawLeft of lefts) {
+    if (rawLeft < 0 || rawLeft > maxLeft) continue;
+    for (let top = 2; top <= maxTop; top += size) {
+      const box = flagBoxAt(group, rawLeft, top);
+      if (!occupied.some((other) => overlaps(box, other))) return box;
+    }
+  }
+  return null;
 }
 
 /**

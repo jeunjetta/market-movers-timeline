@@ -3,7 +3,7 @@
  * land on the server's current latest past event, not the cached landing row.
  */
 
-import { expect, test } from './e2e-test';
+import { expect, test, type Page } from './e2e-test';
 import { DATASET_CACHE_KEY } from '../src/lib/dataset-cache';
 
 interface GraphEvent {
@@ -24,6 +24,14 @@ interface MarketGraph {
 
 function edgeTouches(edge: GraphEdge, eventId: string): boolean {
   return edge.source === eventId || edge.target === eventId;
+}
+
+/** Hold graph responses so the cached landing row paints before revalidation. */
+async function delayGraphResponses(page: Page): Promise<void> {
+  await page.route('**/api/market/graph**', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await route.continue();
+  });
 }
 
 test('cached graph with an older landing event still opens / on the newer past event', async ({
@@ -56,6 +64,7 @@ test('cached graph with an older landing event still opens / on the newer past e
       },
     }
   );
+  await delayGraphResponses(page);
 
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 2, name: /Quiet ETF outflow print/ })).toBeVisible();
@@ -90,9 +99,21 @@ test('a deep link still wins over a newer past event after a stale cache paints'
       },
     }
   );
+  await delayGraphResponses(page);
 
   await page.goto('/?event=m-now');
   await expect(page.getByRole('heading', { level: 2, name: /Latest session print/ })).toBeVisible();
+  await expect
+    .poll(async () =>
+      page.evaluate((key) => {
+        const raw = localStorage.getItem(key);
+        if (!raw) return false;
+        const parsed = JSON.parse(raw) as { dataset?: { events?: Array<{ id: string }> } };
+        return Boolean(parsed.dataset?.events?.some((event) => event.id === 'm-now-quiet'));
+      }, DATASET_CACHE_KEY)
+    )
+    .toBeTruthy();
   await expect(page).toHaveURL(/[?&]event=m-now(?:&|$)/);
+  await expect(page.getByRole('heading', { level: 2, name: /Latest session print/ })).toBeVisible();
   await expect(page.getByRole('heading', { level: 2, name: /Quiet ETF outflow print/ })).toHaveCount(0);
 });

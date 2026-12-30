@@ -37,10 +37,12 @@
 
 ## #197: [Feature] Example of how we can show multiple tickers taking part in the same price event group
 
-- **Created:** 2026-12-30T02:25:40Z by @jeunjetta | **Updated:** 2026-12-30T03:58:30Z
+- **Created:** 2026-12-30T02:25:40Z by @jeunjetta | **Updated:** 2026-12-30T04:21:07Z
 - **Labels:** enhancement, needs-triage
 
 ### What would you like?
+#196 
+Category: GUI Design and Plots
 
 Usually most crypto move together as if joined by the hip. We should display the top 10 or so biggest ones on the same plot, not just bitcoin. This screenshot shows something else but it serves as an example of how we can use a multi-coulour bar graph to represent the % drop (or rise) of tickers that move together.
 

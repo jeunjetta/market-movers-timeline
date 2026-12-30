@@ -228,3 +228,8 @@ Node Full-Stack Server (server.ts → server/index.ts)
   - Developers can freely choose between cloud MotherDuck clones (`MOTHERDUCK_DB=...`) and offline local DuckDB snapshots (`DUCKDB_PATH=./data/dev.duckdb`).
   - `GET /api/health` now exposes top-level `environment` alongside `db.database` for test-bot audit trails.
 
+### ADR-026: Landing journeys from yes/no questions (#190)
+- **Context**: After the #189 explainer, readers arrive with one of two jobs: they saw a big move and want the cause, or they want to check whether a predicted event moved prices.
+- **Decision**: Three yes/no questions sit under the explainer. Wanting the cause selects the bottom-up journey. Checking a predicted event, without asking for the cause, selects the top-down journey. All other answers, and Skip, keep the default landing. The choice is stored in `localStorage` under `mmt-landing-journey`. Bottom-up asks the reader to paste or pick a time, treated as US Eastern when the paste has no zone. The chart window centres on that time. Causes reuse `ledUpToEvents`. Movers within ±6 hours that share the nearest event's price-move sign are "moved together". Earlier events sit before that window, newest first. Opposite-sign moves in the same window "moved the other way". Top-down opens the Ledger filtered to forecast rows. Questions do not wait for market data. Returning readers skip the questions on first paint, so the layout does not jump.
+- **Consequences**: The default landing, chart URL state, and #189 explainer stay in place. Home reset keeps the remembered journey.
+

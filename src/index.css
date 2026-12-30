@@ -177,6 +177,32 @@
   }
 }
 
+.journey-box {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0.1;
+  transition: grid-template-rows 280ms ease, opacity 280ms ease;
+}
+
+.journey-box[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.journey-box-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.journey-question {
+  opacity: 0.1;
+  transition: opacity 320ms ease;
+}
+
+.journey-box[data-open='true'] .journey-question {
+  opacity: 1;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

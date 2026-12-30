@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   placeStoryCallouts,
+  placeStoryFlags,
   storyClassOf,
   storyFlags,
   storyLegend,
@@ -143,6 +144,58 @@ describe('placeStoryCallouts', () => {
         assert.equal(hit, false);
       }
     }
+  });
+});
+
+describe('placeStoryFlags', () => {
+  const boxesOverlap = (
+    a: { left: number; top: number; width: number; height: number },
+    b: { left: number; top: number; width: number; height: number }
+  ) =>
+    a.left < b.left + b.width &&
+    a.left + a.width > b.left &&
+    a.top < b.top + b.height &&
+    a.top + a.height > b.top;
+
+  it('merges flags closer than a 44px tap target into one chip', () => {
+    const placed = placeStoryFlags({
+      flags: [
+        { eventId: 'a', x: 80 },
+        { eventId: 'b', x: 96 },
+        { eventId: 'c', x: 110 },
+      ],
+      occupied: [],
+      width: 360,
+      height: 280,
+    });
+    assert.equal(placed.length, 1);
+    assert.equal(placed[0]?.kind, 'cluster');
+    assert.deepEqual(placed[0]?.eventIds, ['a', 'b', 'c']);
+    assert.ok((placed[0]?.width ?? 0) >= 44);
+    assert.ok((placed[0]?.height ?? 0) >= 44);
+  });
+
+  it('keeps separated flags apart and off a marker target', () => {
+    const marker = { left: 150, top: 0, width: 44, height: 44 };
+    const placed = placeStoryFlags({
+      flags: [
+        { eventId: 'near', x: 172 },
+        { eventId: 'far', x: 280 },
+      ],
+      occupied: [marker],
+      width: 360,
+      height: 280,
+    });
+    assert.equal(placed.length, 2);
+    assert.equal(placed.every((box) => box.kind === 'flag'), true);
+    for (const box of placed) {
+      assert.equal(boxesOverlap(box, marker), false);
+      assert.ok(box.width >= 44 && box.height >= 44);
+      assert.ok(box.left >= 0 && box.top >= 0);
+      assert.ok(box.left + box.width <= 360);
+      assert.ok(box.top + box.height <= 280);
+    }
+    assert.equal(boxesOverlap(placed[0]!, placed[1]!), false);
   });
 });
 

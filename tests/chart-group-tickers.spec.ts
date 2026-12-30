@@ -75,6 +75,39 @@ test('three group tickers share a percent axis and keep SMA available', async ({
   }
 });
 
+test('an empty middle ticker keeps the third line colour on its legend chip', async ({ page }) => {
+  await page.route('**/api/market/prices?**', async (route) => {
+    const url = new URL(route.request().url());
+    const tickers = (url.searchParams.get('tickers') ?? '').split(',').filter(Boolean);
+    if (!tickers.includes('ETH-USD')) {
+      await route.continue();
+      return;
+    }
+    const response = await route.fetch();
+    const body = (await response.json()) as {
+      series?: Array<{ ticker: string; t: number[]; c: number[]; v?: number[] }>;
+    };
+    body.series = (body.series ?? []).map((series) =>
+      series.ticker === 'ETH-USD' ? { ...series, t: [], c: [], v: [] } : series
+    );
+    await route.fulfill({ response, json: body });
+  });
+  await openEvent(page, 'm-trio-btc');
+  const canvas = chartCanvas(page);
+  await expect(page.getByTestId('price-chart-legend')).toBeVisible();
+  await expect(canvas).toHaveAttribute('data-group-tickers', 'BTC-USD,ETH-USD,SOL-USD');
+  const eth = page.getByTestId('price-chart-legend-ETH-USD');
+  const sol = page.getByTestId('price-chart-legend-SOL-USD');
+  await expect(eth).toHaveAttribute('data-loading', 'false');
+  await expect(eth).toContainText('no data');
+  await expect(eth).toHaveAttribute('data-empty', 'true');
+  const solColour = await sol.getAttribute('data-colour');
+  expect(solColour).toBeTruthy();
+  await expect(canvas).toHaveAttribute('data-series-colours', new RegExp(`SOL-USD:${solColour}`));
+  await expect(canvas).not.toHaveAttribute('data-series-colours', /ETH-USD:/);
+  await expect(sol).toHaveAttribute('data-colour', solColour!);
+});
+
 test('hiding the second series keeps the third line colour on its legend chip', async ({ page }) => {
   await openEvent(page, 'm-trio-btc');
   const canvas = chartCanvas(page);

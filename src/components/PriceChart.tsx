@@ -23,6 +23,7 @@ import {
 import { clusterChartMarkers } from '../lib/chart-marker-cluster';
 import {
   placeStoryCallouts,
+  placeStoryFlags,
   storyLegend,
   type StoryFlag,
 } from '../lib/chart-story-flags';
@@ -54,7 +55,7 @@ import {
   chartScaleMode,
   closeAtOrBefore,
   eventWindowPrices,
-  groupSeriesColour,
+  groupTickerColour,
 } from '../lib/chart-group-tickers';
 import { marketPricesPath } from '../lib/chart-price-request';
 import type { LightweightPriceLineApi } from '../lib/lightweight-charts-loader';
@@ -349,6 +350,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   });
   const [openClusterId, setOpenClusterId] = useState<string | null>(null);
   const [openStoryId, setOpenStoryId] = useState<string | null>(null);
+  const [openStoryClusterId, setOpenStoryClusterId] = useState<string | null>(null);
   const [plotSize, setPlotSize] = useState({ width: 0, height: 280 });
   useEffect(() => {
     if (!openClusterId) return;
@@ -583,9 +585,20 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   const seriesCount = 1 + plottedOverlays.length;
   const scaleMode = chartScaleMode(seriesCount, groupMode);
   const indexed = scaleMode === 'percent' || (!groupMode && shouldIndexOverlay(seriesCount));
-  const overlayColour = (overlayTicker: string) => {
-    const index = plottedOverlays.findIndex((overlay) => overlay.ticker === overlayTicker);
-    return groupSeriesColour(index + 1);
+  const seriesColour = (itemTicker: string) => groupTickerColour(itemTicker, groupTickers);
+  const overlayColour = (overlayTicker: string) => seriesColour(overlayTicker);
+  const extraTickerSettled = (itemTicker: string) => {
+    const hourlyBars = groupHourly[itemTicker];
+    if (hourlyBars == null) return false;
+    if (hourlyBars.length > 0) return true;
+    return groupDaily[itemTicker] != null;
+  };
+  const groupTickerPending = (itemTicker: string) =>
+    itemTicker === ticker ? loadState === 'loading' : !extraTickerSettled(itemTicker);
+  const groupTickerEmpty = (itemTicker: string) => {
+    if (groupTickerPending(itemTicker)) return false;
+    if (itemTicker === ticker) return selected.bars.length === 0;
+    return !plottedOverlays.some((overlay) => overlay.ticker === itemTicker);
   };
   const showGroupTapReadout = (timeMs: number) => {
     if (!groupMode) return;
@@ -595,7 +608,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
         : [
             {
               ticker,
-              colour: groupSeriesColour(0),
+              colour: seriesColour(ticker),
               label: formatTapValue(closeAtOrBefore(selected.bars, timeMs), indexed, selected.bars, windowMinMs),
             },
           ]),
@@ -828,7 +841,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       });
       series.applyOptions({
         title: chartSeriesTitle(ticker, indexed),
-        color: groupMode ? groupSeriesColour(0) : LINE,
+        color: groupMode ? seriesColour(ticker) : LINE,
       });
       chart.applyOptions({
         leftPriceScale: { visible: dualAxis, borderColor: CHROME_PALETTE.line },
@@ -837,7 +850,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     } catch {
       // A ticker switch remounts the chart while this update is in flight.
     }
-  }, [ready, chartEpoch, indexed, ticker, groupMode, dualAxis, hiddenTickers]);
+  }, [ready, chartEpoch, indexed, ticker, groupMode, dualAxis, hiddenTickers, groupTickers.join('|')]);
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -1478,7 +1491,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
         data-series-colours={
           groupMode
             ? [
-                ...(hiddenTickers.has(ticker) ? [] : [`${ticker}:${groupSeriesColour(0)}`]),
+                ...(hiddenTickers.has(ticker) ? [] : [`${ticker}:${seriesColour(ticker)}`]),
                 ...visibleOverlays.map((overlay) => `${overlay.ticker}:${overlayColour(overlay.ticker)}`),
               ].join(',')
             : ''
@@ -1804,48 +1817,132 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           );
         })()}
         {storyFlags.length > 0
-          ? placed.markers.flatMap((marker) => {
-              const flag = storyFlags.find((item) => item.eventId === marker.eventId);
-              if (!flag) return [];
-              return [
-                <span
-                  key={`story-line-${flag.eventId}`}
-                  aria-hidden="true"
-                  className={`pointer-events-none absolute top-0 bottom-8 z-10 border-l border-dashed ${
-                    flashEventId === flag.eventId ? 'story-flash' : ''
-                  }`}
-                  style={{ left: marker.x, borderColor: flag.colour }}
-                />,
-                <button
-                  key={`story-flag-${flag.eventId}`}
-                  type="button"
-                  data-testid="price-chart-story-flag"
-                  data-event-id={flag.eventId}
-                  data-story-number={flag.number}
-                  data-story-class={flag.classKey}
-                  aria-label={`${flag.number}. ${flag.label}${flag.expected ? ', Expected' : ''}. ${flag.classLabel}`}
-                  onClick={() => {
-                    setOpenStoryId(flag.eventId);
-                    (onStoryFlagSelect ?? onSelectEvent)(flag.eventId);
-                    if (groupMode) showGroupTapReadout(marker.timeMs);
-                  }}
-                  className={`pointer-events-auto absolute z-30 flex h-11 w-11 -translate-x-1/2 items-start justify-center ${
-                    flashEventId === flag.eventId ? 'story-flash' : ''
-                  }`}
-                  style={{
-                    left: marker.x,
-                    top: 2,
-                  }}
-                >
-                  <span
-                    className="rounded px-1 text-[10px] font-semibold tabular-nums"
-                    style={{ color: flag.colour }}
-                  >
-                    {flag.number}
-                  </span>
-                </button>,
-              ];
-            })
+          ? (() => {
+              const plotWidth = plotSize.width || canvasRef.current?.clientWidth || 320;
+              const plotHeight = plotSize.height || canvasRef.current?.clientHeight || 280;
+              const flagMarkers = placed.markers.flatMap((marker) => {
+                const flag = storyFlags.find((item) => item.eventId === marker.eventId);
+                return flag ? [{ flag, marker }] : [];
+              });
+              const markerClusters = clusterChartMarkers(
+                placed.markers.map((marker) => ({ ...marker, id: marker.eventId })),
+                plotWidth,
+                plotHeight
+              );
+              const occupied = markerClusters.map((cluster) => {
+                const hit = markerHitBox(cluster.x, cluster.y, plotWidth, plotHeight, MARKER_HIT_PX);
+                return { left: hit.left, top: hit.top, width: hit.size, height: hit.size };
+              });
+              const flagBoxes = placeStoryFlags({
+                flags: flagMarkers.map(({ flag, marker }) => ({ eventId: flag.eventId, x: marker.x })),
+                occupied,
+                width: plotWidth,
+                height: plotHeight,
+              });
+              const openStoryFlag = (eventId: string, timeMs: number) => {
+                setOpenStoryClusterId(null);
+                setOpenStoryId(eventId);
+                (onStoryFlagSelect ?? onSelectEvent)(eventId);
+                if (groupMode) showGroupTapReadout(timeMs);
+              };
+              return (
+                <>
+                  {flagMarkers.map(({ flag, marker }) => (
+                    <span
+                      key={`story-line-${flag.eventId}`}
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute top-0 bottom-8 z-10 border-l border-dashed ${
+                        flashEventId === flag.eventId ? 'story-flash' : ''
+                      }`}
+                      style={{ left: marker.x, borderColor: flag.colour }}
+                    />
+                  ))}
+                  {flagBoxes.map((box) => {
+                    if (box.kind === 'flag') {
+                      const item = flagMarkers.find(({ flag }) => flag.eventId === box.eventIds[0]);
+                      if (!item) return null;
+                      const { flag, marker } = item;
+                      return (
+                        <button
+                          key={`story-flag-${flag.eventId}`}
+                          type="button"
+                          data-testid="price-chart-story-flag"
+                          data-event-id={flag.eventId}
+                          data-story-number={flag.number}
+                          data-story-class={flag.classKey}
+                          aria-label={`${flag.number}. ${flag.label}${flag.expected ? ', Expected' : ''}. ${flag.classLabel}`}
+                          onClick={() => openStoryFlag(flag.eventId, marker.timeMs)}
+                          className={`pointer-events-auto absolute z-30 flex h-11 w-11 items-start justify-center ${
+                            flashEventId === flag.eventId ? 'story-flash' : ''
+                          }`}
+                          style={{ left: box.left, top: box.top }}
+                        >
+                          <span
+                            className="rounded px-1 text-[10px] font-semibold tabular-nums"
+                            style={{ color: flag.colour }}
+                          >
+                            {flag.number}
+                          </span>
+                        </button>
+                      );
+                    }
+                    const members = box.eventIds.flatMap((eventId) => {
+                      const item = flagMarkers.find(({ flag }) => flag.eventId === eventId);
+                      return item ? [item] : [];
+                    });
+                    const open = openStoryClusterId === box.id;
+                    const listWidth = Math.min(220, Math.max(140, plotWidth - 16));
+                    const listLeft = Math.max(8, Math.min(box.left, plotWidth - listWidth - 8));
+                    const listTop = Math.min(box.top + box.height + 4, Math.max(8, plotHeight - 52));
+                    return (
+                      <React.Fragment key={box.id}>
+                        <button
+                          type="button"
+                          data-testid="price-chart-story-flag-cluster"
+                          data-flag-count={members.length}
+                          aria-label={`${members.length} story flags`}
+                          aria-expanded={open}
+                          aria-haspopup="dialog"
+                          onClick={() => setOpenStoryClusterId(open ? null : box.id)}
+                          className="pointer-events-auto absolute z-30 flex h-11 w-11 items-center justify-center rounded-md border border-brand-border bg-raised text-[11px] font-semibold tabular-nums text-ink"
+                          style={{ left: box.left, top: box.top }}
+                        >
+                          +{members.length}
+                        </button>
+                        {open ? (
+                          <div
+                            role="dialog"
+                            aria-label="Story flags at this time"
+                            data-testid="price-chart-story-flag-list"
+                            className="absolute z-40 max-h-52 overflow-y-auto rounded-md border border-line bg-surface p-1 shadow-sm"
+                            style={{ left: listLeft, top: listTop, width: listWidth }}
+                          >
+                            {members.map(({ flag, marker }) => (
+                              <button
+                                key={flag.eventId}
+                                type="button"
+                                data-testid="price-chart-story-flag"
+                                data-event-id={flag.eventId}
+                                data-story-number={flag.number}
+                                data-story-class={flag.classKey}
+                                aria-label={`${flag.number}. ${flag.label}${flag.expected ? ', Expected' : ''}. ${flag.classLabel}`}
+                                className="flex min-h-11 w-full items-start rounded px-2 py-1 text-left text-[11px] text-ink"
+                                onClick={() => openStoryFlag(flag.eventId, marker.timeMs)}
+                              >
+                                <span className="mr-1 font-semibold tabular-nums" style={{ color: flag.colour }}>
+                                  {flag.number}
+                                </span>
+                                {flag.label}
+                              </button>
+                            ))}
+                          </div>
+                        ) : null}
+                      </React.Fragment>
+                    );
+                  })}
+                </>
+              );
+            })()
           : null}
         {storyFlags.length > 0
           ? placeStoryCallouts({
@@ -1958,9 +2055,11 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           role="group"
           aria-label="Chart series"
         >
-          {groupTickers.map((itemTicker, index) => {
+          {groupTickers.map((itemTicker) => {
             const hidden = hiddenTickers.has(itemTicker);
-            const pending = itemTicker !== ticker && groupHourly[itemTicker] == null;
+            const pending = groupTickerPending(itemTicker);
+            const empty = groupTickerEmpty(itemTicker);
+            const colour = seriesColour(itemTicker);
             const label = itemTicker === DEFAULT_CHART_TICKER ? 'BTC' : itemTicker;
             return (
               <button
@@ -1968,8 +2067,9 @@ export const PriceChart: React.FC<PriceChartProps> = ({
                 type="button"
                 aria-pressed={!hidden}
                 data-testid={`price-chart-legend-${itemTicker}`}
-                data-colour={groupSeriesColour(index)}
+                data-colour={colour}
                 data-loading={pending ? 'true' : 'false'}
+                data-empty={empty ? 'true' : 'false'}
                 onClick={() => {
                   setHiddenTickers((prev) => {
                     const next = new Set(prev);
@@ -1985,9 +2085,9 @@ export const PriceChart: React.FC<PriceChartProps> = ({
                 <span
                   aria-hidden="true"
                   className="inline-block h-2 w-2 rounded-full"
-                  style={{ backgroundColor: groupSeriesColour(index) }}
+                  style={{ backgroundColor: colour }}
                 />
-                {pending ? `${label} · Loading` : label}
+                {pending ? `${label} · Loading` : empty ? `${label} · no data` : label}
               </button>
             );
           })}

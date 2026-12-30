@@ -40,6 +40,16 @@ export function groupSeriesColour(index: number): string {
 }
 
 /**
+ * Colour for one group ticker, from its place in `groupTickers`.
+ * Primary is index 0. A ticker that later has no bars keeps this colour, so a
+ * later line does not pick up the missing ticker's chip colour.
+ */
+export function groupTickerColour(ticker: string, groupTickers: readonly string[]): string {
+  const index = groupTickers.indexOf(ticker);
+  return groupSeriesColour(index >= 0 ? index : groupTickers.length);
+}
+
+/**
  * Axis mode for the plotted series count.
  * Event-group charts keep raw prices on two axes when exactly two tickers
  * share the plot. Three or more rebase to percent. The BTC overlay still

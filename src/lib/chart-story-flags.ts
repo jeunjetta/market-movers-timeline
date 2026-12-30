@@ -75,6 +75,30 @@ export const STORY_CALLOUT_HEIGHT = 44;
 /** Plot width below which callouts stay off. The desktop chart sits beside the list, so this is the plot, not the window. */
 export const STORY_NARROW_PX = 500;
 export const STORY_FLAG_CAP = 12;
+/** Tap target for a numbered flag or a merged flag chip. */
+export const STORY_FLAG_HIT_PX = 44;
+
+export interface StoryFlagPoint {
+  eventId: string;
+  x: number;
+}
+
+export interface StoryOccupiedBox {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export interface StoryFlagBox {
+  kind: 'flag' | 'cluster';
+  id: string;
+  eventIds: string[];
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
 
 export function storyClassLabel(classKey: StoryClassKey): string {
   return STORY_CLASS_LABELS[classKey];
@@ -185,6 +209,72 @@ function overlaps(
     a.top < b.top + b.height &&
     a.top + a.height > b.top
   );
+}
+
+function clusterStoryFlagPoints(flags: readonly StoryFlagPoint[]): StoryFlagPoint[][] {
+  const sorted = flags
+    .filter((flag) => Number.isFinite(flag.x))
+    .slice()
+    .sort((a, b) => a.x - b.x || a.eventId.localeCompare(b.eventId));
+  const groups: StoryFlagPoint[][] = [];
+  for (const flag of sorted) {
+    const last = groups[groups.length - 1];
+    const previous = last?.[last.length - 1];
+    if (last && previous && flag.x - previous.x < STORY_FLAG_HIT_PX) last.push(flag);
+    else groups.push([flag]);
+  }
+  return groups;
+}
+
+function flagBoxAt(
+  group: readonly StoryFlagPoint[],
+  left: number,
+  top: number
+): StoryFlagBox {
+  const eventIds = group.map((flag) => flag.eventId);
+  const kind = eventIds.length > 1 ? 'cluster' : 'flag';
+  return {
+    kind,
+    id: kind === 'cluster' ? `story-cluster-${eventIds.join('-')}` : eventIds[0]!,
+    eventIds,
+    left,
+    top,
+    width: STORY_FLAG_HIT_PX,
+    height: STORY_FLAG_HIT_PX,
+  };
+}
+
+/**
+ * Place numbered flags so 44px tap targets do not cover each other or a marker.
+ * Flags closer than 44px merge into one chip. A chip that would cover a marker
+ * moves down to the next lane.
+ */
+export function placeStoryFlags(input: {
+  flags: readonly StoryFlagPoint[];
+  occupied: readonly StoryOccupiedBox[];
+  width: number;
+  height: number;
+}): StoryFlagBox[] {
+  if (input.width <= 0 || input.height <= 0) return [];
+  const size = STORY_FLAG_HIT_PX;
+  const maxLeft = Math.max(0, input.width - size);
+  const maxTop = Math.max(0, input.height - size);
+  const placed: StoryFlagBox[] = [];
+  for (const group of clusterStoryFlagPoints(input.flags)) {
+    const centre = group.reduce((sum, flag) => sum + flag.x, 0) / group.length;
+    const left = Math.max(0, Math.min(centre - size / 2, maxLeft));
+    let chosen: StoryFlagBox | null = null;
+    for (let top = 2; top <= maxTop; top += size) {
+      const box = flagBoxAt(group, left, top);
+      const blocked = [...input.occupied, ...placed].some((other) => overlaps(box, other));
+      if (!blocked) {
+        chosen = box;
+        break;
+      }
+    }
+    placed.push(chosen ?? flagBoxAt(group, left, Math.min(2, maxTop)));
+  }
+  return placed;
 }
 
 /**

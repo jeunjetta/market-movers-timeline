@@ -58,8 +58,6 @@ test('a grouped price story shows numbered flags and a colour legend, and tap op
 }) => {
   await page.goto('/?event=m-pair-hubg');
   await expect(page.getByTestId('price-chart')).toBeVisible();
-  const flags = page.getByTestId('price-chart-story-flag');
-  await expect(flags).toHaveCount(2);
   await expect(page.getByTestId('price-chart-story-legend')).toBeVisible();
   await expect(page.getByTestId('price-chart-story-class-confirmed')).toBeVisible();
   await expect(page.getByTestId('price-chart-story-class-refuted')).toBeVisible();
@@ -72,7 +70,11 @@ test('a grouped price story shows numbered flags and a colour legend, and tap op
     '#BE123C'
   );
 
-  await page.locator('[data-testid="price-chart-story-flag"][data-event-id="m-pair-coin"]').click();
+  const coinFlag = page.locator('[data-testid="price-chart-story-flag"][data-event-id="m-pair-coin"]');
+  if ((await coinFlag.count()) === 0) {
+    await page.getByTestId('price-chart-story-flag-cluster').click();
+  }
+  await coinFlag.click();
   const story = page.getByTestId('price-chart-story');
   await expect(story).toBeVisible();
   await expect(story).toContainText('Coinbase pair print');
@@ -96,10 +98,77 @@ test('the event list keeps date headers, and a group arrow reveals child rows', 
   await expect(group.getByText('2 triggers')).toBeVisible();
 });
 
+async function flagBoxes(page: Page) {
+  return page
+    .locator(
+      '[data-testid="price-chart-story-flag"], [data-testid="price-chart-story-flag-cluster"], [data-testid="price-chart-cluster"], [data-testid="price-chart-marker"]'
+    )
+    .evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const box = node.getBoundingClientRect();
+        return {
+          testId: node.getAttribute('data-testid') ?? '',
+          left: box.left,
+          top: box.top,
+          width: box.width,
+          height: box.height,
+        };
+      })
+    );
+}
+
+function boxesOverlap(
+  a: { left: number; top: number; width: number; height: number },
+  b: { left: number; top: number; width: number; height: number }
+) {
+  return a.left < b.left + b.width && a.left + a.width > b.left && a.top < b.top + b.height && a.top + a.height > b.top;
+}
+
+async function assertFlagsDoNotOverlap(page: Page, width: number) {
+  await page.setViewportSize({ width, height: 800 });
+  await page.goto('/?event=m-pack-near');
+  await expect(page.getByTestId('price-chart')).toBeVisible();
+  await expect(chartCanvas(page)).toHaveAttribute('data-load-state', 'ready');
+  const chips = page.locator(
+    '[data-testid="price-chart-story-flag"], [data-testid="price-chart-story-flag-cluster"]'
+  );
+  await expect(chips.first()).toBeVisible();
+  const boxes = await flagBoxes(page);
+  const flags = boxes.filter(
+    (box) => box.testId === 'price-chart-story-flag' || box.testId === 'price-chart-story-flag-cluster'
+  );
+  expect(flags.length).toBeGreaterThan(0);
+  for (const flag of flags) {
+    expect(flag.width).toBeGreaterThanOrEqual(44);
+    expect(flag.height).toBeGreaterThanOrEqual(44);
+  }
+  for (let i = 0; i < flags.length; i += 1) {
+    for (let j = i + 1; j < flags.length; j += 1) {
+      expect(boxesOverlap(flags[i]!, flags[j]!), `${width}px flags ${i} and ${j}`).toBe(false);
+    }
+    for (const other of boxes) {
+      if (other.testId === 'price-chart-story-flag' || other.testId === 'price-chart-story-flag-cluster') continue;
+      expect(boxesOverlap(flags[i]!, other), `${width}px flag ${i} overlaps ${other.testId}`).toBe(false);
+    }
+  }
+}
+
+test('grouped story flags stay apart at 360px and 720px', async ({ page }) => {
+  await assertFlagsDoNotOverlap(page, 360);
+  await assertFlagsDoNotOverlap(page, 720);
+  const cluster = page.getByTestId('price-chart-story-flag-cluster');
+  await expect(cluster).toBeVisible();
+  await cluster.click();
+  await page.locator('[data-testid="price-chart-story-flag"][data-event-id="m-pack-near"]').click();
+  await expect(page.getByTestId('price-chart-story')).toContainText('Packed desk print near');
+});
+
 test('a narrow chart keeps story text off the plot until a flag is tapped', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto('/?event=m-pair-hubg');
-  await expect(page.getByTestId('price-chart-story-flag').first()).toBeVisible();
+  await expect(
+    page.locator('[data-testid="price-chart-story-flag"], [data-testid="price-chart-story-flag-cluster"]').first()
+  ).toBeVisible();
   await expect(page.getByTestId('price-chart-story-callout')).toHaveCount(0);
   await page.getByTestId('price-chart-story-legend').getByRole('button').first().click();
   await expect(page.getByTestId('price-chart-story')).toBeVisible();

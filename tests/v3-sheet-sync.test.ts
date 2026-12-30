@@ -261,6 +261,70 @@ describe('v3 incremental sync', () => {
     assert.equal(publicMover.length, 0);
   });
 
+  it('leaves an already-retired node and its touching edges unchanged on a second identical sync', async () => {
+    const { conn } = await openMemoryDb();
+    await syncV3Tabs(asSyncConn(conn), baseTabs(), { loadedAt });
+    const tabs = baseTabs();
+    tabs.movers![0]!.staging = 'delete';
+    const first = await syncV3Tabs(asSyncConn(conn), tabs, { loadedAt });
+    assert.equal(first.success, true, first.errors.join(' | '));
+    assert.equal(first.counts.movers.retired, 1);
+    assert.ok(first.counts.edges.retired >= 1);
+    const liveAfterFirst = await rows(conn, `SELECT id FROM edges WHERE staging IS NULL`);
+    assert.equal(liveAfterFirst.length, 0);
+    const edgeSnapshot = await rows(conn, `SELECT id, staging, created_at, updated_at FROM edges ORDER BY id`);
+    const moverSnapshot = await rows(conn, `SELECT id, staging, short_text, created_at, updated_at FROM movers WHERE id = 'm1'`);
+    const second = await syncV3Tabs(asSyncConn(conn), tabs, { loadedAt: new Date('2026-12-30T02:00:00Z') });
+    assert.equal(second.success, true, second.errors.join(' | '));
+    assert.equal(second.counts.movers.unchanged, 1);
+    assert.equal(second.counts.movers.retired, 0);
+    assert.equal(second.counts.movers.updated, 0);
+    assert.equal(second.counts.edges.unchanged, 4);
+    assert.equal(second.counts.edges.retired, 0);
+    assert.equal(second.counts.edges.updated, 0);
+    assert.equal(second.counts.edges.inserted, 0);
+    assert.deepEqual(
+      await rows(conn, `SELECT id, staging, created_at, updated_at FROM edges ORDER BY id`),
+      edgeSnapshot
+    );
+    assert.deepEqual(
+      await rows(conn, `SELECT id, staging, short_text, created_at, updated_at FROM movers WHERE id = 'm1'`),
+      moverSnapshot
+    );
+  });
+
+  it('dry-run and a real run count a new edge touching a retired node as retired', async () => {
+    const { conn } = await openMemoryDb();
+    await syncV3Tabs(asSyncConn(conn), baseTabs(), { loadedAt });
+    const retired = baseTabs();
+    retired.movers![0]!.staging = 'delete';
+    const first = await syncV3Tabs(asSyncConn(conn), retired, { loadedAt });
+    assert.equal(first.success, true, first.errors.join(' | '));
+    const tabs = baseTabs();
+    tabs.movers![0]!.staging = 'delete';
+    tabs.links!.push({
+      id: 'l-new',
+      from_id: 'pm1',
+      from_type: 'price_move',
+      to_id: 'm1',
+      to_type: 'mover',
+      type: 'other',
+      created_by: 'Market Hound',
+      staging: '',
+      staging_note: '',
+    });
+    const dry = await syncV3Tabs(asSyncConn(conn), tabs, { dryRun: true, loadedAt });
+    assert.equal(dry.success, true, dry.errors.join(' | '));
+    assert.equal(dry.counts.edges.retired, 1);
+    assert.equal(dry.counts.edges.inserted, 0);
+    assert.equal((await rows(conn, `SELECT id FROM edges WHERE id = 'l-new'`)).length, 0);
+    const real = await syncV3Tabs(asSyncConn(conn), tabs, { loadedAt });
+    assert.equal(real.success, true, real.errors.join(' | '));
+    assert.equal(real.counts.edges.retired, dry.counts.edges.retired);
+    assert.equal(real.counts.edges.inserted, dry.counts.edges.inserted);
+    assert.equal((await rows(conn, `SELECT staging FROM edges WHERE id = 'l-new'`))[0]?.staging, 'delete');
+  });
+
   it('dry-run reports changes without writing', async () => {
     const { conn } = await openMemoryDb();
     await syncV3Tabs(asSyncConn(conn), baseTabs(), { loadedAt });

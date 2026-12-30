@@ -1285,7 +1285,20 @@ function nodeMaps(batch: ParsedBatch): Record<V3NodeType, Map<string, { staging:
   };
 }
 
-export function validateV3Batch(batch: ParsedBatch, errors: V3LoadError[]): void {
+export interface ParseV3TabsOptions {
+  /**
+   * `reset:v3` rejects a live edge that points at a `staging='delete'` node.
+   * `sync:v3` allows that sheet shape, then stores the touching edge as
+   * `delete` so a later identical sync can leave the retired edge unchanged.
+   */
+  allowLiveEdgesToDeletedNodes?: boolean;
+}
+
+export function validateV3Batch(
+  batch: ParsedBatch,
+  errors: V3LoadError[],
+  options?: ParseV3TabsOptions
+): void {
   const actorIds = new Set(batch.actors.map((actor) => actor.id));
   const moverIds = new Set(batch.movers.map((mover) => mover.id));
   const nodes = nodeMaps(batch);
@@ -1357,7 +1370,7 @@ export function validateV3Batch(batch: ParsedBatch, errors: V3LoadError[]): void
         message: `Orphan edge ${edge.id}: ${edge.to_type} "${edge.to_id}" does not exist`,
       });
     }
-    if (edge.staging === null) {
+    if (edge.staging === null && options?.allowLiveEdgesToDeletedNodes !== true) {
       if (fromNode?.staging === 'delete') {
         errors.push({
           tab: edge.sheetTab,
@@ -1380,7 +1393,8 @@ export function validateV3Batch(batch: ParsedBatch, errors: V3LoadError[]): void
 
 export function parseV3Tabs(
   data: V3TabData,
-  loadedAt: Date = new Date()
+  loadedAt: Date = new Date(),
+  options?: ParseV3TabsOptions
 ): { batch: ParsedBatch | null; errors: V3LoadError[]; skippedBlankRows: number } {
   const errors: V3LoadError[] = [];
   const loadedIso = utcIso(loadedAt);
@@ -1423,7 +1437,7 @@ export function parseV3Tabs(
   const edges = [...links, ...cites];
 
   const batch: ParsedBatch = { actors, movers, eventGroups, priceMoves, sources, verified, edges };
-  validateV3Batch(batch, errors);
+  validateV3Batch(batch, errors, options);
   if (errors.length > 0) return { batch: null, errors, skippedBlankRows };
   return { batch, errors, skippedBlankRows };
 }

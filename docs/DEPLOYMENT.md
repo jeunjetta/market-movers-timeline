@@ -61,7 +61,7 @@ env -u DUCKDB_PATH npm run reset:v3 -- --sheet-id <SHEET_ID> --db md:market-move
 
 ### Option A7 — v3 incremental sheet sync (`npm run sync:v3`)
 
-Upserts new or changed rows from the same seven public tabs as `reset:v3` into an existing v3 database. Parsing, the privacy guard, and blank-row skip are shared with the reset loader. Unchanged rows stay untouched. `staging=delete` rows are soft-retired and touching edges are marked `delete`. The command never drops or recreates tables and never writes `price_bars` or `pending_submissions`. `--dry-run` prints per-table inserted / updated / unchanged / retired / skipped-blank counts without writing. A failed write rolls back. Default `--db` is `DUCKDB_PATH`, otherwise `:memory:`. MotherDuck requires `--i-really-mean-prod`. Do not run a production sync until Karin says go.
+Upserts new or changed rows from the same seven public tabs as `reset:v3` into an existing v3 database. Parsing, the privacy guard, and blank-row skip are shared with the reset loader. Unchanged rows stay untouched. `staging=delete` rows are soft-retired and touching edges are marked `delete`, including a live sheet edge whose other end is already retired. A later identical sync leaves those retired rows unchanged. The command never drops or recreates tables and never writes `price_bars` or `pending_submissions`. `--dry-run` prints per-table inserted / updated / unchanged / retired / skipped-blank counts without writing. A failed write rolls back. Default `--db` is `DUCKDB_PATH`, otherwise `:memory:`. MotherDuck requires `--i-really-mean-prod`. Do not run a production sync until Karin says go.
 
 ```bash
 npm run sync:v3 -- --dir <folder> --dry-run

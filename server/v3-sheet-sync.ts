@@ -4,7 +4,9 @@
  * Upserts new or changed rows from the same seven public tabs as `reset:v3`
  * into an existing v3 database. Unchanged rows stay untouched. Rows marked
  * `staging=delete` are soft-retired; touching edges are also marked delete
- * (D4, D10, D14). Never drops or recreates tables, and never writes
+ * (D4, D10, D14), including a live sheet edge whose other end is already
+ * retired. A later identical sync leaves those retired rows unchanged.
+ * Never drops or recreates tables, and never writes
  * `price_bars` or `pending_submissions`.
  *
  * MotherDuck (`md:…` or `motherduck:…`) is refused unless `--i-really-mean-prod`
@@ -604,19 +606,60 @@ async function writeRow(
   return updateEdge(conn, incoming, existing);
 }
 
+function nodeKey(type: string, id: string): string {
+  return `${type}:${id}`;
+}
+
+async function loadRetiredNodeKeys(conn: SyncSqlConnection): Promise<Set<string>> {
+  const keys = new Set<string>();
+  for (const table of V3_SYNC_TABLES) {
+    const nodeType = TABLE_NODE[table];
+    if (!nodeType) continue;
+    for (const row of await rows(conn, `SELECT id FROM ${quoteIdent(table)} WHERE staging = 'delete'`)) {
+      keys.add(nodeKey(nodeType, String(row.id)));
+    }
+  }
+  return keys;
+}
+
+function retiredNodeKeys(batch: ParsedBatch, existingRetired: Set<string>): Set<string> {
+  const keys = new Set(existingRetired);
+  const incoming = batchRows(batch);
+  for (const table of V3_SYNC_TABLES) {
+    const nodeType = TABLE_NODE[table];
+    if (!nodeType) continue;
+    for (const row of incoming[table]) {
+      if (row.staging === 'delete') keys.add(nodeKey(nodeType, String(row.id)));
+    }
+  }
+  return keys;
+}
+
+function coerceEdgesTouchingRetired(batch: ParsedBatch, retiredKeys: Set<string>): void {
+  for (const edge of batch.edges) {
+    const fromRetired = retiredKeys.has(nodeKey(String(edge.from_type), String(edge.from_id)));
+    const toRetired = retiredKeys.has(nodeKey(String(edge.to_type), String(edge.to_id)));
+    if (fromRetired || toRetired) edge.staging = 'delete';
+  }
+}
+
 async function cascadeRetiredNodes(
   conn: SyncSqlConnection,
   batch: ParsedBatch,
   dryRun: boolean,
   counts: Record<V3SyncTable, SyncTableCounts>,
-  edgeActions: Map<string, RowAction>
+  edgeActions: Map<string, RowAction>,
+  nodeActions: Map<string, RowAction>
 ): Promise<void> {
   const retiredNodes: { type: V3NodeType; id: string }[] = [];
   for (const table of V3_SYNC_TABLES) {
     const nodeType = TABLE_NODE[table];
     if (!nodeType) continue;
     for (const row of batchRows(batch)[table]) {
-      if (row.staging === 'delete') retiredNodes.push({ type: nodeType, id: String(row.id) });
+      if (row.staging !== 'delete') continue;
+      const id = String(row.id);
+      if (nodeActions.get(nodeKey(nodeType, id)) !== 'retired') continue;
+      retiredNodes.push({ type: nodeType, id });
     }
   }
 
@@ -659,20 +702,23 @@ async function planAndMaybeWrite(
 
   const incoming = batchRows(batch);
   const edgeActions = new Map<string, RowAction>();
+  const nodeActions = new Map<string, RowAction>();
 
   for (const table of V3_SYNC_TABLES) {
     const existing = await loadExisting(conn, table);
+    const nodeType = TABLE_NODE[table];
     for (const row of incoming[table]) {
       const id = String(row.id);
       const current = existing.get(id);
       const action = classifyRow(table, row, current);
       counts[table][action] += 1;
       if (table === 'edges') edgeActions.set(id, action);
+      if (nodeType) nodeActions.set(nodeKey(nodeType, id), action);
       if (!dryRun) await writeRow(conn, table, row, current, action);
     }
   }
 
-  await cascadeRetiredNodes(conn, batch, dryRun, counts, edgeActions);
+  await cascadeRetiredNodes(conn, batch, dryRun, counts, edgeActions, nodeActions);
   return counts;
 }
 
@@ -682,7 +728,9 @@ export async function syncV3Tabs(
   options?: { dryRun?: boolean; loadedAt?: Date }
 ): Promise<SyncSummary> {
   const dryRun = options?.dryRun === true;
-  const parsed = parseV3Tabs(data, options?.loadedAt ?? new Date());
+  const parsed = parseV3Tabs(data, options?.loadedAt ?? new Date(), {
+    allowLiveEdgesToDeletedNodes: true,
+  });
   if (!parsed.batch) {
     const counts = emptyCounts();
     const skipped = countBlankRowsByTable(data);
@@ -697,6 +745,7 @@ export async function syncV3Tabs(
   }
 
   await requireEditorialTables(conn);
+  coerceEdgesTouchingRetired(parsed.batch, retiredNodeKeys(parsed.batch, await loadRetiredNodeKeys(conn)));
 
   if (dryRun) {
     const counts = await planAndMaybeWrite(conn, parsed.batch, data, true);

@@ -281,6 +281,115 @@ describe('privacy guard must-pass cases', () => {
     assert.equal(names.size, 0);
   });
 
+  it('passes X, SEC, and FT source URLs whose numeric ids look like card digit runs', () => {
+    const urls = [
+      'https://x.com/federalreserve/status/1871234567890123457',
+      'https://www.sec.gov/Archives/edgar/data/320193/0000320193-24-000001/aapl-20240928.htm',
+      'https://markets.ft.com/data/announce/detail?dockey=600-202612010500PR_NEWS_PRUKDSCL_0103-1',
+    ];
+    for (const url of urls) {
+      assert.equal(evaluatePrivacyRow({ id: 'src-url', url }).block, null, url);
+      assert.equal(isPrivacyViolatingRow({ id: 'src-url', url }), null, url);
+    }
+    assert.equal(
+      evaluatePrivacyRow({
+        id: 'pending-urls',
+        source_urls: urls,
+      }).block,
+      null
+    );
+    assert.equal(
+      evaluatePrivacyRow({
+        id: 'pending-url-text',
+        source_urls: urls.join(' '),
+      }).block,
+      null
+    );
+  });
+
+  it('still blocks a card number in a text field and in a URL query value', () => {
+    assert.equal(
+      evaluatePrivacyRow({
+        id: 'm-card',
+        long_text: 'card 4111111111111111',
+      }).block?.rule,
+      'card-number'
+    );
+    assert.equal(
+      evaluatePrivacyRow({
+        id: 'src-card-query',
+        url: 'https://example.com/story?card=4111111111111111',
+      }).block?.rule,
+      'card-number'
+    );
+    assert.equal(
+      evaluatePrivacyRow({
+        id: 'src-card-query-encoded',
+        url: 'https://example.com/story?card=4111%201111%201111%201111',
+      }).block?.rule,
+      'card-number'
+    );
+    assert.equal(
+      evaluatePrivacyRow({
+        id: 'src-card-query-hash',
+        url: 'https://example.com/story?note=ok&&card=4111111111111111#section',
+      }).block?.rule,
+      'card-number'
+    );
+    assert.equal(
+      evaluatePrivacyRow({
+        id: 'src-card-query-bare',
+        url: 'https://example.com/story?4111111111111111',
+      }).block?.rule,
+      'card-number'
+    );
+    assert.equal(
+      evaluatePrivacyRow({
+        id: 'src-zw',
+        url: 'https://x.com/federalreserve/status/1871234567890123457\u200b',
+      }).block,
+      null
+    );
+    assert.equal(
+      evaluatePrivacyRow({
+        id: 'src-email',
+        url: 'https://example.com/story?author=desk@example.com',
+      }).block?.rule,
+      'email'
+    );
+    const tooLong = `https://example.com/${'a'.repeat(100_000)}`;
+    assert.equal(evaluatePrivacyRow({ id: 'src-long', url: tooLong }).block?.rule, 'input-bounds');
+    assert.equal(
+      evaluatePrivacyRow({
+        id: 'src-bad-escape',
+        url: 'https://example.com/story?card=%E0%A4%A',
+      }).block,
+      null
+    );
+    assert.equal(
+      evaluatePrivacyRow({
+        id: 'src-empty-url',
+        url: '',
+        title: 'Filing',
+      }).block,
+      null
+    );
+    assert.equal(
+      evaluatePrivacyRow({
+        id: 'pending-empty-urls',
+        source_urls: ['', 12, 'https://example.com/ok'],
+      }).block,
+      null
+    );
+    assert.equal(
+      evaluatePrivacyRow({
+        id: 'pending-url-number',
+        source_urls: 12,
+      }).block,
+      null
+    );
+  });
+
   it('passes an SEC EDGAR filing URL that the IBAN check used to flag', () => {
     const url =
       'https://www.sec.gov/Archives/edgar/data/90168/000162828026080771/ex991jointpressrelease.htm';

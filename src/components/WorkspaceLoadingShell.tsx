@@ -1,4 +1,5 @@
 import React from 'react';
+import { LandingExplainer } from './LandingExplainer';
 
 interface WorkspaceLoadingShellProps {
   /** Render the outer header bar and page container (used before App mounts). */
@@ -80,6 +81,7 @@ export const WorkspaceLoadingShell: React.FC<WorkspaceLoadingShellProps> = ({ fu
         <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-ink">
           Market Movers Timeline
         </h1>
+        <LandingExplainer />
         <WorkspaceSkeletonBody />
       </main>
     </div>

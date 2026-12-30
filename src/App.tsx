@@ -27,6 +27,7 @@ import { ResearchAndAddModal, type ModalTab } from './components/ResearchAndAddM
 import { LastUpdatedBadge } from './components/LastUpdatedBadge';
 import { VisitorAuthControls, VisitorMutationBridge } from './components/VisitorAuthControls';
 import { WorkspaceLoadingShell } from './components/WorkspaceLoadingShell';
+import { LandingExplainer } from './components/LandingExplainer';
 import { NonProdDbBanner } from './components/NonProdDbBanner';
 import { authorizedJsonHeaders, visitorWriteErrorMessage } from './lib/api-auth';
 import {
@@ -887,6 +888,7 @@ export default function App() {
         <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-ink">
           Market Movers Timeline
         </h1>
+        <LandingExplainer />
 
         {/* Loading / Error States */}
         {loading && <WorkspaceLoadingShell />}

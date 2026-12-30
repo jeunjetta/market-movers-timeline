@@ -118,10 +118,11 @@ test('the network canvas pans from a pointer drag', async ({ page }) => {
   await page.getByRole('navigation', { name: 'Primary views' }).getByRole('button', { name: 'Network', exact: true }).click();
   const stage = graphSection(page).getByTestId('causal-network-stage');
   await expect(stage).toBeVisible();
+  await stage.scrollIntoViewIfNeeded();
   const box = await stage.boundingBox();
   expect(box).not.toBeNull();
   const startX = box!.x + box!.width / 2;
-  const startY = box!.y + box!.height / 2;
+  const startY = box!.y + Math.min(box!.height / 2, 120);
   await page.mouse.move(startX, startY);
   await page.mouse.down();
   await page.mouse.move(startX + 48, startY + 24, { steps: 6 });

@@ -206,10 +206,41 @@ test('Escape closes an expanded story-flag chip', async ({ page }) => {
   await expect(page.getByTestId('price-chart')).toBeVisible();
   const cluster = page.getByTestId('price-chart-story-flag-cluster');
   await expect(cluster).toBeVisible();
-  await cluster.click();
-  await expect(page.getByTestId('price-chart-story-flag-list')).toBeVisible();
+  await cluster.focus();
+  await expect(cluster).toBeFocused();
+  await page.keyboard.press('Enter');
+  const list = page.getByTestId('price-chart-story-flag-list');
+  await expect(list).toBeVisible();
+  await list.getByTestId('price-chart-story-flag').first().focus();
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('price-chart-story-flag-list')).toHaveCount(0);
+  await expect(cluster).toBeFocused();
+});
+
+test('Escape closes a story opened from the keyboard and returns focus to the flag', async ({
+  page,
+}) => {
+  await page.goto('/?event=m-edge-story');
+  await expect(page.getByTestId('price-chart')).toBeVisible();
+  await expect(chartCanvas(page)).toHaveAttribute('data-load-state', 'ready');
+  const flag = page.locator('[data-testid="price-chart-story-flag"][data-event-id="m-edge-story"]');
+  await expect(flag).toBeVisible();
+  await flag.focus();
+  await expect(flag).toBeFocused();
+  await page.keyboard.press('Enter');
+  const story = page.getByTestId('price-chart-story');
+  await expect(story).toBeVisible();
+  await expect(story).toContainText('Left edge story print');
+  const close = story.getByRole('button', { name: 'Close' });
+  await close.focus();
+  await expect(close).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('price-chart-story')).toHaveCount(0);
+  const activeEventId = await page.evaluate(() =>
+    document.activeElement instanceof HTMLElement ? document.activeElement.getAttribute('data-event-id') : null
+  );
+  expect(activeEventId).toBe('m-edge-story');
+  await expect(flag).toBeFocused();
 });
 
 test('a narrow chart keeps story text off the plot until a flag is tapped', async ({ page }) => {

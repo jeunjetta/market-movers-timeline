@@ -3,7 +3,7 @@
  * Also keeps #178 compact rows, the side panel / bottom sheet, and pointer-up taps.
  */
 
-import { expect, test as base, type Page } from '@playwright/test';
+import { expect, test as base, type Page } from './e2e-test';
 import { E2E_CLOCK_MS } from './e2e-clock';
 
 const LONG_TITLE = 'Desk note inside the default chart window';

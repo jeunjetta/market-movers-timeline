@@ -6,7 +6,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './e2e-test';
 import { DuckDBInstance } from '@duckdb/node-api';
 import { applyV3Schema, loadV3Sheet } from '../server/v3-sheet-loader.js';
 import { containsPublicEmail } from '../src/lib/public-email.js';

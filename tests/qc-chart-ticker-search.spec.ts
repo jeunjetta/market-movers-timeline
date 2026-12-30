@@ -13,7 +13,7 @@
  *  - Filters > Asset only filters event pins (src/App.tsx:251-253); the plotted series stays BTC.
  */
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './e2e-test';
 
 function timelineSection(page: Page) {
   return page.locator('section').filter({

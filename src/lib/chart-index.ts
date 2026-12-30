@@ -97,3 +97,45 @@ export function rebaseIndicatorToPercentChange(
   }
   return out;
 }
+
+function seriesFromBars(bars: readonly { tsMs: number; close: number }[]): PriceSeriesLike {
+  return {
+    t: bars.map((bar) => bar.tsMs),
+    c: bars.map((bar) => bar.close),
+  };
+}
+
+/**
+ * Indicator points for the landing chart. Overlay mode rebases onto the
+ * primary percent axis. If hourly primary bars have not arrived yet, rebase
+ * against the daily closes that SMA / EMA were computed from.
+ */
+export function plottedIndicatorPoints(
+  points: readonly { tsMs: number; value: number }[],
+  options: {
+    indexed: boolean;
+    primaryBars: readonly { tsMs: number; close: number }[];
+    dailyBars: readonly { tsMs: number; close: number }[];
+    windowMinMs: number;
+    windowMaxMs: number;
+  }
+): IndexedPoint[] {
+  if (!options.indexed) {
+    return points
+      .filter((point) => Number.isFinite(point.tsMs) && Number.isFinite(point.value))
+      .map((point) => ({ tsMs: point.tsMs, value: point.value }));
+  }
+  const fromPrimary = rebaseIndicatorToPercentChange(
+    points,
+    seriesFromBars(options.primaryBars),
+    options.windowMinMs,
+    options.windowMaxMs
+  );
+  if (fromPrimary.length > 0) return fromPrimary;
+  return rebaseIndicatorToPercentChange(
+    points,
+    seriesFromBars(options.dailyBars),
+    options.windowMinMs,
+    options.windowMaxMs
+  );
+}

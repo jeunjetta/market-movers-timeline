@@ -48,6 +48,20 @@ function finiteVolume(volume: number | undefined): number | undefined {
   return volume;
 }
 
+/** Coerce JSON numbers that arrived as strings, bigints, or null. */
+export function coerceBarNumber(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value === 'bigint') {
+    const asNumber = Number(value);
+    return Number.isFinite(asNumber) ? asNumber : null;
+  }
+  if (typeof value === 'string' && value.trim() !== '') {
+    const asNumber = Number(value);
+    return Number.isFinite(asNumber) ? asNumber : null;
+  }
+  return null;
+}
+
 function finiteBars(bars: readonly ChartBar[]): ChartBar[] {
   const out: ChartBar[] = [];
   for (const bar of bars) {
@@ -106,16 +120,22 @@ export function selectChartBars(
 
 /** Columnar `/api/market/prices` series to chart bars. */
 export function barsFromColumnar(
-  t: readonly number[],
-  c: readonly number[],
-  v?: readonly number[]
+  t: readonly unknown[],
+  c: readonly unknown[],
+  v?: readonly unknown[]
 ): ChartBar[] {
   const n = Math.min(t.length, c.length);
   const bars: ChartBar[] = [];
   for (let i = 0; i < n; i++) {
-    const volume = v && i < v.length ? v[i] : undefined;
+    const tsMs = coerceBarNumber(t[i]);
+    const close = coerceBarNumber(c[i]);
+    if (tsMs === null || close === null) continue;
+    const rawVolume = v && i < v.length ? v[i] : undefined;
+    const volume = rawVolume === undefined || rawVolume === null ? undefined : coerceBarNumber(rawVolume);
     bars.push(
-      volume === undefined ? { tsMs: t[i]!, close: c[i]! } : { tsMs: t[i]!, close: c[i]!, volume }
+      volume === undefined || volume === null
+        ? { tsMs, close }
+        : { tsMs, close, volume }
     );
   }
   return finiteBars(bars);

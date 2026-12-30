@@ -3,7 +3,7 @@
  * `playwright.config.ts` (tablet 720×900 and mobile 390×844). Refs #39.
  */
 
-import { expect, test as base, type Locator, type Page } from '@playwright/test';
+import { expect, test as base, type Locator, type Page } from './e2e-test';
 import { defaultChartWindow, formatChartWindowEtLabel } from '../src/lib/chart-default-window';
 import { E2E_CLOCK_MS } from './e2e-clock';
 

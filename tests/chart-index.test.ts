@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  plottedIndicatorPoints,
   rebaseIndicatorToPercentChange,
   rebaseSeriesToIndex100,
   rebaseSeriesToPercentChange,
@@ -70,6 +71,61 @@ describe('rebaseIndicatorToPercentChange', () => {
     assert.deepEqual(
       rebaseIndicatorToPercentChange([{ tsMs: T0, value: 10 }], { t: [T0], c: [0] }, T0, T0 + DAY),
       []
+    );
+  });
+
+  it('rebases SMA against daily closes when hourly primary bars have not arrived', () => {
+    const sma = [
+      { tsMs: T0, value: 80 },
+      { tsMs: T0 + DAY, value: 88 },
+    ];
+    const plotted = plottedIndicatorPoints(sma, {
+      indexed: true,
+      primaryBars: [],
+      dailyBars: [
+        { tsMs: T0, close: 80 },
+        { tsMs: T0 + DAY, close: 100 },
+      ],
+      windowMinMs: T0,
+      windowMaxMs: T0 + DAY,
+    });
+    assert.equal(plotted.length, 2);
+    assert.ok(Math.abs(plotted[0]!.value - 0) < 1e-9);
+    assert.ok(Math.abs(plotted[1]!.value - 10) < 1e-9);
+  });
+
+  it('rebases SMA against hourly primary bars when they are already loaded', () => {
+    const plotted = plottedIndicatorPoints(
+      [
+        { tsMs: T0, value: 80 },
+        { tsMs: T0 + DAY, value: 88 },
+      ],
+      {
+        indexed: true,
+        primaryBars: [
+          { tsMs: T0, close: 80 },
+          { tsMs: T0 + DAY, close: 100 },
+        ],
+        dailyBars: [],
+        windowMinMs: T0,
+        windowMaxMs: T0 + DAY,
+      }
+    );
+    assert.equal(plotted.length, 2);
+    assert.ok(Math.abs(plotted[1]!.value - 10) < 1e-9);
+  });
+
+  it('leaves indicator points unchanged when the overlay is off', () => {
+    const sma = [{ tsMs: T0, value: 80 }];
+    assert.deepEqual(
+      plottedIndicatorPoints(sma, {
+        indexed: false,
+        primaryBars: [],
+        dailyBars: [],
+        windowMinMs: T0,
+        windowMaxMs: T0 + DAY,
+      }),
+      sma
     );
   });
 });

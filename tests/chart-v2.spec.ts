@@ -8,7 +8,8 @@
  * deterministic without screenshot diffs.
  */
 
-import { expect, test as base, type Locator, type Page } from '@playwright/test';
+import { expect, test as base, type Locator, type Page } from './e2e-test';
+import { E2E_CLOCK_MS } from './e2e-clock';
 
 const test = base.extend<{ diagnostics: void }>({
   diagnostics: [
@@ -40,6 +41,7 @@ interface MarkerInfo {
 }
 
 async function openSpike(page: Page, query = '?chart=v2'): Promise<Locator> {
+  await page.clock.setFixedTime(E2E_CLOCK_MS);
   await page.goto('/' + query);
   const chart = page.getByTestId('chart-v2');
   await expect(chart).toBeVisible();
@@ -193,6 +195,13 @@ test('tapping a marker docks the detail card in view and the chevron expands it'
     );
     await page.getByTestId('chart-v2-zoom-in').click();
     await expect.poll(async () => (await windowRange(page)).start).not.toBe(before.start);
+    await expect
+      .poll(async () =>
+        page.getByTestId('chart-v2-marker').evaluateAll((els) =>
+          els.map((el) => `${el.getAttribute('data-event-id')}:${el.getAttribute('data-x')}`).join('|')
+        )
+      )
+      .not.toBe('');
     await expect
       .poll(async () =>
         page.getByTestId('chart-v2-marker').evaluateAll((els) =>

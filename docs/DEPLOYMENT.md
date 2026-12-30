@@ -5,7 +5,7 @@
 ## GitHub as Source of Truth (AI Studio + Bot PRs + Cloud Run)
 1. **Branch & PR Flow:** Keep `main` protected and always merge changes (human edits, AI Studio syncs, or Grok bot PRs) via Pull Request. `.github/workflows/ci.yml` automatically runs `npm run typecheck`, `npm run lint`, `npm run test:coverage`, and `npm run build` on every PR and on pushes to `main`.
 2. **Syncing AI Studio → GitHub:** After editing in AI Studio, use AI Studio's top-bar **GitHub Sync / Push** button to commit workspace changes to `jeunjetta/market-movers-timeline` (the sandbox shell itself does not hold your GitHub token).
-3. **Syncing GitHub → Cloud Run (Automated via `cloudbuild.yaml` — Canonical Prod Deploy Path):** Production deploys go exclusively through GitHub PRs → `main` → Cloud Build (`/cloudbuild.yaml`) → Cloud Run `marketmoverstimeline` in `asia-southeast1` (do **not** use AI Studio Publish for live production). Ensure `ENVIRONMENT=prod` is configured on Cloud Run `marketmoverstimeline` so production connects to MotherDuck `market-movers-db` (see ADR-023 / #193).
+3. **Syncing GitHub → Cloud Run (Automated via `cloudbuild.yaml` — Canonical Prod Deploy Path):** Production deploys go exclusively through GitHub PRs → `main` → Cloud Build (`/cloudbuild.yaml`) → Cloud Run `marketmoverstimeline` in `asia-southeast1` (do **not** use AI Studio Publish for live production). `ENVIRONMENT=prod` is configured on Cloud Run `marketmoverstimeline` so production connects to MotherDuck `market-movers-db` (see ADR-023 / #193). If `K_SERVICE` is set and `ENVIRONMENT` is unset, the server logs a clear error and exits non-zero.
 4. **Pulling Bot PRs back into AI Studio:** After merging a Grok bot PR on GitHub, pull/sync from GitHub in AI Studio before making new edits here so both stay in lockstep.
 
 ---
@@ -143,7 +143,7 @@ npm run build
 ### 2. Deploy to Cloud Run
 
 #### Option B1 — GitHub PR → `main` → Cloud Build (Production)
-1. Confirm `ENVIRONMENT=prod` is set on Cloud Run service `marketmoverstimeline` (`asia-southeast1`) before merging PRs containing #193.
+1. Confirm `ENVIRONMENT=prod` is set on Cloud Run service `marketmoverstimeline` (`asia-southeast1`) before merging PRs containing #193. The server refuses to start on Cloud Run when `ENVIRONMENT` is unset.
 2. Push/sync changes to a branch on GitHub, open a PR against `main`, wait for CI (`verify` + `e2e`) and review, then merge to `main`.
 3. Cloud Build (`cloudbuild.yaml`) builds `Dockerfile` and deploys to `marketmoverstimeline` while preserving existing Cloud Run env vars and Secret Manager mounts.
 

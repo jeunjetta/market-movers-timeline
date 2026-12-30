@@ -98,6 +98,7 @@ describe('resolveDuckDbConfig', () => {
   it('auto-selects latest timestamped clone in non-prod when only MOTHERDUCK_TOKEN is set (even with K_SERVICE)', () => {
     const devCfg = resolveDuckDbConfig({
       MOTHERDUCK_TOKEN: TOKEN,
+      ENVIRONMENT: 'dev',
       K_SERVICE: 'ais-dev-preview',
     });
     assert.equal(devCfg.backend, 'motherduck');
@@ -143,6 +144,7 @@ describe('resolveDuckDbConfig', () => {
     assert.throws(
       () =>
         resolveDuckDbConfig({
+          ENVIRONMENT: 'dev',
           K_SERVICE: 'marketmoverstimeline',
           DUCKDB_PATH: 'md:market-movers-db',
           MOTHERDUCK_TOKEN: TOKEN,

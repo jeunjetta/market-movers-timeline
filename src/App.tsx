@@ -871,7 +871,7 @@ export default function App() {
         </div>
       </header>
 
-      <NonProdDbBanner onCloneCreated={() => void fetchDataset()} />
+      <NonProdDbBanner />
 
       {actionNotice && (
         <p

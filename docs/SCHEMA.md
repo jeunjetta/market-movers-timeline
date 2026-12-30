@@ -10,7 +10,7 @@ Production-ready DDL for the Market Movers Timeline persistence layer. The schem
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `ENVIRONMENT` | No | `dev` (`test` when `NODE_ENV=test`) | Explicit runtime environment: `dev`, `test`, `pre-prod`, or `prod`. Production MotherDuck (`market-movers-db`) is allowed **only** when `ENVIRONMENT=prod` (or CLI `MMT_ALLOW_PROD=1`). `K_SERVICE` alone never grants prod access. Reported on `GET /api/health`. |
+| `ENVIRONMENT` | No | `dev` (`test` when `NODE_ENV=test`) | Explicit runtime environment: `dev`, `test`, `pre-prod`, or `prod`. Cloud Run (`K_SERVICE` set) refuses to start when this is unset. Production MotherDuck (`market-movers-db`) is allowed **only** when `ENVIRONMENT=prod` (or CLI `MMT_ALLOW_PROD=1`). `K_SERVICE` alone never grants prod access. Reported on `GET /api/health`. |
 | `MOTHERDUCK_TOKEN` | No | — | MotherDuck Cloud API token. In `prod`, connects to `md:<MOTHERDUCK_DB>` (default `market-movers-db`). Outside `prod`, connects to explicit non-prod `MOTHERDUCK_DB` or auto-selects the newest timestamped clone (`market-movers-db-YYYYMMDD-HHMMSS[-<tag>]`), falling back to `:memory:` with a warning. **Never logged, serialized, or exposed in `/api/health` or client bundles** (see `server/duckdb-store.ts` `redactSecrets`). |
 | `MOTHERDUCK_DB` | No | `market-movers-db` (prod) / auto-select clone (non-prod) | MotherDuck database name (plain name, no `md:` prefix). Outside `prod`, set to a timestamped clone created with `npm run db:clone` (pointing to `market-movers-db` outside `prod` throws). |
 | `DUCKDB_PATH` | No | `:memory:` | Local DuckDB file path, `:memory:`, or `md:<clone>`. When set, it always wins over `MOTHERDUCK_TOKEN`. `md:market-movers-db` is refused outside `prod`. |
@@ -21,7 +21,7 @@ Production-ready DDL for the Market Movers Timeline persistence layer. The schem
 | `CLERK_SECRET_KEY` | No | — | Server-only Clerk secret (`sk_…`). Required to verify visitor session tokens. On Cloud Run, mount it from Secret Manager. Never logged, never returned by `/api/health` or `/api/auth/config`, and never bundled into the client. When it is unset, protected visitor writes fail closed with HTTP 401. |
 
 **Backend selection order (#135, #193):**
-1. Validate `ENVIRONMENT` (`dev`, `test`, `pre-prod`, `prod`; defaults to `test` when `NODE_ENV=test`, else `dev`; invalid values throw).
+1. Validate `ENVIRONMENT` (`dev`, `test`, `pre-prod`, `prod`; defaults to `test` when `NODE_ENV=test`, else `dev`; invalid values throw). On Cloud Run (`K_SERVICE` set), a missing `ENVIRONMENT` throws and the server exits non-zero.
 2. `DUCKDB_PATH` set to a local file → that file. `:memory:` → in-memory DuckDB. `md:` / `motherduck:` → MotherDuck (non-prod clones allowed; `market-movers-db` requires `ENVIRONMENT=prod` or `MMT_ALLOW_PROD=1`).
 3. Else `MOTHERDUCK_TOKEN` + explicit `MOTHERDUCK_DB` → MotherDuck `md:<MOTHERDUCK_DB>` (`market-movers-db` requires `ENVIRONMENT=prod` or `MMT_ALLOW_PROD=1`).
 4. Else `MOTHERDUCK_TOKEN` set and (`ENVIRONMENT=prod` or `MMT_ALLOW_PROD=1`) → MotherDuck production (`md:market-movers-db`).

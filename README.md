@@ -73,7 +73,7 @@ Names only. Never commit `.env` files or keys.
 | `GEMINI_API_KEY` | Gemini API key for online research. `MODEL_API_KEY` and `API_KEY` are also accepted. |
 | `PORT` | Port the server listens on (default `3000`; `8080` on Cloud Run). |
 | `HOST` | Host to bind to (default `0.0.0.0`). |
-| `ENVIRONMENT` | Explicit runtime environment: `dev`, `test`, `pre-prod`, or `prod` (default `dev`; `test` when `NODE_ENV=test`). Production MotherDuck (`market-movers-db`) requires `ENVIRONMENT=prod`. Reported on `/api/health`. |
+| `ENVIRONMENT` | Explicit runtime environment: `dev`, `test`, `pre-prod`, or `prod` (default `dev`; `test` when `NODE_ENV=test`). Cloud Run refuses to start when this is unset. Production MotherDuck (`market-movers-db`) requires `ENVIRONMENT=prod`. Reported on `/api/health`. |
 | `NODE_ENV` | Set to `production` to serve the built `dist/` instead of the Vite dev server. |
 | `APP_URL` | Public URL of the app, used for CORS. |
 | `DISABLE_HMR` | Set to `true` to turn off Vite hot reload in development. |

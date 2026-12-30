@@ -181,75 +181,16 @@ describe('GET /api/health database status', () => {
     assert.match(body.db.error ?? '', /Authentication failed/);
   });
 
-  it('exposes POST /api/dev/clone only outside prod and never leaks the token', async () => {
-    const savedEnv = process.env.ENVIRONMENT;
-    const savedToken = process.env.MOTHERDUCK_TOKEN;
-    try {
-      const server = createAskHttpServer({
-        dbStore: store,
-        cloneDatabase: async (opts) => ({
-          mode: 'motherduck',
-          sourceDb: 'market-movers-db',
-          target: `market-movers-db-20261227-160000-${opts.tag ?? 'dev'}`,
-          dryRun: false,
-        }),
-      });
-      servers.push(server);
-      const url = (await listen(server)) + '/api/dev/clone';
-
-      // Blocked in production
-      process.env.ENVIRONMENT = 'prod';
-      process.env.MOTHERDUCK_TOKEN = SECRET;
-      const prodRes = await fetch(url, { method: 'POST', body: JSON.stringify({ tag: 'dev' }) });
-      assert.equal(prodRes.status, 404);
-
-      // Requires token in non-prod
-      process.env.ENVIRONMENT = 'dev';
-      delete process.env.MOTHERDUCK_TOKEN;
-      const noTok = await fetch(url, { method: 'POST', body: '{}' });
-      assert.equal(noTok.status, 400);
-
-      // Succeeds in non-prod
-      process.env.MOTHERDUCK_TOKEN = SECRET;
-      const okRes = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tag: 'qa' }),
-      });
-      assert.equal(okRes.status, 201);
-      const okJson = (await okRes.json()) as {
-        ok: boolean;
-        database: string;
-        envSnippet: string;
-      };
-      assert.equal(okJson.ok, true);
-      assert.equal(okJson.database, 'market-movers-db-20261227-160000-qa');
-      assert.equal(okJson.envSnippet, 'MOTHERDUCK_DB=market-movers-db-20261227-160000-qa');
-
-      // Bad JSON returns 400
-      const badJson = await fetch(url, { method: 'POST', body: '{not-json' });
-      assert.equal(badJson.status, 400);
-
-      // Clone error is sanitized
-      const errServer = createAskHttpServer({
-        dbStore: store,
-        cloneDatabase: async () => {
-          throw new Error(`Invalid clone tag with ${SECRET}`);
-        },
-      });
-      servers.push(errServer);
-      const errRes = await fetch((await listen(errServer)) + '/api/dev/clone', {
-        method: 'POST',
-        body: '{}',
-      });
-      assert.equal(errRes.status, 400);
-      const errText = await errRes.text();
-      assert.equal(errText.includes(SECRET), false);
-    } finally {
-      if (savedEnv === undefined) delete process.env.ENVIRONMENT;
-      else process.env.ENVIRONMENT = savedEnv;
-      if (savedToken === undefined) delete process.env.MOTHERDUCK_TOKEN;
-      else process.env.MOTHERDUCK_TOKEN = savedToken;
-    }
+  it('does not expose POST /api/dev/clone', async () => {
+    const server = createAskHttpServer({ dbStore: store });
+    servers.push(server);
+    const res = await fetch((await listen(server)) + '/api/dev/clone', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tag: 'dev' }),
+    });
+    assert.equal(res.status, 404);
+    const body = (await res.json()) as { error?: string };
+    assert.match(body.error ?? '', /Unknown API endpoint|Not found/);
   });
 });

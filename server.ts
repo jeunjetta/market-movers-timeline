@@ -76,7 +76,14 @@ function resolvePortAndHost(): { port: number; host: string } {
 
 async function startFullStackServer(): Promise<void> {
   const config = loadServerConfig();
-  const environment = resolveAppEnvironment();
+  let environment: ReturnType<typeof resolveAppEnvironment>;
+  try {
+    environment = resolveAppEnvironment();
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('[MarketMoversTimeline] ' + message);
+    process.exit(1);
+  }
   const db = resolveDuckDbConfig();
   console.log('[duckdb-store] env=' + environment + ' using ' + describeDuckDbTarget(db));
   const { port, host } = resolvePortAndHost();
@@ -181,4 +188,8 @@ async function startFullStackServer(): Promise<void> {
   });
 }
 
-void startFullStackServer();
+void startFullStackServer().catch((err) => {
+  const message = err instanceof Error ? err.message : String(err);
+  console.error('[MarketMoversTimeline] ' + message);
+  process.exit(1);
+});

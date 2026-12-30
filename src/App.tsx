@@ -22,8 +22,7 @@ import { ChartFiltersMenu } from './components/ChartFiltersMenu';
 import { MarketTimeline, type TimelineOrientation } from './components/MarketTimeline';
 import { CausalGraphView } from './components/CausalGraphView';
 import { EventDetailPanel } from './components/EventDetailPanel';
-import { EventsLedgerView } from './components/EventsLedgerView';
-import { ResearchAndAddModal, type ModalTab } from './components/ResearchAndAddModal';
+import type { ModalTab } from './components/ResearchAndAddModal';
 import { LastUpdatedBadge } from './components/LastUpdatedBadge';
 import { VisitorAuthControls, VisitorMutationBridge } from './components/VisitorAuthControls';
 import { WorkspaceLoadingShell } from './components/WorkspaceLoadingShell';
@@ -42,7 +41,15 @@ import {
 } from './lib/graph-window';
 import { readSelectedEventId } from './lib/comment-draft';
 import { connectDatasetStream } from './lib/dataset-stream';
-import { consumeMarketGraphPrefetch, shouldConnectDatasetStream } from './lib/initial-load';
+import {
+  consumeMarketGraphPrefetch,
+  datasetStreamUrl,
+  fetchFullMarketGraph,
+  peekCachedMarketGraph,
+  rememberFullMarketGraph,
+  shouldConnectDatasetStream,
+} from './lib/initial-load';
+import { isSummaryDataset } from './lib/graph-summary';
 import { isChartV2Search } from './lib/chart-v2-flag';
 import {
   CHART_TICKERS,
@@ -71,6 +78,12 @@ import {
 
 // ECharts 6 spike (#39): only fetched when the page is opened with ?chart=v2
 const MarketTimelineV2Spike = lazy(() => import('./components/MarketTimelineV2Spike'));
+const EventsLedgerView = lazy(() =>
+  import('./components/EventsLedgerView').then((mod) => ({ default: mod.EventsLedgerView }))
+);
+const ResearchAndAddModal = lazy(() =>
+  import('./components/ResearchAndAddModal').then((mod) => ({ default: mod.ResearchAndAddModal }))
+);
 
 function ChartV2Fallback() {
   return (
@@ -89,14 +102,14 @@ type CategoryGroupKey = 'all' | 'macro' | 'markets' | 'rails' | 'tech' | 'risk';
 type StatusFilter = 'all' | 'occurred' | 'upcoming';
 
 export default function App() {
-  const [dataset, setDataset] = useState<MarketGraphDataset | null>(null);
+  const [dataset, setDataset] = useState<MarketGraphDataset | null>(() => peekCachedMarketGraph());
   // Opt-in ECharts 6 spike; the default page keeps the hand-rolled SVG chart
   const [chartV2, setChartV2] = useState(
     () => isChartV2Search(typeof window === 'undefined' ? '' : window.location.search)
   );
   // Freshness/build metadata from the latest graph fetch or SSE push (mutation responses carry none)
   const [meta, setMeta] = useState<MarketGraphMeta | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [loading, setLoading] = useState<boolean>(() => peekCachedMarketGraph() === null);
   const [error, setError] = useState<string | null>(null);
 
   const [view, setView] = useState<WorkspaceView>('split');
@@ -195,8 +208,29 @@ export default function App() {
 
   const fetchDataset = useCallback(async () => {
     try {
-      applyLiveDataset(await consumeMarketGraphPrefetch());
+      const cached = peekCachedMarketGraph();
+      if (cached) {
+        applyLiveDataset(cached);
+        setLoading(false);
+      }
+      if (cached && !isSummaryDataset(cached)) {
+        const full = await fetchFullMarketGraph();
+        applyLiveDataset(full);
+        rememberFullMarketGraph(full);
+        setError(null);
+        return;
+      }
+      const first = await consumeMarketGraphPrefetch();
+      applyLiveDataset(first);
       setError(null);
+      setLoading(false);
+      if (isSummaryDataset(first)) {
+        const full = await fetchFullMarketGraph();
+        applyLiveDataset(full);
+        rememberFullMarketGraph(full);
+      } else {
+        rememberFullMarketGraph(first);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load market graph.');
     } finally {
@@ -216,13 +250,14 @@ export default function App() {
   // Real-time SSE live updates: connect after the initial graph load so the browser
   // does not download two full dataset payloads in parallel during first paint.
   useEffect(() => {
-    if (!shouldConnectDatasetStream(loading)) return;
-    const disconnect = connectDatasetStream(new EventSource('/api/market/stream'), (next) => {
+    if (!shouldConnectDatasetStream(loading, dataset)) return;
+    const disconnect = connectDatasetStream(new EventSource(datasetStreamUrl(dataset?.updatedAt, dataset)), (next) => {
       applyLiveDataset(next);
+      rememberFullMarketGraph(next);
       setError(null);
     });
     return disconnect;
-  }, [applyLiveDataset, loading]);
+  }, [applyLiveDataset, dataset, loading]);
 
   // Shared chart/network window follows a reader click, not a search auto-select.
   const [windowAnchorMs, setWindowAnchorMs] = useState<number | null>(null);
@@ -1151,6 +1186,7 @@ export default function App() {
             {view === 'ledger' && (
               <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
                 <div className="xl:col-span-8 min-w-0">
+                  <Suspense fallback={<WorkspaceLoadingShell />}>
                   <EventsLedgerView
                     events={filteredEvents}
                     edges={dataset.edges}
@@ -1165,6 +1201,7 @@ export default function App() {
                     filtersMenu={filtersMenu}
                     clockMs={clockMs}
                   />
+                  </Suspense>
                 </div>
                 <div className="xl:col-span-4 min-w-0 xl:sticky xl:top-18">
                   <EventDetailPanel
@@ -1203,14 +1240,16 @@ export default function App() {
       </main>
 
       {/* Research and Manual Add Modal */}
-      {dataset && (
-        <ResearchAndAddModal
-          open={modalOpen}
-          initialTab={modalTab}
-          existingEvents={dataset.events}
-          onClose={() => setModalOpen(false)}
-          onAddEvent={handleAddEvent}
-        />
+      {dataset && modalOpen && (
+        <Suspense fallback={null}>
+          <ResearchAndAddModal
+            open={modalOpen}
+            initialTab={modalTab}
+            existingEvents={dataset.events}
+            onClose={() => setModalOpen(false)}
+            onAddEvent={handleAddEvent}
+          />
+        </Suspense>
       )}
     </div>
   );

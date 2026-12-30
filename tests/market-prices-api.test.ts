@@ -177,7 +177,8 @@ describe('multi-ticker price API', () => {
   it('leaves /api/market/graph unchanged', async () => {
     const res = await fetch(base + '/api/market/graph');
     assert.equal(res.status, 200);
-    assert.equal(res.headers.get('cache-control'), 'no-store');
+    assert.match(res.headers.get('cache-control') ?? '', /public/);
+    assert.ok(res.headers.get('etag'));
     const body = (await res.json()) as { prices: unknown[]; events: unknown[] };
     assert.ok(Array.isArray(body.prices));
     assert.deepEqual(

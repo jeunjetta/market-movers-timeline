@@ -28,7 +28,15 @@ export const NonProdDbBanner: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    void loadHealth();
+    const run = () => {
+      void loadHealth();
+    };
+    const idle = window.requestIdleCallback?.(run, { timeout: 4000 });
+    const timer = idle == null ? window.setTimeout(run, 1500) : null;
+    return () => {
+      if (idle != null) window.cancelIdleCallback?.(idle);
+      if (timer != null) window.clearTimeout(timer);
+    };
   }, [loadHealth]);
 
   const handleCopy = async () => {

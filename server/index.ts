@@ -48,6 +48,15 @@ import {
   type V3SiteStore,
 } from './site-dataset.js';
 import { researchHttpFailure, researchMarketEventOnline } from './market-research.js';
+import {
+  GRAPH_CACHE_CONTROL,
+  V3_READ_CACHE_CONTROL,
+  etagMatches,
+  gzipIfAccepted,
+  payloadEtag,
+  publicCacheHeaders,
+} from './http-cache.js';
+import { datasetRevisionId, toSummaryDataset } from '../src/lib/graph-summary.js';
 import { readNowMs } from './now.js';
 import type { MarketGraphDataset } from '../src/types/market-graph.js';
 import {
@@ -146,18 +155,54 @@ function buildCorsHeaders(req?: http.IncomingMessage): Record<string, string> {
   return {};
 }
 
-export function sendJson(res: http.ServerResponse, statusCode: number, body: unknown, req?: http.IncomingMessage): void {
-  const payload = JSON.stringify(body);
-  res.writeHead(statusCode, {
+function writeJsonPayload(
+  res: http.ServerResponse,
+  statusCode: number,
+  payload: string,
+  req: http.IncomingMessage | undefined,
+  extraHeaders: Record<string, string>
+): void {
+  const raw = Buffer.from(payload, 'utf8');
+  const encoded = gzipIfAccepted(req, raw);
+  const headers: Record<string, string> = {
     'Content-Type': 'application/json; charset=utf-8',
     ...buildCorsHeaders(req),
-    'Cache-Control': 'no-store',
-  });
+    ...extraHeaders,
+    Vary: 'Accept-Encoding',
+  };
+  if (encoded.encoding) headers['Content-Encoding'] = encoded.encoding;
+  res.writeHead(statusCode, headers);
   if ((req?.method ?? 'GET') === 'HEAD') {
     res.end();
     return;
   }
-  res.end(payload);
+  res.end(encoded.body);
+}
+
+export function sendJson(res: http.ServerResponse, statusCode: number, body: unknown, req?: http.IncomingMessage): void {
+  writeJsonPayload(res, statusCode, JSON.stringify(body), req, { 'Cache-Control': 'no-store' });
+}
+
+function sendCachedJson(
+  res: http.ServerResponse,
+  statusCode: number,
+  body: unknown,
+  cacheControl: string,
+  req?: http.IncomingMessage,
+  serialized?: string,
+  etagSeed?: string
+): void {
+  const payload = serialized ?? JSON.stringify(body);
+  const etag = payloadEtag(etagSeed ?? payload);
+  if (statusCode === 200 && etagMatches(req, etag)) {
+    res.writeHead(304, {
+      ...buildCorsHeaders(req),
+      ...publicCacheHeaders(cacheControl, etag),
+    });
+    res.end();
+    return;
+  }
+  writeJsonPayload(res, statusCode, payload, req, publicCacheHeaders(cacheControl, etag));
 }
 
 function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
@@ -445,12 +490,7 @@ function sendCacheableJson(
   cacheControl: string,
   req?: http.IncomingMessage
 ): void {
-  res.writeHead(statusCode, {
-    'Content-Type': 'application/json; charset=utf-8',
-    ...buildCorsHeaders(req),
-    'Cache-Control': cacheControl,
-  });
-  res.end(JSON.stringify(body));
+  sendCachedJson(res, statusCode, body, cacheControl, req);
 }
 
 /**
@@ -644,32 +684,32 @@ export function createApiHandler(
             return true;
           }
           const movers = (await dbStore.getPublicMovers(limit.limit)).map(serializePublicMover);
-          sendJson(res, 200, { ok: true, movers, count: movers.length }, req);
+          sendCachedJson(res, 200, { ok: true, movers, count: movers.length }, V3_READ_CACHE_CONTROL, req);
           return true;
         }
         if (pathname === '/api/v3/event-groups') {
           const eventGroups = (await dbStore.getPublicEventGroups()).map(serializePublicEventGroup);
-          sendJson(res, 200, { ok: true, eventGroups, count: eventGroups.length }, req);
+          sendCachedJson(res, 200, { ok: true, eventGroups, count: eventGroups.length }, V3_READ_CACHE_CONTROL, req);
           return true;
         }
         if (pathname === '/api/v3/edges') {
           const edges = (await dbStore.getPublicEdges()).map(serializePublicEdge);
-          sendJson(res, 200, { ok: true, edges, count: edges.length }, req);
+          sendCachedJson(res, 200, { ok: true, edges, count: edges.length }, V3_READ_CACHE_CONTROL, req);
           return true;
         }
         if (pathname === '/api/v3/sources') {
           const sources = (await dbStore.getPublicSources()).map(serializePublicSource);
-          sendJson(res, 200, { ok: true, sources, count: sources.length }, req);
+          sendCachedJson(res, 200, { ok: true, sources, count: sources.length }, V3_READ_CACHE_CONTROL, req);
           return true;
         }
         if (pathname === '/api/v3/price-moves' || pathname === '/api/v3/price_move') {
           const priceMoves = (await dbStore.getPublicPriceMoves()).map(serializePublicPriceMove);
-          sendJson(res, 200, { ok: true, priceMoves, count: priceMoves.length }, req);
+          sendCachedJson(res, 200, { ok: true, priceMoves, count: priceMoves.length }, V3_READ_CACHE_CONTROL, req);
           return true;
         }
         if (pathname === '/api/v3/verified') {
           const verified = (await dbStore.getPublicVerified()).map(serializePublicVerified);
-          sendJson(res, 200, { ok: true, verified, count: verified.length }, req);
+          sendCachedJson(res, 200, { ok: true, verified, count: verified.length }, V3_READ_CACHE_CONTROL, req);
           return true;
         }
         let idMover = '';
@@ -684,7 +724,7 @@ export function createApiHandler(
           return true;
         }
         const lookup = serializePublicVerificationLookup(await dbStore.getPublicVerificationLookup(idMover));
-        sendJson(res, 200, { ok: true, id_mover: idMover, ...lookup }, req);
+        sendCachedJson(res, 200, { ok: true, id_mover: idMover, ...lookup }, V3_READ_CACHE_CONTROL, req);
         return true;
       } catch (err) {
         const failure = v3ReadFailure(err, 'Failed to read v3 data');
@@ -729,9 +769,12 @@ export function createApiHandler(
     }
 
     // --- MarketMoversTimeline Graph & Live Sync API ---
-    if (pathname === '/api/market/graph' && method === 'GET') {
+    if (pathname === '/api/market/graph' && (method === 'GET' || method === 'HEAD')) {
       try {
-        sendJson(res, 200, datasetWithMeta(await loadPublicTimeline(dbStore)), req);
+        const dataset = datasetWithMeta(await loadPublicTimeline(dbStore));
+        const detail = parsedUrl.searchParams.get('detail') === 'summary' ? 'summary' : 'full';
+        const body = detail === 'summary' ? toSummaryDataset(dataset) : { ...dataset, detail: 'full' as const };
+        sendCachedJson(res, 200, body, GRAPH_CACHE_CONTROL, req, undefined, `${detail}:${datasetRevisionId(dataset)}`);
       } catch (err) {
         const status = err instanceof SiteDatasetError ? err.status : 503;
         sendJson(res, status, { error: 'v3 dataset unavailable' }, req);
@@ -753,7 +796,15 @@ export function createApiHandler(
         Connection: 'keep-alive',
         ...buildCorsHeaders(req),
       });
-      res.write(`event: init\ndata: ${JSON.stringify(initial)}\n\n`);
+      const have = parsedUrl.searchParams.get('have');
+      const rev = parsedUrl.searchParams.get('rev');
+      const unchanged =
+        (have && have === initial.updatedAt) || (rev && rev === datasetRevisionId(initial));
+      if (unchanged) {
+        res.write(`event: init\ndata: ${JSON.stringify({ unchanged: true, updatedAt: initial.updatedAt })}\n\n`);
+      } else {
+        res.write(`event: init\ndata: ${JSON.stringify(initial)}\n\n`);
+      }
       if (streamClients.size === 0) streamHash = timelineHash(initial);
       streamClients.add(res);
       ensureStreamPoll();

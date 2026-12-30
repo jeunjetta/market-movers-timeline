@@ -2,13 +2,12 @@ import { ClerkProvider } from '@clerk/react';
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
-import { WorkspaceLoadingShell } from './components/WorkspaceLoadingShell';
 import { markClerkActive, readClerkPublishableKey } from './lib/api-auth';
 import { CHROME_PALETTE } from './lib/chrome-palette';
 import { startMarketGraphPrefetch } from './lib/initial-load';
 import './index.css';
 
-// Start loading the public timeline immediately in parallel with /api/auth/config.
+// Start loading the coarse public timeline immediately, in parallel with JS parse.
 startMarketGraphPrefetch();
 
 const bakedKey = readClerkPublishableKey(
@@ -34,7 +33,6 @@ const clerkAppearance = {
 
 function Root() {
   const [publishableKey, setPublishableKey] = useState(bakedKey);
-  const [ready, setReady] = useState(bakedKey.length > 0);
 
   useEffect(() => {
     if (bakedKey) return;
@@ -50,7 +48,6 @@ function Root() {
       })
       .finally(() => {
         window.clearTimeout(timer);
-        setReady(true);
       });
     return () => {
       window.clearTimeout(timer);
@@ -58,7 +55,8 @@ function Root() {
     };
   }, []);
 
-  if (!ready) return <WorkspaceLoadingShell fullPage />;
+  // Paint the workspace immediately. Clerk wraps the same App tree once the
+  // publishable key is known; module-level dataset cache keeps the remount cheap.
   if (!publishableKey) {
     markClerkActive(false);
     return <App />;

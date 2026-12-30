@@ -235,6 +235,8 @@ export interface MarketGraphDataset {
   sync: SyncConfig;
   /** v3 event groups. A grouping filter, not a category. */
   eventGroups?: EventGroupMembership[];
+  /** `summary` is the coarse first-load slice; omitted or `full` is the complete public dataset. */
+  detail?: 'summary' | 'full';
 }
 
 export interface DiscoveredLink {

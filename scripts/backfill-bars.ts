@@ -165,9 +165,9 @@ export function resolveBackfillDbConfig(env: NodeJS.ProcessEnv = process.env): D
 export function assertBackfillTargetAllowed(config: DuckDbStoreConfig, prod: boolean): void {
   if (config.backend !== 'motherduck' || prod) return;
   throw new BackfillBarsError(
-    'Refusing to write to MotherDuck (' +
+    'Refusing to connect to MotherDuck outside production (' +
       config.target +
-      '). Pass --prod to write to production. ' +
+      '). Pass --prod to write to MotherDuck. ' +
       'DUCKDB_PATH takes precedence over MOTHERDUCK_TOKEN; unset DUCKDB_PATH only when you mean to write to MotherDuck.'
   );
 }

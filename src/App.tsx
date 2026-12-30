@@ -27,6 +27,7 @@ import { ResearchAndAddModal, type ModalTab } from './components/ResearchAndAddM
 import { LastUpdatedBadge } from './components/LastUpdatedBadge';
 import { VisitorAuthControls, VisitorMutationBridge } from './components/VisitorAuthControls';
 import { WorkspaceLoadingShell } from './components/WorkspaceLoadingShell';
+import { NonProdDbBanner } from './components/NonProdDbBanner';
 import { authorizedJsonHeaders, visitorWriteErrorMessage } from './lib/api-auth';
 import {
   defaultLandingEventId,
@@ -59,6 +60,13 @@ import {
   type ChartIndicatorState,
   type ChartRangeFilter,
 } from './lib/chart-url-state';
+import {
+  HOME_PATH,
+  createHomeResetState,
+  isPlainPrimaryClick,
+  needsHomeUrlNavigation,
+  resolveSelectedEventOnDatasetUpdate,
+} from './lib/home-reset';
 
 // ECharts 6 spike (#39): only fetched when the page is opened with ?chart=v2
 const MarketTimelineV2Spike = lazy(() => import('./components/MarketTimelineV2Spike'));
@@ -82,9 +90,8 @@ type StatusFilter = 'all' | 'occurred' | 'upcoming';
 export default function App() {
   const [dataset, setDataset] = useState<MarketGraphDataset | null>(null);
   // Opt-in ECharts 6 spike; the default page keeps the hand-rolled SVG chart
-  const chartV2 = useMemo(
-    () => isChartV2Search(typeof window === 'undefined' ? '' : window.location.search),
-    []
+  const [chartV2, setChartV2] = useState(
+    () => isChartV2Search(typeof window === 'undefined' ? '' : window.location.search)
   );
   // Freshness/build metadata from the latest graph fetch or SSE push (mutation responses carry none)
   const [meta, setMeta] = useState<MarketGraphMeta | null>(null);
@@ -132,9 +139,12 @@ export default function App() {
     typeof window === 'undefined' ? null : readSelectedEventId(window.location.search)
   );
   // Capture the landing query before the selection effect writes ?event= for the auto-picked row.
-  const [deepLinkEventId] = useState<string | null>(() =>
+  const [deepLinkEventId, setDeepLinkEventId] = useState<string | null>(() =>
     typeof window === 'undefined' ? null : readSelectedEventId(window.location.search)
   );
+  // Once the reader explicitly returns home or clears selection, SSE refreshes stay unselected.
+  const selectionClearedRef = useRef(false);
+  const [homeResetCount, setHomeResetCount] = useState(0);
   // Landing auto-select and search auto-select must not move the chart.
   // A reader click, catalyst click, or ?event= deep link does.
   const [chartFollowsSelection, setChartFollowsSelection] = useState(() => {
@@ -165,13 +175,19 @@ export default function App() {
     (json: MarketGraphDataset) => {
       setDataset(json);
       if (json.meta) setMeta(json.meta);
-      setSelectedEventId((prev) => {
-        if (prev && json.events.some((e) => e.id === prev)) return prev;
-        const fromUrl =
-          typeof window === 'undefined' ? null : readSelectedEventId(window.location.search);
-        if (fromUrl && json.events.some((e) => e.id === fromUrl)) return fromUrl;
-        return pickDefaultEventId(json);
-      });
+      const eventIds = new Set(json.events.map((e) => e.id));
+      const fromUrl =
+        typeof window === 'undefined' ? null : readSelectedEventId(window.location.search);
+      const fallbackId = pickDefaultEventId(json);
+      setSelectedEventId((prev) =>
+        resolveSelectedEventOnDatasetUpdate({
+          previousEventId: prev,
+          urlEventId: fromUrl,
+          eventIds,
+          selectionClearedByUser: selectionClearedRef.current,
+          defaultEventId: fallbackId,
+        })
+      );
     },
     [pickDefaultEventId]
   );
@@ -214,6 +230,7 @@ export default function App() {
   const handleSelectEvent = useCallback(
     (id: string) => {
       historyPushRef.current = true;
+      selectionClearedRef.current = false;
       setRestoredTicker(null);
       setSelectedEventId(id);
       setChartFollowsSelection(true);
@@ -228,6 +245,7 @@ export default function App() {
   const handleSearchSelectEvent = useCallback((id: string) => {
     // Auto-selecting a substring match must not chart that event's ticker.
     // "NET" matches "networks" and "SOL" matches "sold"; those rows are often BTC.
+    selectionClearedRef.current = false;
     setSelectedEventId(id);
     setSelectedEntityName(null);
     setSelectedDate(null);
@@ -275,6 +293,7 @@ export default function App() {
   const handleResetLanding = useCallback(() => {
     if (!dataset) return;
     historyPushRef.current = true;
+    selectionClearedRef.current = false;
     setRestoredTicker(null);
     const id = pickDefaultEventId(dataset);
     setSelectedEventId(id);
@@ -309,6 +328,7 @@ export default function App() {
 
   const handleClearSelection = useCallback(() => {
     historyPushRef.current = true;
+    selectionClearedRef.current = true;
     setSelectedEventId(null);
     setChartFollowsSelection(false);
   }, []);
@@ -556,15 +576,22 @@ export default function App() {
       const safeTicker = url.ticker
         ? knownChartTicker(url.ticker, assetOptionsRef.current)
         : null;
+      selectionClearedRef.current = url.eventId === null;
+      setChartV2(isChartV2Search(window.location.search));
       setSelectedEventId(url.eventId);
+      setDeepLinkEventId(url.eventId);
       setRestoredTicker(safeTicker);
       setChartIndicators(url.indicators);
       setOverlayPref(url.overlay);
       setStatusFilter(url.range ?? 'all');
       setAssetFilter('BTC/USD');
-      const eventTicker = url.eventId
-        ? tickerFromEvent(dataset?.events.find((event) => event.id === url.eventId))
+      const poppedEvent = url.eventId
+        ? dataset?.events.find((event) => event.id === url.eventId) ?? null
         : null;
+      setWindowAnchorMs(
+        poppedEvent && Number.isFinite(poppedEvent.timestampMs) ? poppedEvent.timestampMs : null
+      );
+      const eventTicker = poppedEvent ? tickerFromEvent(poppedEvent) : null;
       const follows = chartFollowsEventOnLoad(url.eventId, safeTicker, eventTicker);
       setChartFollowsSelection(follows);
       // Restore the ticker search so Back keeps the search window, not only the series.
@@ -576,6 +603,37 @@ export default function App() {
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, [dataset]);
+
+  const handleReturnHome = useCallback((event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (!isPlainPrimaryClick(event)) return;
+    event.preventDefault();
+    const next = createHomeResetState();
+    selectionClearedRef.current = true;
+    historyPushRef.current = false;
+    setChartV2(false);
+    setView(next.view);
+    setSelectedEventId(next.selectedEventId);
+    setDeepLinkEventId(next.deepLinkEventId);
+    setWindowAnchorMs(next.windowAnchorMs);
+    setChartFollowsSelection(next.chartFollowsSelection);
+    setHeldEventTicker(next.heldEventTicker);
+    setRestoredTicker(next.restoredTicker);
+    setSearchQuery(next.searchQuery);
+    setCategoryGroup(next.categoryGroup);
+    setStatusFilter(next.statusFilter);
+    setAssetFilter(next.assetFilter);
+    setChartIndicators(next.chartIndicators);
+    setOverlayPref(next.overlayPref);
+    setSelectedEntityName(next.selectedEntityName);
+    setSelectedDate(next.selectedDate);
+    setHoveredEventId(next.hoveredEventId);
+    setCompareEventIds(next.compareEventIds);
+    setActionNotice(null);
+    setHomeResetCount((count) => count + 1);
+    if (typeof window !== 'undefined' && needsHomeUrlNavigation(window.location)) {
+      window.history.pushState(window.history.state, '', HOME_PATH);
+    }
+  }, []);
   const showUpcomingRange = useMemo(
     () => (dataset?.events ?? []).some((event) => isUpcomingStatus(event.status)),
     [dataset]
@@ -742,9 +800,14 @@ export default function App() {
       <header className="sticky top-0 z-30 bg-surface border-b border-line">
         <div className="max-w-[1600px] mx-auto px-4 sm:px-6 sm:h-14 flex flex-col sm:flex-row sm:items-center gap-x-4">
           <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-2 py-2 sm:contents">
-            <span className="font-bold text-[15px] tracking-tight text-ink shrink-0 sm:order-1">
+            <a
+              href={HOME_PATH}
+              onClick={handleReturnHome}
+              aria-label="MarketMovers — Return to home page"
+              className="font-bold text-[15px] tracking-tight text-ink hover:text-link transition-colors shrink-0 sm:order-1 inline-flex items-center min-h-11 sm:min-h-0"
+            >
               MarketMovers
-            </span>
+            </a>
             <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5 sm:order-3 sm:shrink-0 sm:gap-2">
               <LastUpdatedBadge
                 meta={meta}
@@ -807,6 +870,8 @@ export default function App() {
           />
         </div>
       </header>
+
+      <NonProdDbBanner />
 
       {actionNotice && (
         <p
@@ -903,6 +968,7 @@ export default function App() {
                       indicators={chartIndicators}
                       onChangeIndicators={handleChartIndicators}
                       ledUpToEvents={ledUpTo}
+                      homeResetCount={homeResetCount}
                     />
                   )}
                 </div>
@@ -987,6 +1053,7 @@ export default function App() {
                       indicators={chartIndicators}
                       onChangeIndicators={handleChartIndicators}
                       ledUpToEvents={ledUpTo}
+                      homeResetCount={homeResetCount}
                     />
                   )}
                 </div>

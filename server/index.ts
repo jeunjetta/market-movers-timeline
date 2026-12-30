@@ -38,6 +38,7 @@ import { fileURLToPath } from 'node:url';
 import { isClerkSecretConfigured, publicClerkPublishableKey, requireAuth, type AuthUser } from './auth.js';
 import { loadServerConfig, resolveRuntimeApiKey, type ServerConfig } from './config.js';
 import { buildMeta, withMeta } from './build-meta.js';
+import { resolveAppEnvironment } from './environment.js';
 import {
   applyBtcCurve,
   liveBtcCurvePoints,
@@ -567,6 +568,7 @@ export function createApiHandler(
         {
           ok: healthy,
           status: healthy ? 'ok' : 'degraded',
+          environment: resolveAppEnvironment(),
           model: config.modelName,
           hasApiKey: config.hasApiKey,
           authConfigured: isClerkSecretConfigured(),
@@ -975,12 +977,20 @@ function setupGracefulShutdown(server: http.Server): void {
 // Start server when run directly via `tsx server/index.ts`
 const invokedScript = process.argv[1] ? path.resolve(process.argv[1]) : '';
 if (invokedScript === __filename) {
+  let environment: ReturnType<typeof resolveAppEnvironment>;
+  try {
+    environment = resolveAppEnvironment();
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('[MarketMoversTimeline] ' + message);
+    process.exit(1);
+  }
   const config = loadServerConfig();
   const server = createAskHttpServer({ config });
   setupGracefulShutdown(server);
   server.listen(config.port, config.host, () => {
     console.log(
-      `[MarketMoversTimeline] Listening on http://${config.host}:${config.port} (model=${config.modelName}, key=${config.hasApiKey ? 'configured' : 'offline-fallback'})`
+      `[MarketMoversTimeline] Listening on http://${config.host}:${config.port} (env=${environment}, model=${config.modelName}, key=${config.hasApiKey ? 'configured' : 'offline-fallback'})`
     );
   });
 }

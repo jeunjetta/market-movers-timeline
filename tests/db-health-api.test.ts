@@ -57,10 +57,17 @@ describe('GET /api/health database status', () => {
     base = await listen(server);
   });
 
-  it('adds db status with the bar count next to the existing fields', async () => {
-    const body = (await (await fetch(base + '/api/health')).json()) as { ok: boolean; db: DbHealth; meta: unknown; status: string };
+  it('adds db status with the bar count and active environment next to the existing fields', async () => {
+    const body = (await (await fetch(base + '/api/health')).json()) as {
+      ok: boolean;
+      environment: string;
+      db: DbHealth;
+      meta: unknown;
+      status: string;
+    };
     assert.equal(body.ok, true);
     assert.equal(body.status, 'ok');
+    assert.equal(body.environment, 'test');
     assert.ok(body.meta);
     assert.deepEqual(body.db, {
       backend: 'duckdb-memory',
@@ -172,5 +179,18 @@ describe('GET /api/health database status', () => {
     assert.equal(body.db.backend, 'motherduck');
     assert.equal(body.db.database, 'market-movers-db');
     assert.match(body.db.error ?? '', /Authentication failed/);
+  });
+
+  it('does not expose POST /api/dev/clone', async () => {
+    const server = createAskHttpServer({ dbStore: store });
+    servers.push(server);
+    const res = await fetch((await listen(server)) + '/api/dev/clone', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tag: 'dev' }),
+    });
+    assert.equal(res.status, 404);
+    const body = (await res.json()) as { error?: string };
+    assert.match(body.error ?? '', /Unknown API endpoint|Not found/);
   });
 });

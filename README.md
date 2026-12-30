@@ -48,7 +48,7 @@ npm ci
 npm run dev   # http://localhost:3000
 ```
 
-Local runs and CI use in-memory DuckDB unless `DUCKDB_PATH` points at a local file. A `MOTHERDUCK_TOKEN` in a local or CI environment does not open prod: the process fails unless `DUCKDB_PATH` is set, Cloud Run is detected (`K_SERVICE`), or `MMT_ALLOW_PROD=1` is set. Cloud Run still selects MotherDuck from `MOTHERDUCK_TOKEN`. Public reads strip email addresses from served text; creator and verifier display names stay public. See [HANDOFF.md](HANDOFF.md).
+Local runs, AI Studio previews, and CI never connect to production MotherDuck (`market-movers-db`) unless `ENVIRONMENT=prod` (or CLI `MMT_ALLOW_PROD=1`) is explicitly set. `DUCKDB_PATH` always wins (local `.duckdb` file or `:memory:`). With `MOTHERDUCK_TOKEN` set outside production, point `MOTHERDUCK_DB` at a timestamped clone created with `npm run db:clone` (if unset, startup auto-selects the newest timestamped clone or falls back to `:memory:` and warns). Use `npm run db:clones` to list or safely prune old clones. Public reads strip email addresses from served text; creator and verifier display names stay public. See [HANDOFF.md](HANDOFF.md) and [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## Build and test
 
@@ -73,13 +73,14 @@ Names only. Never commit `.env` files or keys.
 | `GEMINI_API_KEY` | Gemini API key for online research. `MODEL_API_KEY` and `API_KEY` are also accepted. |
 | `PORT` | Port the server listens on (default `3000`; `8080` on Cloud Run). |
 | `HOST` | Host to bind to (default `0.0.0.0`). |
+| `ENVIRONMENT` | Explicit runtime environment: `dev`, `test`, `pre-prod`, or `prod` (default `dev`; `test` when `NODE_ENV=test`). Cloud Run refuses to start when this is unset. Production MotherDuck (`market-movers-db`) requires `ENVIRONMENT=prod`. Reported on `/api/health`. |
 | `NODE_ENV` | Set to `production` to serve the built `dist/` instead of the Vite dev server. |
 | `APP_URL` | Public URL of the app, used for CORS. |
 | `DISABLE_HMR` | Set to `true` to turn off Vite hot reload in development. |
-| `MOTHERDUCK_TOKEN` | MotherDuck token. On Cloud Run this selects the public v3 database. Locally and in CI it is ignored when `DUCKDB_PATH` is set, and a token-only run fails unless `MMT_ALLOW_PROD=1`. |
-| `MOTHERDUCK_DB` | MotherDuck database name. Default `market-movers-db`. |
-| `DUCKDB_PATH` | Local DuckDB file or `:memory:`. Always wins over `MOTHERDUCK_TOKEN`. Unset locally and in CI, which then use in-memory DuckDB. |
-| `MMT_ALLOW_PROD` | Set to `1` only when a non-Cloud-Run process must reach MotherDuck. |
+| `MOTHERDUCK_TOKEN` | MotherDuck token. In `prod`, connects to `market-movers-db`. Outside `prod`, connects to explicit `MOTHERDUCK_DB` (non-prod clone) or auto-selects the newest timestamped clone (falling back to `:memory:` with a warning). Ignored when `DUCKDB_PATH` is set. |
+| `MOTHERDUCK_DB` | MotherDuck database name. Default `market-movers-db` in `prod`; set to a timestamped clone (from `npm run db:clone`) in `dev`/`test`. |
+| `DUCKDB_PATH` | Local DuckDB file, `:memory:`, or `md:<clone>`. Always wins over `MOTHERDUCK_TOKEN`. Unset locally and in CI (without a token), which then use in-memory DuckDB. |
+| `MMT_ALLOW_PROD` | Set to `1` only when a CLI process outside `ENVIRONMENT=prod` must reach production MotherDuck. |
 | `V2_SHEET_ID` | Public spreadsheet id for `npm run reset:v3` and `npm run sync:v3` when `--sheet-id` is omitted. Must be a separate spreadsheet with only the public tabs (#1). |
 | `VITE_CLERK_PUBLISHABLE_KEY` | Public Clerk key for the browser. |
 | `CLERK_PUBLISHABLE_KEY` | Optional runtime alias for the same public key. |

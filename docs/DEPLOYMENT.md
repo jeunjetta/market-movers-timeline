@@ -5,7 +5,7 @@
 ## GitHub as Source of Truth (AI Studio + Bot PRs + Cloud Run)
 1. **Branch & PR Flow:** Keep `main` protected and always merge changes (human edits, AI Studio syncs, or Grok bot PRs) via Pull Request. `.github/workflows/ci.yml` automatically runs `npm run typecheck`, `npm run lint`, `npm run test:coverage`, and `npm run build` on every PR and on pushes to `main`.
 2. **Syncing AI Studio → GitHub:** After editing in AI Studio, use AI Studio's top-bar **GitHub Sync / Push** button to commit workspace changes to `jeunjetta/market-movers-timeline` (the sandbox shell itself does not hold your GitHub token).
-3. **Syncing GitHub → Cloud Run (Automated via `cloudbuild.yaml`):** In Google Cloud Console → **Cloud Build → Triggers → Create trigger**, connect `jeunjetta/market-movers-timeline` (`^main$` branch) with **Cloud Build configuration file (`/cloudbuild.yaml`)**. It auto-creates the Artifact Registry repo if needed, builds `/Dockerfile`, and deploys straight to the existing `marketmoverstimeline` service in `asia-southeast1` (clearing AI Studio's `/bin/sh` command override so `Dockerfile`'s `npm start` runs, while preserving `GEMINI_API_KEY` and both `marketmoverstimeline.com` / `marketmoverstimeline.ai.studio` domain mappings).
+3. **Syncing GitHub → Cloud Run (Automated via `cloudbuild.yaml` — Canonical Prod Deploy Path):** Production deploys go exclusively through GitHub PRs → `main` → Cloud Build (`/cloudbuild.yaml`) → Cloud Run `marketmoverstimeline` in `asia-southeast1` (do **not** use AI Studio Publish for live production). `ENVIRONMENT=prod` is configured on Cloud Run `marketmoverstimeline` so production connects to MotherDuck `market-movers-db` (see ADR-025 / #193). If `K_SERVICE` is set and `ENVIRONMENT` is unset, the server logs a clear error and exits non-zero.
 4. **Pulling Bot PRs back into AI Studio:** After merging a Grok bot PR on GitHub, pull/sync from GitHub in AI Studio before making new edits here so both stay in lockstep.
 
 ---
@@ -86,6 +86,32 @@ env -u DUCKDB_PATH npm run backfill:bars -- --prod --dry-run
 env -u DUCKDB_PATH npm run backfill:bars -- --prod
 ```
 
+### Option A8 — Dev & Test MotherDuck clones (`npm run db:clone` / `npm run db:clones`) (#193)
+
+Production MotherDuck (`market-movers-db`) is allowed **only** when `ENVIRONMENT=prod` (or CLI `MMT_ALLOW_PROD=1`). Non-production environments (`dev`, `test`, `pre-prod`) never touch `market-movers-db`.
+
+```bash
+# 1. Create a zero-copy timestamped MotherDuck clone (named market-movers-db-YYYYMMDD-HHMMSS[-<tag>])
+npm run db:clone -- --tag dev
+npm run db:clone -- --tag test
+npm run db:clone -- --tag test --dry-run
+
+# 2. Or snapshot production to a local .duckdb file for offline dev/testing
+npm run db:clone -- --to ./data/dev.duckdb
+
+# 3. List timestamped clones (newest first)
+npm run db:clones
+
+# 4. Safely prune old clones (requires an explicit --keep <N> or --older-than <days> flag every time)
+npm run db:clones -- --prune --keep 5 --dry-run
+npm run db:clones -- --prune --older-than 14 --dry-run
+npm run db:clones -- --prune --keep 5
+```
+
+- Test bots should run `npm run db:clone -- --tag test`, point `MOTHERDUCK_DB` at the printed clone name, and record both `environment` and `db.database` from `GET /api/health` in test reports so developers can reproduce bugs against the exact snapshot.
+- If `MOTHERDUCK_TOKEN` is set in non-prod without `MOTHERDUCK_DB` or `DUCKDB_PATH`, startup auto-selects the newest timestamped clone (or falls back to `:memory:`), logs a warning, and shows a dismissible non-prod banner with a 1-click **Copy `MOTHERDUCK_DB=<name>`** button.
+- `market-movers-db` and `*_backup_*` databases are never overwritten or deleted by `db:clone` or `db:clones`.
+
 ### Visitor auth (Clerk)
 
 Public `GET` routes and the timeline stay open with no login wall. `POST`, `PATCH`, and `DELETE` under `/api/market/*` require a verified Clerk session. Proposals, comments, and causal-link suggestions are stored in `pending_submissions` with the verified user id, email, name, and optional category. They do not change the published timeline. Retired JSON import, sync, and reset routes return HTTP 404.
@@ -129,11 +155,12 @@ npm run build
 
 ### 2. Deploy to Cloud Run
 
-#### Option B1 — From AI Studio (Easiest)
-1. Click **Publish / Deploy** in AI Studio.
-2. **Critical**: Select the **same Google Cloud Project** and **same Cloud Run service & region** where your custom domain mapping is configured (e.g., `asia-southeast1` or another Domain-Mapping-supported region). Deploying to a different project or unsupported region will not update your custom-domain app.
+#### Option B1 — GitHub PR → `main` → Cloud Build (Production)
+1. Confirm `ENVIRONMENT=prod` is set on Cloud Run service `marketmoverstimeline` (`asia-southeast1`) before merging PRs containing #193. The server refuses to start on Cloud Run when `ENVIRONMENT` is unset.
+2. Push/sync changes to a branch on GitHub, open a PR against `main`, wait for CI (`verify` + `e2e`) and review, then merge to `main`.
+3. Cloud Build (`cloudbuild.yaml`) builds `Dockerfile` and deploys to `marketmoverstimeline` while preserving existing Cloud Run env vars and Secret Manager mounts.
 
-#### Option B2 — From CLI (`gcloud`)
+#### Option B2 — Manual CLI (`gcloud`, emergency or staging)
 The root `Dockerfile` builds `dist/` and starts `npm start` (`tsx server.ts`) on `PORT=8080` (`NODE_ENV=production`).
 ```bash
 gcloud run deploy <YOUR_SERVICE_NAME> \
@@ -141,10 +168,10 @@ gcloud run deploy <YOUR_SERVICE_NAME> \
   --project <YOUR_GCP_PROJECT_ID> \
   --region <SUPPORTED_REGION_EG_asia-southeast1> \
   --allow-unauthenticated \
-  --set-env-vars "NODE_ENV=production,VITE_CLERK_PUBLISHABLE_KEY=<pk_...>" \
-  --update-secrets "GEMINI_API_KEY=<YOUR_SECRET_NAME>:latest,CLERK_SECRET_KEY=<YOUR_CLERK_SECRET>:latest"
+  --set-env-vars "ENVIRONMENT=prod,NODE_ENV=production,VITE_CLERK_PUBLISHABLE_KEY=<pk_...>" \
+  --update-secrets "GEMINI_API_KEY=<YOUR_SECRET_NAME>:latest,CLERK_SECRET_KEY=<YOUR_CLERK_SECRET>:latest,MOTHERDUCK_TOKEN=<YOUR_MD_SECRET>:latest"
 ```
-*(If using a plain env var instead of Secret Manager, pass `--set-env-vars "NODE_ENV=production,GEMINI_API_KEY=..."`. Never commit `.env` or API keys to Git.)*
+*(Never commit `.env` or API keys to Git.)*
 
 ### 3. Post-Deploy Smoke Check
 1. Open `https://<your-custom-domain>/api/health` — verify HTTP 200, `ok: true`, `datasetSource: "v3"`, `hasApiKey: true`, and `marketEventsCount > 0`. A failed v3 read returns HTTP 503 with `ok: false` and `status: degraded`.

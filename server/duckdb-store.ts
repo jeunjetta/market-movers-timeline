@@ -1,15 +1,19 @@
 /**
  * DuckDB / MotherDuck persistence for closed price bars (`server/duckdb-store.ts`).
  *
- * Backend selection (#135):
+ * Backend selection (#135, #193):
  * - Explicit `DUCKDB_PATH` always wins (local file, `:memory:`, or `md:` / `motherduck:`).
- * - Else Cloud Run (`K_SERVICE`) with `MOTHERDUCK_TOKEN` -> MotherDuck, same as today.
- * - Else a token without `DUCKDB_PATH` is refused unless `MMT_ALLOW_PROD=1`.
- * - Else in-memory DuckDB (tests, CI and a bare local run create no files).
+ * - Production MotherDuck (`market-movers-db`) requires `ENVIRONMENT=prod` (or CLI `MMT_ALLOW_PROD=1`).
+ *   `K_SERVICE` alone NEVER grants production access because AI Studio previews also run on Cloud Run.
+ * - Explicit non-prod `MOTHERDUCK_DB` or `DUCKDB_PATH=md:<clone>` connects directly to that clone.
+ * - Non-prod (`dev`, `test`, `pre-prod`) with `MOTHERDUCK_TOKEN` and neither `MOTHERDUCK_DB` nor
+ *   `DUCKDB_PATH` auto-selects the newest timestamped clone (`market-movers-db-YYYYMMDD-HHMMSS[-<tag>]`),
+ *   falling back to `:memory:` if none exists, and logs a warning.
+ * - Without `MOTHERDUCK_TOKEN` or `DUCKDB_PATH`, in-memory DuckDB is used (tests/CI create no files).
  *
  * Connecting is lazy and never throws: a bad token or outage leaves the store in a "not connected"
  * state (retried after a cool-down) so the HTTP server and the in-memory price cache keep working.
- * Resolving a prod target from a local or CI process throws before any connection is opened.
+ * Resolving a prod target from a non-prod process throws before any connection is opened.
  *
  * Security invariant: the MotherDuck token is held in a JS private field and is never logged,
  * serialized or returned. Every error that leaves this module is passed through `redactSecrets`.
@@ -23,6 +27,8 @@ import {
   redactPublicEmailsOrNull,
 } from '../src/lib/public-email.js';
 import { compareVerificationLatest } from '../src/lib/verification-order.js';
+import { isProductionEnvironment, resolveAppEnvironment } from './environment.js';
+import { extractDatabaseNames, pickLatestTimestampedClone } from './motherduck-clones.js';
 
 export type DbBackend = 'motherduck' | 'duckdb-local' | 'duckdb-memory';
 
@@ -63,6 +69,10 @@ export interface DbHealth {
   counts?: V2TableCounts;
   /** Sanitized, only present when `connected` is false. */
   error?: string;
+  /** True when a non-prod run auto-selected the latest MotherDuck clone or fell back to `:memory:`. */
+  autoSelected?: boolean;
+  /** Developer guidance emitted alongside `autoSelected: true`. */
+  warning?: string;
 }
 
 export interface StoredBars {
@@ -102,6 +112,8 @@ export interface DuckDbStoreConfig {
   token?: string;
   /** Set when an env var is unusable; surfaces as a not-connected health error. */
   configError?: string;
+  /** True when non-prod startup should inspect MotherDuck for the newest timestamped clone. */
+  autoSelectLatestClone?: boolean;
 }
 
 /** Remove token-like material from text before it is logged or returned. */
@@ -186,33 +198,34 @@ export function parseVarianceSeconds(input: number | string | null | undefined):
 export const PROD_OPT_IN_ENV = 'MMT_ALLOW_PROD';
 
 const PROD_REFUSAL =
-  'Refusing to connect to MotherDuck outside production. ' +
-  'Local and CI runs use DUCKDB_PATH or in-memory DuckDB. ' +
-  'Set MMT_ALLOW_PROD=1 only when you explicitly mean to reach prod.';
+  'Refusing to connect to MotherDuck production database ("' +
+  DEFAULT_MOTHERDUCK_DB +
+  '") outside production. ' +
+  'Set ENVIRONMENT=prod on production services, point MOTHERDUCK_DB or DUCKDB_PATH at a dev/test database, ' +
+  'or set MMT_ALLOW_PROD=1 only when you explicitly mean to reach prod.';
 
 function isMotherDuckPath(value: string): boolean {
   const normalized = value.trim().toLowerCase();
   return normalized.startsWith('md:') || normalized.startsWith('motherduck:');
 }
 
-/** Cloud Run sets `K_SERVICE`. That is the production signal; `NODE_ENV=production` is also used by local e2e. */
-export function isCloudRunProduction(env: NodeJS.ProcessEnv = process.env): boolean {
-  return Boolean(env.K_SERVICE?.trim());
-}
-
-/** Explicit operator opt-in for a non-Cloud-Run process that must reach MotherDuck. */
+/** Explicit operator opt-in for a CLI process that must reach production MotherDuck. */
 export function hasProdOptIn(env: NodeJS.ProcessEnv = process.env): boolean {
   const raw = env[PROD_OPT_IN_ENV]?.trim().toLowerCase();
   return raw === '1' || raw === 'true' || raw === 'yes';
 }
 
+/** Production MotherDuck (`market-movers-db`) is allowed only when `ENVIRONMENT=prod` or `MMT_ALLOW_PROD=1`. */
 export function isProdMotherDuckAllowed(env: NodeJS.ProcessEnv = process.env): boolean {
-  return isCloudRunProduction(env) || hasProdOptIn(env);
+  return isProductionEnvironment(env) || hasProdOptIn(env);
 }
 
 function motherDuckConfig(env: NodeJS.ProcessEnv, dbOverride?: string): DuckDbStoreConfig {
   const token = env.MOTHERDUCK_TOKEN?.trim();
-  const rawDb = (dbOverride || env.MOTHERDUCK_DB?.trim() || DEFAULT_MOTHERDUCK_DB).replace(/^md:/i, '');
+  const rawDb = (dbOverride || env.MOTHERDUCK_DB?.trim() || DEFAULT_MOTHERDUCK_DB).replace(
+    /^(md:|motherduck:)/i,
+    ''
+  );
   const valid = /^[A-Za-z0-9_-]{1,64}$/.test(rawDb);
   const database = valid ? rawDb : DEFAULT_MOTHERDUCK_DB;
   return {
@@ -237,28 +250,54 @@ function localOrMemoryConfig(filePath: string | undefined): DuckDbStoreConfig {
 
 /**
  * Resolve the connection target from environment variables.
- * Throws when a local, test, or CI process would otherwise open prod MotherDuck.
+ * Throws when a non-production process explicitly targets `market-movers-db` (prod)
+ * or when `ENVIRONMENT` is set to an unrecognized value.
  */
 export function resolveDuckDbConfig(env: NodeJS.ProcessEnv = process.env): DuckDbStoreConfig {
+  // Validate ENVIRONMENT eagerly so typos fail loudly on startup.
+  resolveAppEnvironment(env);
+
   const filePath = env.DUCKDB_PATH?.trim();
   if (filePath) {
     if (isMotherDuckPath(filePath)) {
-      if (!isProdMotherDuckAllowed(env)) throw new Error(PROD_REFUSAL);
-      const name = filePath.replace(/^(md:|motherduck:)/i, '');
-      return motherDuckConfig(env, name || undefined);
+      const name = filePath.replace(/^(md:|motherduck:)/i, '').trim();
+      const cfg = motherDuckConfig(env, name || undefined);
+      if (!cfg.configError && cfg.database === DEFAULT_MOTHERDUCK_DB && !isProdMotherDuckAllowed(env)) {
+        throw new Error(PROD_REFUSAL);
+      }
+      return cfg;
     }
     return localOrMemoryConfig(filePath);
   }
   const token = env.MOTHERDUCK_TOKEN?.trim();
   if (token) {
-    if (!isProdMotherDuckAllowed(env)) throw new Error(PROD_REFUSAL);
-    return motherDuckConfig(env);
+    const explicitDb = env.MOTHERDUCK_DB?.trim();
+    if (explicitDb) {
+      const cfg = motherDuckConfig(env, explicitDb);
+      if (!cfg.configError && cfg.database === DEFAULT_MOTHERDUCK_DB && !isProdMotherDuckAllowed(env)) {
+        throw new Error(PROD_REFUSAL);
+      }
+      return cfg;
+    }
+    if (isProdMotherDuckAllowed(env)) {
+      return motherDuckConfig(env);
+    }
+    return {
+      backend: 'motherduck',
+      database: 'auto',
+      target: 'md:',
+      token,
+      autoSelectLatestClone: true,
+    };
   }
   return localOrMemoryConfig(undefined);
 }
 
 /** One-line, token-free description of the resolved store target. */
 export function describeDuckDbTarget(config: DuckDbStoreConfig): string {
+  if (config.autoSelectLatestClone) {
+    return 'motherduck (auto-select latest clone)';
+  }
   return config.backend + ' ' + config.database;
 }
 
@@ -833,11 +872,12 @@ function toIsoTimestamp(v: unknown): string | null {
 }
 
 export class DuckDbStore implements PriceBarStore {
-  readonly backend: DbBackend;
-  readonly database: string;
-  readonly #target: string;
+  #backend: DbBackend;
+  #database: string;
+  #target: string;
   readonly #token: string | undefined;
   readonly #configError: string | undefined;
+  readonly #autoSelectLatestClone: boolean;
   readonly #createInstance: CreateInstance;
   readonly #now: () => number;
   readonly #healthTtlMs: number;
@@ -845,6 +885,8 @@ export class DuckDbStore implements PriceBarStore {
   readonly #cooldownMs: number;
   readonly #warn: (message: string) => void;
 
+  #autoSelected = false;
+  #autoSelectWarning: string | undefined;
   #state: StoreState = 'idle';
   #lastError: string | undefined;
   #failedAtMs = 0;
@@ -860,11 +902,12 @@ export class DuckDbStore implements PriceBarStore {
   #schema: 'v2' | 'v3' = 'v2';
 
   constructor(config: DuckDbStoreConfig = resolveDuckDbConfig(), deps: DuckDbStoreDeps = {}) {
-    this.backend = config.backend;
-    this.database = config.database;
+    this.#backend = config.backend;
+    this.#database = config.database;
     this.#target = config.target;
     this.#token = config.token;
     this.#configError = config.configError;
+    this.#autoSelectLatestClone = Boolean(config.autoSelectLatestClone);
     this.#createInstance = deps.createInstance ?? defaultCreateInstance;
     this.#now = deps.now ?? (() => Date.now());
     this.#healthTtlMs = deps.healthTtlMs ?? HEALTH_CACHE_TTL_MS;
@@ -873,9 +916,17 @@ export class DuckDbStore implements PriceBarStore {
     this.#warn = deps.warn ?? ((m) => console.warn(m));
   }
 
+  get backend(): DbBackend {
+    return this.#backend;
+  }
+
+  get database(): string {
+    return this.#database;
+  }
+
   /** Never serializes connection details. */
   toJSON(): { backend: DbBackend; database: string; connected: boolean } {
-    return { backend: this.backend, database: this.database, connected: this.isConnected() };
+    return { backend: this.#backend, database: this.#database, connected: this.isConnected() };
   }
 
   isConnected(): boolean {
@@ -930,24 +981,67 @@ export class DuckDbStore implements PriceBarStore {
     return this.#connecting;
   }
 
-  async #open(): Promise<InstanceLike> {
-    if (this.backend === 'duckdb-local') {
-      fs.mkdirSync(path.dirname(path.resolve(this.#target)), { recursive: true });
+  async #openTarget(backend: DbBackend, target: string): Promise<InstanceLike> {
+    if (backend === 'duckdb-local') {
+      fs.mkdirSync(path.dirname(path.resolve(target)), { recursive: true });
     }
-    if (this.backend !== 'motherduck') return this.#createInstance(this.#target);
+    if (backend !== 'motherduck') return this.#createInstance(target);
     try {
-      return await this.#createInstance(this.#target, { motherduck_token: this.#token ?? '' });
+      return await this.#createInstance(target, { motherduck_token: this.#token ?? '' });
     } catch (err) {
       // Older bindings only accept the token as a connection-string parameter.
       if (!/not recognized|unrecognized/i.test(err instanceof Error ? err.message : String(err))) throw err;
-      const url = this.#target + '?motherduck_token=' + encodeURIComponent(this.#token ?? '');
+      const url = target + '?motherduck_token=' + encodeURIComponent(this.#token ?? '');
       return this.#createInstance(url);
+    }
+  }
+
+  async #resolveAutoSelectedClone(): Promise<void> {
+    const account = await this.#openTarget('motherduck', 'md:');
+    let conn: ConnectionLike | null = null;
+    try {
+      conn = await account.connect();
+      const result = await conn.runAndReadAll('SHOW DATABASES');
+      const names = extractDatabaseNames(result.getRowObjectsJS());
+      const latest = pickLatestTimestampedClone(names, DEFAULT_MOTHERDUCK_DB);
+      if (latest) {
+        this.#backend = 'motherduck';
+        this.#database = latest.name;
+        this.#target = 'md:' + latest.name;
+        this.#autoSelected = true;
+        this.#autoSelectWarning =
+          `No MOTHERDUCK_DB or DUCKDB_PATH set; auto-selected latest MotherDuck clone "${latest.name}". ` +
+          `Set MOTHERDUCK_DB=${latest.name} in your environment variables to pin it.`;
+      } else {
+        this.#backend = 'duckdb-memory';
+        this.#database = ':memory:';
+        this.#target = ':memory:';
+        this.#autoSelected = true;
+        this.#autoSelectWarning =
+          'No MOTHERDUCK_DB or DUCKDB_PATH set and no timestamped MotherDuck clone exists yet; ' +
+          'falling back to :memory:. Run "npm run db:clone" to create a dev/test clone.';
+      }
+      this.#warn('[duckdb-store] ' + this.#autoSelectWarning);
+    } finally {
+      try {
+        conn?.closeSync();
+      } catch {
+        /* already closed */
+      }
+      try {
+        account.closeSync();
+      } catch {
+        /* already closed */
+      }
     }
   }
 
   async #connect(): Promise<void> {
     if (this.#configError) throw new Error(this.#configError);
-    const instance = await this.#open();
+    if (this.#autoSelectLatestClone && !this.#autoSelected) {
+      await this.#resolveAutoSelectedClone();
+    }
+    const instance = await this.#openTarget(this.#backend, this.#target);
     this.#instance = instance;
     this.#read = await instance.connect();
     this.#write = await instance.connect();
@@ -1217,8 +1311,17 @@ export class DuckDbStore implements PriceBarStore {
   }
 
   async #checkHealth(): Promise<DbHealth> {
-    const base = { backend: this.backend, database: this.database };
-    const down = (error: string): DbHealth => ({ ...base, connected: false, error });
+    const base = (): Pick<DbHealth, 'backend' | 'database' | 'autoSelected' | 'warning'> => ({
+      backend: this.#backend,
+      database: this.#database,
+      ...(this.#autoSelected
+        ? {
+            autoSelected: true,
+            ...(this.#autoSelectWarning ? { warning: this.#autoSelectWarning } : {}),
+          }
+        : {}),
+    });
+    const down = (error: string): DbHealth => ({ ...base(), connected: false, error });
     if (this.#state === 'closed') return down('store closed');
     let up: boolean;
     try {
@@ -1236,7 +1339,7 @@ export class DuckDbStore implements PriceBarStore {
         this.#healthTimeoutMs,
         'count'
       );
-      const value: DbHealth = { ...base, connected: true, barCount: toNumber(count.getRowObjectsJS()[0]?.n) };
+      const value: DbHealth = { ...base(), connected: true, barCount: toNumber(count.getRowObjectsJS()[0]?.n) };
       this.#healthCache = { at: this.#now(), value };
       return value;
     } catch (err) {

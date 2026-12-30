@@ -275,7 +275,7 @@ None
 
 ## #190: [Change] rearrange panels. Guide user journey
 
-- **Created:** 2026-12-25T23:06:23Z by @jeunjetta | **Updated:** 2026-12-25T23:06:23Z
+- **Created:** 2026-12-25T23:06:23Z by @jeunjetta | **Updated:** 2026-12-30T13:46:31Z
 - **Labels:** enhancement, needs-triage
 
 ### What should change?
@@ -285,8 +285,19 @@ After the paragraph at the top sets the scene through its storey that a user can
 They start to scroll down. 
 
 Pop open (or slowly expand with mouse scroll), a plain box to almost full screen, a single binary question fades in (smoothly change the text opacity from 10 to 100), they click an answer, the text fades and the box collapses. Next question box expands...they click an answer, it collapses ... Etc.
-Two main concepts: temp movement of stuff on the page,  while scrollbar barely changes.
-Big blank screen with one tiny question in the middle
+
+Maybe look here for inspo + copy their prompts: 
+- [https://superdesign.dev/library?selected=animated-landing-page-one-product-that-travels-the-whole-page&category=style], 
+- [https://superdesign.dev/library?selected=neural-noir-interface-style&category=style]
+- [https://superdesign.dev/library?selected=clean-fluid&category=style]
+- [https://superdesign.dev/library?selected=tectonic-style&category=style]
+- [https://superdesign.dev/library?selected=luxury&category=style]
+- [https://superdesign.dev/library?selected=warm-industrial-gray-style&category=style]
+
+
+Two main concepts: 
+- illusion of movement of stuff on the page,  while scrollbar barely changes.
+- Big blank screen with one tiny question in the middle (one at a time). An alternative could be to guide the user through the 2 or 3 choices with a progress workflow diagram at the top showing them where they are in the steps in order to get to the appropriately filtered data and page layout that facilitates itteration until they get to their answers. (Just grill-me if I'm not explaining it well enough)
 
 1.) Bottom up:
 They saw a big move in a stock or coin chart, copied the timestamp, and they have come to our site to search for potential causes, and see what else moved in lockstep or if something moved earlier than everything else. They also want to find mirror image flipside (opposite, went up when other went down,) that suggest what the money may have flown into

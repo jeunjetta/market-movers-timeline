@@ -17,19 +17,29 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DuckDBInstance, listValue, type DuckDBConnection } from '@duckdb/node-api';
-import { PRICE_BARS_DDL, redactSecrets } from './duckdb-store.js';
+import { PRICE_BARS_DDL } from './duckdb-store.js';
 import { parseCSV } from './sheet-csv.js';
 import {
   applyV3Schema,
   cascadeHardDelete,
   loadV3Sheet,
   SYSTEM_IMPORT_ACTOR_ID,
-  V3_TAB_NAMES,
   validateLoadedV3Database,
   type V3LoadError,
   type V3SqlConnection,
-  type V3TabName,
 } from './v3-sheet-loader.js';
+import {
+  assertV3WriteTargetAllowed,
+  isMotherDuckTarget,
+  motherDuckDatabaseName as parseMotherDuckDatabaseName,
+  readCliFlag,
+  readMotherDuckToken as readSharedMotherDuckToken,
+  readV3TabDirectory as readSharedV3TabDirectory,
+  redactV3OperatorError,
+  requireCliValue as requireSharedCliValue,
+} from './v3-sheet-source.js';
+
+export { isMotherDuckTarget } from './v3-sheet-source.js';
 
 export const DEFAULT_RESET_DB = ':memory:';
 export const PROD_MOTHERDUCK_DB = 'market-movers-db';
@@ -151,17 +161,12 @@ const EMPTY_COUNTS: ResetTableCounts = {
   price_bars: null,
 };
 
-export function isMotherDuckTarget(db: string): boolean {
-  const normalized = db.trim().toLowerCase();
-  return normalized.startsWith('md:') || normalized.startsWith('motherduck:');
-}
-
 export function motherDuckDatabaseName(db: string): string {
-  const name = db.trim().replace(/^(md:|motherduck:)/i, '');
-  if (!/^[A-Za-z0-9_-]{1,64}$/.test(name)) {
-    throw new ResetRebuildError('MotherDuck database name must be letters, digits, "-" or "_"');
+  try {
+    return parseMotherDuckDatabaseName(db);
+  } catch (err) {
+    throw new ResetRebuildError(err instanceof Error ? err.message : String(err));
   }
-  return name;
 }
 
 export function resetTimestamp(at: Date = new Date()): string {
@@ -181,8 +186,7 @@ export function quoteIdent(name: string): string {
 }
 
 export function redactResetError(err: unknown, token?: string): string {
-  const raw = err instanceof Error ? err.message : String(err);
-  return redactSecrets(raw, token ? [token] : []);
+  return redactV3OperatorError(err, token);
 }
 
 export function parseResetCliArgs(
@@ -215,29 +219,29 @@ export function parseResetCliArgs(
     if (arg === '--help' || arg === '-h') {
       throw new ResetRebuildError(resetUsageText());
     }
-    const dbEq = readFlag(arg, '--db');
+    const dbEq = readCliFlag(arg, '--db');
     if (dbEq.kind !== 'absent') {
       const raw = dbEq.kind === 'inline' ? dbEq.value : argv[++i];
-      db = requireValue(raw, '--db');
+      db = requireResetValue(raw, '--db');
       continue;
     }
-    const dirEq = readFlag(arg, '--dir');
+    const dirEq = readCliFlag(arg, '--dir');
     if (dirEq.kind !== 'absent') {
       const raw = dirEq.kind === 'inline' ? dirEq.value : argv[++i];
-      dir = requireValue(raw, '--dir');
+      dir = requireResetValue(raw, '--dir');
       continue;
     }
-    const sheetEq = readFlag(arg, '--sheet-id');
+    const sheetEq = readCliFlag(arg, '--sheet-id');
     if (sheetEq.kind !== 'absent') {
       sheetFlag = true;
       const raw = sheetEq.kind === 'inline' ? sheetEq.value : argv[++i];
-      sheetId = requireValue(raw, '--sheet-id');
+      sheetId = requireResetValue(raw, '--sheet-id');
       continue;
     }
-    const pendingEq = readFlag(arg, '--pending-csv');
+    const pendingEq = readCliFlag(arg, '--pending-csv');
     if (pendingEq.kind !== 'absent') {
       const raw = pendingEq.kind === 'inline' ? pendingEq.value : argv[++i];
-      pendingCsv = requireValue(raw, '--pending-csv');
+      pendingCsv = requireResetValue(raw, '--pending-csv');
       continue;
     }
     throw new ResetRebuildError(`Unknown argument: ${arg}\n${resetUsageText()}`);
@@ -261,36 +265,36 @@ export function resetUsageText(): string {
   ].join('\n');
 }
 
-export function readV3TabDirectory(dir: string): Partial<Record<V3TabName, string>> {
-  const abs = path.resolve(dir);
-  if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) {
-    throw new ResetRebuildError(`Directory not found: ${dir}`);
+export function readV3TabDirectory(dir: string): ReturnType<typeof readSharedV3TabDirectory> {
+  try {
+    return readSharedV3TabDirectory(dir);
+  } catch (err) {
+    throw new ResetRebuildError(err instanceof Error ? err.message : String(err));
   }
-  const tabs: Partial<Record<V3TabName, string>> = {};
-  for (const tab of V3_TAB_NAMES) {
-    const file = path.join(abs, `${tab}.csv`);
-    if (fs.existsSync(file) && fs.statSync(file).isFile()) {
-      tabs[tab] = fs.readFileSync(file, 'utf8');
-    }
-  }
-  if (Object.keys(tabs).length === 0) {
-    throw new ResetRebuildError(`No v3 tab CSVs found in ${dir}`);
-  }
-  return tabs;
 }
 
 export function assertResetTargetAllowed(db: string, iReallyMeanProd: boolean): void {
-  if (isMotherDuckTarget(db) && !iReallyMeanProd) {
-    throw new ResetRebuildError(
-      `refusing MotherDuck target ${db}: pass --i-really-mean-prod to allow it`
-    );
+  try {
+    assertV3WriteTargetAllowed(db, iReallyMeanProd);
+  } catch (err) {
+    throw new ResetRebuildError(err instanceof Error ? err.message : String(err));
   }
 }
 
 export function readMotherDuckToken(env: NodeJS.ProcessEnv): string {
-  const token = env.MOTHERDUCK_TOKEN?.trim() ?? '';
-  if (!token) throw new ResetRebuildError('MOTHERDUCK_TOKEN is not set');
-  return token;
+  try {
+    return readSharedMotherDuckToken(env);
+  } catch (err) {
+    throw new ResetRebuildError(err instanceof Error ? err.message : String(err));
+  }
+}
+
+function requireResetValue(value: string | undefined, name: string): string {
+  try {
+    return requireSharedCliValue(value, name);
+  } catch (err) {
+    throw new ResetRebuildError(err instanceof Error ? err.message : String(err));
+  }
 }
 
 function wrapConnection(conn: DuckDBConnection): ResetSqlConnection {
@@ -1060,18 +1064,3 @@ export async function hardDeleteWithCascade(
   });
 }
 
-function readFlag(
-  arg: string,
-  name: string
-): { kind: 'absent' } | { kind: 'space' } | { kind: 'inline'; value: string } {
-  if (arg === name) return { kind: 'space' };
-  const prefix = name + '=';
-  if (arg.startsWith(prefix)) return { kind: 'inline', value: arg.slice(prefix.length) };
-  return { kind: 'absent' };
-}
-
-function requireValue(value: string | undefined, name: string): string {
-  const trimmed = value?.trim() ?? '';
-  if (!trimmed) throw new ResetRebuildError(`${name} requires a value`);
-  return trimmed;
-}

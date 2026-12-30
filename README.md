@@ -80,14 +80,14 @@ Names only. Never commit `.env` files or keys.
 | `MOTHERDUCK_DB` | MotherDuck database name. Default `market-movers-db`. |
 | `DUCKDB_PATH` | Local DuckDB file or `:memory:`. Always wins over `MOTHERDUCK_TOKEN`. Unset locally and in CI, which then use in-memory DuckDB. |
 | `MMT_ALLOW_PROD` | Set to `1` only when a non-Cloud-Run process must reach MotherDuck. |
-| `V2_SHEET_ID` | Public spreadsheet id for `npm run reset:v3` when `--sheet-id` is omitted. Must be a separate spreadsheet with only the public tabs (#1). |
+| `V2_SHEET_ID` | Public spreadsheet id for `npm run reset:v3` and `npm run sync:v3` when `--sheet-id` is omitted. Must be a separate spreadsheet with only the public tabs (#1). |
 | `VITE_CLERK_PUBLISHABLE_KEY` | Public Clerk key for the browser. |
 | `CLERK_PUBLISHABLE_KEY` | Optional runtime alias for the same public key. |
 | `CLERK_SECRET_KEY` | Server-only Clerk key. Secret Manager on Cloud Run. |
 
 ## Deployment
 
-The app runs on Google Cloud Run and is built from the root `Dockerfile`. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for data-only updates and code deploys. Sheet-to-MotherDuck rebuild steps are in [HANDOFF.md](HANDOFF.md) and `docs/DEPLOYMENT.md` Option A5. Do not run a production rebuild until Karin says go.
+The app runs on Google Cloud Run and is built from the root `Dockerfile`. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for data-only updates and code deploys. Sheet-to-MotherDuck rebuild steps are in [HANDOFF.md](HANDOFF.md) and `docs/DEPLOYMENT.md` Option A5. Incremental sheet upserts use `npm run sync:v3` (Option A7). Do not run a production rebuild or sync until Karin says go.
 
 ## Making changes
 

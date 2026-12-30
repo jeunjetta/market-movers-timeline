@@ -320,6 +320,19 @@ describe('v3 referential validation', () => {
     assert.equal(Number((await rows(conn, `SELECT count(*) AS n FROM movers`))[0]?.n), 0);
   });
 
+  it('can parse a live edge that points at a deleted node when sync asks for that', () => {
+    const tabs = baseTabs();
+    tabs.movers![0]!.staging = 'delete';
+    const strict = parseV3Tabs(tabs);
+    assert.equal(strict.batch, null);
+    assert.match(errorText(strict.errors), /Live edge .* staging='delete'/);
+    const relaxed = parseV3Tabs(tabs, new Date('2026-12-30T00:00:00Z'), {
+      allowLiveEdgesToDeletedNodes: true,
+    });
+    assert.ok(relaxed.batch);
+    assert.equal(relaxed.errors.length, 0);
+  });
+
   it('fails when verified.id_mover is missing from movers', async () => {
     const { conn } = await openMemoryDb();
     const tabs = baseTabs();

@@ -47,6 +47,7 @@ import {
   type V3SiteStore,
 } from './site-dataset.js';
 import { researchMarketEventOnline } from './market-research.js';
+import { readNowMs } from './now.js';
 import type { MarketGraphDataset } from '../src/types/market-graph.js';
 import {
   getDefaultPriceService,
@@ -705,7 +706,7 @@ export function createApiHandler(
           // A dataset read failure leaves the curated allowlist in charge.
         }
       }
-      const parsed = parsePricesQuery(parsedUrl.searchParams, Date.now(), eventTickers);
+      const parsed = parsePricesQuery(parsedUrl.searchParams, readNowMs(), eventTickers);
       if (!parsed.ok) {
         sendJson(res, 400, { error: parsed.error }, req);
         return true;

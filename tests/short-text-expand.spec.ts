@@ -3,7 +3,7 @@
  * Charts and the network graph keep the short label only.
  */
 
-import { expect, test as base, type Page } from '@playwright/test';
+import { expect, test as base, type Page } from './e2e-test';
 import { E2E_CLOCK_MS } from './e2e-clock';
 
 const E2E_EXPAND_PHRASE = 'Expanded fixture body for this mover';

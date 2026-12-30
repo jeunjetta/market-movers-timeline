@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
+import { E2E_CLOCK_MS } from './tests/e2e-clock';
 
 const port = 3101;
 const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt-pw-'));
@@ -31,6 +32,7 @@ function serverEnv(): Record<string, string> {
   env.MARKET_GRAPH_DATA_FILE = path.join(runtimeDir, 'market_graph.json');
   env.BTC_CANDLES_CACHE_FILE = path.join(runtimeDir, 'btc_candles_cache.json');
   env.MMT_PERSIST_PRICE_BARS = '0';
+  env.MMT_NOW_MS = String(E2E_CLOCK_MS);
   return env;
 }
 

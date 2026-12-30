@@ -3,7 +3,8 @@
  * Runs at the tablet and mobile projects in playwright.config.ts.
  */
 
-import { expect, test as base, type Page } from '@playwright/test';
+import { expect, test as base, type Page } from './e2e-test';
+import { E2E_CLOCK_MS } from './e2e-clock';
 
 const test = base.extend<{ diagnostics: void }>({
   diagnostics: [
@@ -41,7 +42,7 @@ test('renders the Lightweight Charts canvas on the default ET window', async ({ 
   const canvas = timelineSection(page).getByTestId('price-chart-canvas');
   const minMs = Number(await canvas.getAttribute('data-min-ms'));
   const maxMs = Number(await canvas.getAttribute('data-max-ms'));
-  const nowMs = Date.now();
+  const nowMs = E2E_CLOCK_MS;
   const dayMs = 86_400_000;
   expect(minMs).toBeLessThan(nowMs);
   expect(maxMs).toBeGreaterThan(nowMs);
@@ -109,7 +110,7 @@ test('a ?event= deep link selects the event and keeps it on the chart', async ({
   const canvas = timelineSection(page).getByTestId('price-chart-canvas');
   const minMs = Number(await canvas.getAttribute('data-min-ms'));
   const maxMs = Number(await canvas.getAttribute('data-max-ms'));
-  const nowMs = Date.now();
+  const nowMs = E2E_CLOCK_MS;
   expect(minMs).toBeLessThanOrEqual(nowMs);
   expect(maxMs).toBeGreaterThanOrEqual(nowMs);
 });

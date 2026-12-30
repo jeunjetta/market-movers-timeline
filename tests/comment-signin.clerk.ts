@@ -4,7 +4,7 @@
  */
 
 import { setupClerkTestingToken } from '@clerk/testing/playwright';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './e2e-test';
 
 test('Sign in to continue opens the Clerk sign-in modal', async ({ page }) => {
   await setupClerkTestingToken({ page });

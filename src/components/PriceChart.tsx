@@ -10,7 +10,7 @@ import {
   type ChartBar,
 } from '../lib/chart-bars';
 import {
-  rebaseIndicatorToPercentChange,
+  plottedIndicatorPoints,
   rebaseSeriesToPercentChange,
   shouldIndexOverlay,
 } from '../lib/chart-index';
@@ -297,21 +297,23 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     setDaily(null);
     const toMs = Math.max(windowMaxMs, windowMinMs + HOUR_MS);
     const hourlyFrom = Math.max(windowMinMs, toMs - MAX_HOURLY_SPAN_MS);
-    void (async () => {
-      try {
-        const [hourBars, dayBars] = await Promise.all([
-          fetchTickerBars(ticker, '1h', hourlyFrom, toMs),
-          fetchTickerBars(ticker, '1d', Math.min(windowMinMs - DAY_MS, toMs - SMA_LOOKBACK_MS), toMs),
-        ]);
-        if (cancelled) return;
-        setHourly(hourBars);
-        setDaily(dayBars);
-      } catch {
-        if (cancelled) return;
-        setHourly([]);
-        setDaily([]);
-      }
-    })();
+    const dailyFrom = Math.min(windowMinMs - DAY_MS, toMs - SMA_LOOKBACK_MS);
+    // Daily and hourly land independently so SMA / EMA / Volume can recompute
+    // as soon as the slower series arrives, including prod hourly-then-daily.
+    void fetchTickerBars(ticker, '1h', hourlyFrom, toMs)
+      .then((bars) => {
+        if (!cancelled) setHourly(bars);
+      })
+      .catch(() => {
+        if (!cancelled) setHourly([]);
+      });
+    void fetchTickerBars(ticker, '1d', dailyFrom, toMs)
+      .then((bars) => {
+        if (!cancelled) setDaily(bars);
+      })
+      .catch(() => {
+        if (!cancelled) setDaily([]);
+      });
     return () => {
       cancelled = true;
     };
@@ -329,15 +331,21 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     setBtcDaily(null);
     const toMs = Math.max(windowMaxMs, windowMinMs + HOUR_MS);
     const hourlyFrom = Math.max(windowMinMs, toMs - MAX_HOURLY_SPAN_MS);
-    void (async () => {
-      const [hourBars, dayBars] = await Promise.all([
-        fetchTickerBars(DEFAULT_CHART_TICKER, '1h', hourlyFrom, toMs),
-        fetchTickerBars(DEFAULT_CHART_TICKER, '1d', Math.min(windowMinMs - DAY_MS, toMs - SMA_LOOKBACK_MS), toMs),
-      ]);
-      if (cancelled) return;
-      setBtcHourly(hourBars);
-      setBtcDaily(dayBars);
-    })();
+    const dailyFrom = Math.min(windowMinMs - DAY_MS, toMs - SMA_LOOKBACK_MS);
+    void fetchTickerBars(DEFAULT_CHART_TICKER, '1h', hourlyFrom, toMs)
+      .then((bars) => {
+        if (!cancelled) setBtcHourly(bars);
+      })
+      .catch(() => {
+        if (!cancelled) setBtcHourly([]);
+      });
+    void fetchTickerBars(DEFAULT_CHART_TICKER, '1d', dailyFrom, toMs)
+      .then((bars) => {
+        if (!cancelled) setBtcDaily(bars);
+      })
+      .catch(() => {
+        if (!cancelled) setBtcDaily([]);
+      });
     return () => {
       cancelled = true;
     };
@@ -364,8 +372,8 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   const showLoading = loadState === 'loading';
   const showEmpty = loadState === 'empty';
   const btcOverlayBars = useMemo(() => {
-    if (!overlayWanted || btcHourly === null || btcDaily === null) return [];
-    const fetched = selectChartBars(btcHourly, btcDaily, windowMinMs, windowMaxMs);
+    if (!overlayWanted || (btcHourly === null && btcDaily === null)) return [];
+    const fetched = selectChartBars(btcHourly ?? [], btcDaily ?? [], windowMinMs, windowMaxMs);
     if (fetched.bars.length > 0) return fetched.bars;
     return selectChartBars(barsFromPricePoints(fallbackPrices), [], windowMinMs, windowMaxMs).bars;
   }, [overlayWanted, btcHourly, btcDaily, fallbackPrices, windowMinMs, windowMaxMs]);
@@ -420,33 +428,39 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       windowMaxMs
     ).points;
   }, [indexed, plottedOverlays, windowMinMs, windowMaxMs]);
-  const plottedSmaPoints = useMemo(() => {
-    if (!indexed) return smaPoints;
-    return rebaseIndicatorToPercentChange(
-      smaPoints,
-      { t: selected.bars.map((bar) => bar.tsMs), c: selected.bars.map((bar) => bar.close) },
-      windowMinMs,
-      windowMaxMs
-    );
-  }, [indexed, smaPoints, selected.bars, windowMinMs, windowMaxMs]);
-  const plottedSma50Points = useMemo(() => {
-    if (!indexed) return sma50Points;
-    return rebaseIndicatorToPercentChange(
-      sma50Points,
-      { t: selected.bars.map((bar) => bar.tsMs), c: selected.bars.map((bar) => bar.close) },
-      windowMinMs,
-      windowMaxMs
-    );
-  }, [indexed, sma50Points, selected.bars, windowMinMs, windowMaxMs]);
-  const plottedEmaPoints = useMemo(() => {
-    if (!indexed) return emaPoints;
-    return rebaseIndicatorToPercentChange(
-      emaPoints,
-      { t: selected.bars.map((bar) => bar.tsMs), c: selected.bars.map((bar) => bar.close) },
-      windowMinMs,
-      windowMaxMs
-    );
-  }, [indexed, emaPoints, selected.bars, windowMinMs, windowMaxMs]);
+  const plottedSmaPoints = useMemo(
+    () =>
+      plottedIndicatorPoints(smaPoints, {
+        indexed,
+        primaryBars: selected.bars,
+        dailyBars: daily ?? [],
+        windowMinMs,
+        windowMaxMs,
+      }),
+    [indexed, smaPoints, selected.bars, daily, windowMinMs, windowMaxMs]
+  );
+  const plottedSma50Points = useMemo(
+    () =>
+      plottedIndicatorPoints(sma50Points, {
+        indexed,
+        primaryBars: selected.bars,
+        dailyBars: daily ?? [],
+        windowMinMs,
+        windowMaxMs,
+      }),
+    [indexed, sma50Points, selected.bars, daily, windowMinMs, windowMaxMs]
+  );
+  const plottedEmaPoints = useMemo(
+    () =>
+      plottedIndicatorPoints(emaPoints, {
+        indexed,
+        primaryBars: selected.bars,
+        dailyBars: daily ?? [],
+        windowMinMs,
+        windowMaxMs,
+      }),
+    [indexed, emaPoints, selected.bars, daily, windowMinMs, windowMaxMs]
+  );
   const carryPoints = useMemo(() => {
     const last = selected.bars[selected.bars.length - 1];
     return futureCarryForward(last, nowMs, windowMaxMs);
@@ -484,7 +498,16 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     [events, windowMinMs, windowMaxMs, nowMs]
   );
 
-  const barTimes = useMemo(() => selected.bars.map((bar) => bar.tsMs), [selected.bars]);
+  const barTimes = useMemo(() => {
+    const times = selected.bars.map((bar) => bar.tsMs);
+    for (const point of carryPoints) times.push(point.tsMs);
+    for (const event of events) {
+      if (event.timestampMs >= windowMinMs && event.timestampMs <= windowMaxMs) {
+        times.push(event.timestampMs);
+      }
+    }
+    return times;
+  }, [selected.bars, carryPoints, events, windowMinMs, windowMaxMs]);
 
   useEffect(() => {
     const node = canvasRef.current;

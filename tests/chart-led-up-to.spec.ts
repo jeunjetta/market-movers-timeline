@@ -2,7 +2,7 @@
  * Selected event shows linked earlier causes (#176).
  */
 
-import { expect, test as base, type Page } from '@playwright/test';
+import { expect, test as base, type Page } from './e2e-test';
 
 const test = base.extend<{ diagnostics: void }>({
   diagnostics: [

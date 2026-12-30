@@ -89,4 +89,15 @@ describe('volume histogram points', () => {
       true
     );
   });
+
+  it('hides volume when every plotted bar is zero after hourly MU-style prints', () => {
+    assert.equal(
+      hasVolumeBars([
+        { tsMs: 1, close: 100, volume: 0 },
+        { tsMs: 2, close: 101, volume: 0 },
+        { tsMs: 3, close: 102 },
+      ]),
+      false
+    );
+  });
 });

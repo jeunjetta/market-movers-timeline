@@ -11,6 +11,7 @@
 import { mapV3ToDataset } from '../src/lib/v3-dataset-map.js';
 import type { MarketGraphDataset, PricePoint } from '../src/types/market-graph.js';
 import { fetchRealCoinbaseBtcHistory, loadCachedBtcCandles, mergeRealCandlesWithSheetPrices } from './btc-price-feed.js';
+import { readNowMs } from './now.js';
 import type {
   PublicActor,
   PublicEdge,
@@ -119,7 +120,7 @@ function loadCurveCache(): PricePoint[] {
 
 /** Coinbase 6h/1h candles, cached for 30 minutes. A failed fetch uses the disk cache. */
 export async function liveBtcCurvePoints(
-  nowMs = Date.now(),
+  nowMs = readNowMs(),
   fetchCandles: () => Promise<readonly PricePoint[]> = fetchLiveBtcCandles,
   loadCache: () => readonly PricePoint[] = loadCurveCache
 ): Promise<PricePoint[]> {
@@ -166,7 +167,7 @@ export function applyBtcCurve(
 /** Live v3 rows mapped onto the timeline dataset. Throws when the store cannot serve v3. */
 export async function readV3SiteDataset(
   store: V3SiteStore,
-  nowMs: number = Date.now()
+  nowMs: number = readNowMs()
 ): Promise<MarketGraphDataset> {
   if (!(await store.ready())) {
     throw new SiteDatasetError('v3 store unavailable');
@@ -253,7 +254,7 @@ export async function readCachedSiteDataset(
 ): Promise<MarketGraphDataset> {
   const {
     store,
-    nowMs = Date.now(),
+    nowMs = readNowMs(),
     forceRefresh = false,
     read = readV3SiteDataset,
   } = options;

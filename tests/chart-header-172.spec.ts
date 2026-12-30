@@ -3,7 +3,7 @@
  * Extra projects cover touch at 820 and 1024 widths.
  */
 
-import { expect, test as base, type Page } from '@playwright/test';
+import { expect, test as base, type Page } from './e2e-test';
 import { E2E_CLOCK_MS } from './e2e-clock';
 
 const test = base.extend<{ diagnostics: void }>({
@@ -34,7 +34,7 @@ async function openChart(page: Page, path = '/') {
 
 function dailySeries(ticker: string, count: number, withVolume: boolean, zeroVolume = false) {
   const day = 86_400_000;
-  const end = Date.now();
+  const end = E2E_CLOCK_MS;
   const t: number[] = [];
   const c: number[] = [];
   const v: number[] = [];

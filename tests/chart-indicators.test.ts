@@ -8,6 +8,7 @@ import {
   SMA_50_PERIOD,
   sma50,
   volumeHistogram,
+  volumeToggleAvailable,
 } from '../src/lib/chart-indicators.js';
 import { canComputeSma, simpleMovingAverage } from '../src/lib/chart-sma.js';
 
@@ -99,5 +100,15 @@ describe('volume histogram points', () => {
       ]),
       false
     );
+  });
+
+  it('keeps the Volume toggle unavailable until both hourly and daily fetches finish', () => {
+    const dailyWithVolume = [{ tsMs: 1, close: 100, volume: 4 }];
+    const hourlyZeroVolume = [{ tsMs: 2, close: 101, volume: 0 }];
+    assert.equal(volumeToggleAvailable(null, null, dailyWithVolume), false);
+    assert.equal(volumeToggleAvailable(null, dailyWithVolume, dailyWithVolume), false);
+    assert.equal(volumeToggleAvailable(hourlyZeroVolume, null, hourlyZeroVolume), false);
+    assert.equal(volumeToggleAvailable(hourlyZeroVolume, dailyWithVolume, hourlyZeroVolume), false);
+    assert.equal(volumeToggleAvailable(hourlyZeroVolume, dailyWithVolume, dailyWithVolume), true);
   });
 });

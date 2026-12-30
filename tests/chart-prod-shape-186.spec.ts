@@ -116,6 +116,43 @@ async function mockMuPrices(page: Page, dailyDelayMs: number) {
   });
 }
 
+test('Volume toggle stays hidden while MU bars are pending', async ({ page }) => {
+  let releaseHourly: (() => void) | undefined;
+  const hourlyGate = new Promise<void>((resolve) => {
+    releaseHourly = resolve;
+  });
+  await page.route('**/api/market/prices?**', async (route) => {
+    const url = new URL(route.request().url());
+    const ticker = url.searchParams.get('tickers') ?? '';
+    if (ticker !== 'MU') {
+      await route.continue();
+      return;
+    }
+    const interval = url.searchParams.get('interval');
+    if (interval !== '1d') await hourlyGate;
+    const series = interval === '1d' ? muDailySeries() : muHourlySeries();
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        generatedAt: new Date(E2E_CLOCK_MS).toISOString(),
+        interval: interval === '1d' ? '1d' : '1h',
+        from: new Date(E2E_CLOCK_MS - 7 * DAY_MS).toISOString(),
+        to: new Date(E2E_CLOCK_MS).toISOString(),
+        series: [series],
+        errors: [],
+      }),
+    });
+  });
+  await page.goto('/?event=m-mu');
+  await expect(chartCanvas(page)).toHaveAttribute('data-ticker', 'MU');
+  await expect(chartCanvas(page)).toHaveAttribute('data-load-state', 'ready');
+  await expect(chartHeader(page).getByRole('button', { name: 'Volume' })).toHaveCount(0);
+  releaseHourly?.();
+  await expect(chartHeader(page).getByRole('button', { name: 'Volume' })).toHaveCount(0);
+  await expect(chartCanvas(page)).toHaveAttribute('data-volume', 'off');
+});
+
 test('MU overlay draws SMA 50 and EMA 20 after late daily bars and hides empty volume', async ({
   page,
 }) => {

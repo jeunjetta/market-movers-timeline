@@ -1,9 +1,13 @@
 /**
  * Read clock for public dataset mapping and price queries.
  * Playwright sets `MMT_NOW_MS` so fixture "future" rows stay ahead of now.
- * Production leaves the variable unset and uses the wall clock.
+ * Production (`ENVIRONMENT=prod`) ignores the override and uses the wall clock.
  */
+
+import { resolveAppEnvironment } from './environment.js';
+
 export function readNowMs(env: NodeJS.ProcessEnv = process.env): number {
+  if (resolveAppEnvironment(env) === 'prod') return Date.now();
   const raw = env.MMT_NOW_MS?.trim();
   if (!raw) return Date.now();
   const parsed = Number(raw);

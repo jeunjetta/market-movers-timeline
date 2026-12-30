@@ -21,6 +21,11 @@ import {
   snapMarkerTimeMs,
 } from '../lib/chart-markers';
 import { clusterChartMarkers } from '../lib/chart-marker-cluster';
+import {
+  placeStoryCallouts,
+  storyLegend,
+  type StoryFlag,
+} from '../lib/chart-story-flags';
 import { ET_ZONE, zoneLabelForRange } from '../lib/et-ticks';
 import {
   loadLightweightCharts,
@@ -156,7 +161,11 @@ export interface PriceChartProps {
   groupTickers?: readonly string[];
   /** Selected event window. Start and end closes draw as price lines. */
   eventWindow?: { startMs: number; endMs?: number | null } | null;
+  /** Numbered story flags for the selected price event. Empty hides the flags and legend. */
+  storyFlags?: readonly StoryFlag[];
 }
+
+const NO_STORY_FLAGS: readonly StoryFlag[] = [];
 
 const NO_GROUP_TICKERS: readonly string[] = [];
 
@@ -260,6 +269,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   resetSignal = 0,
   groupTickers = NO_GROUP_TICKERS,
   eventWindow = null,
+  storyFlags = NO_STORY_FLAGS,
 }) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
@@ -319,6 +329,8 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     endX: null,
   });
   const [openClusterId, setOpenClusterId] = useState<string | null>(null);
+  const [openStoryId, setOpenStoryId] = useState<string | null>(null);
+  const [plotSize, setPlotSize] = useState({ width: 0, height: 280 });
   useEffect(() => {
     if (!openClusterId) return;
     const onKey = (event: KeyboardEvent) => {
@@ -1203,6 +1215,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
         bands.push({ eventId: band.eventId, label: band.label, left: x0, width: x1 - x0 });
       }
       setPlaced({ markers, bands });
+      setPlotSize((prev) => (prev.width === width && prev.height === height ? prev : { width, height }));
     };
 
     const onRange = () => {
@@ -1745,7 +1758,79 @@ export const PriceChart: React.FC<PriceChartProps> = ({
             </>
           );
         })()}
-        {placed.markers
+        {storyFlags.length > 0
+          ? placed.markers.flatMap((marker) => {
+              const flag = storyFlags.find((item) => item.eventId === marker.eventId);
+              if (!flag) return [];
+              return [
+                <button
+                  key={`story-flag-${flag.eventId}`}
+                  type="button"
+                  data-testid="price-chart-story-flag"
+                  data-event-id={flag.eventId}
+                  data-story-number={flag.number}
+                  data-story-class={flag.classKey}
+                  aria-label={`${flag.number}. ${flag.label}${flag.expected ? ', Expected' : ''}. ${flag.classLabel}`}
+                  onClick={() => {
+                    setOpenStoryId(flag.eventId);
+                    if (groupMode) showGroupTapReadout(marker.timeMs);
+                    else onSelectEvent(flag.eventId);
+                  }}
+                  className="pointer-events-auto absolute z-30 flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-semibold tabular-nums"
+                  style={{
+                    left: marker.x - 10,
+                    top: marker.y - 10,
+                    backgroundColor: flag.colour,
+                    color: flag.classKey === 'refuted' ? '#F3F6FA' : '#1E242C',
+                  }}
+                >
+                  {flag.number}
+                </button>,
+              ];
+            })
+          : null}
+        {storyFlags.length > 0
+          ? placeStoryCallouts({
+              flags: placed.markers.flatMap((marker) => {
+                const flag = storyFlags.find((item) => item.eventId === marker.eventId);
+                return flag ? [{ eventId: flag.eventId, x: marker.x, y: marker.y }] : [];
+              }),
+              width: plotSize.width,
+              height: plotSize.height,
+            }).map((callout) => {
+              const flag = storyFlags.find((item) => item.eventId === callout.eventId);
+              if (!flag) return null;
+              return (
+                <button
+                  key={`story-callout-${flag.eventId}`}
+                  type="button"
+                  data-testid="price-chart-story-callout"
+                  data-event-id={flag.eventId}
+                  onClick={() => {
+                    setOpenStoryId(flag.eventId);
+                    if (groupMode) {
+                      const marker = placed.markers.find((item) => item.eventId === flag.eventId);
+                      if (marker) showGroupTapReadout(marker.timeMs);
+                    } else onSelectEvent(flag.eventId);
+                  }}
+                  className="pointer-events-auto absolute z-20 rounded-md border border-line bg-surface/95 px-1.5 py-1 text-left text-[10px] leading-tight text-ink"
+                  style={{
+                    left: callout.left,
+                    top: callout.top,
+                    width: callout.width,
+                    height: callout.height,
+                  }}
+                >
+                  <span className="font-semibold tabular-nums" style={{ color: flag.colour }}>
+                    {flag.number}
+                  </span>{' '}
+                  {flag.label}
+                </button>
+              );
+            })
+          : null}
+        {storyFlags.length === 0
+          ? placed.markers
           .filter((marker) => marker.eventId === selectedEventId)
           .map((marker) => {
             const width = canvasRef.current?.clientWidth ?? 320;
@@ -1767,7 +1852,8 @@ export const PriceChart: React.FC<PriceChartProps> = ({
                 {marker.label}
               </div>
             );
-          })}
+          })
+          : null}
         {showLoading ? (
           <div
             role="status"
@@ -1850,6 +1936,70 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           })}
         </div>
       ) : null}
+
+      {storyFlags.length > 0 ? (
+        <div
+          className="flex flex-wrap gap-2 px-4 pt-2"
+          data-testid="price-chart-story-legend"
+          role="group"
+          aria-label="Story flags"
+        >
+          {storyLegend(storyFlags).map((item) => (
+            <button
+              key={item.classKey}
+              type="button"
+              data-testid={`price-chart-story-class-${item.classKey}`}
+              data-colour={item.colour}
+              onClick={() => {
+                const flag = storyFlags.find((entry) => entry.classKey === item.classKey);
+                if (flag) setOpenStoryId(flag.eventId);
+              }}
+              className="inline-flex min-h-11 items-center gap-2 rounded-md border border-line bg-raised px-2 text-[11px] font-medium text-ink"
+            >
+              <span
+                aria-hidden="true"
+                className="inline-block h-2 w-2 rounded-full"
+                style={{ backgroundColor: item.colour }}
+              />
+              {item.classLabel}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {(() => {
+        const openStory = storyFlags.find((flag) => flag.eventId === openStoryId);
+        if (!openStory) return null;
+        return (
+          <div
+            role="dialog"
+            aria-label="Story flag"
+            data-testid="price-chart-story"
+            className="mx-4 mt-2 rounded-md border border-line bg-surface px-3 py-2 text-[12px] text-ink"
+          >
+            <p className="font-medium leading-snug">
+              <span className="tabular-nums" style={{ color: openStory.colour }}>
+                {openStory.number}
+              </span>{' '}
+              {openStory.label}
+            </p>
+            {openStory.expected ? (
+              <p className="mt-1">
+                <ExpectedBadge />
+              </p>
+            ) : null}
+            <p className="mt-1 text-muted">{openStory.classLabel}</p>
+            <p className="mt-1 font-mono tabular-nums text-muted">{formatEasternClock(openStory.timeMs)}</p>
+            <button
+              type="button"
+              className="mt-2 min-h-11 rounded-md border border-line bg-raised px-3 text-[11px] text-ink"
+              onClick={() => setOpenStoryId(null)}
+            >
+              Close
+            </button>
+          </div>
+        );
+      })()}
 
       {tapReadout ? (
         <p

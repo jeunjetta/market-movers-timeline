@@ -56,7 +56,8 @@ import { chartCatalystMove } from '../lib/chart-catalyst';
 import { btcOverlayToggleVisible } from '../lib/chart-event-ticker';
 import { EventSidePanel } from './EventSidePanel';
 import { LedUpToList } from './LedUpToList';
-import { groupChartTickers } from '../lib/chart-group-tickers';
+import { groupChartTickers, groupTickersForChart } from '../lib/chart-group-tickers';
+import { storyFlags } from '../lib/chart-story-flags';
 import type { EventGroupMembership } from '../types/market-graph';
 
 export type TimelineOrientation = 'horizontal' | 'vertical';
@@ -131,6 +132,11 @@ export interface MarketTimelineProps {
    * The plotted `events` list can hide quiet members that still name a ticker.
    */
   groupTickerEvents?: readonly MarketEventNode[];
+  /**
+   * False while the landing auto-select is showing. Extra group series stay
+   * off the first load until the reader opens the event.
+   */
+  groupSeriesEnabled?: boolean;
 }
 
 export const MarketTimeline: React.FC<MarketTimelineProps> = ({
@@ -171,6 +177,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   homeResetCount = 0,
   eventGroups = [],
   groupTickerEvents,
+  groupSeriesEnabled = true,
 }) => {
   const [mountedClockMs] = useState(() => Date.now());
   const [localIndicators, setLocalIndicators] = useState<ChartIndicatorState>(EMPTY_CHART_INDICATORS);
@@ -184,7 +191,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   const overlayToggleVisible = btcOverlayToggleVisible(chartTicker);
   const [localOverlayBtcOn, setLocalOverlayBtcOn] = useState(overlayBtc);
   const overlayBtcOn = overlayBtcOnProp ?? localOverlayBtcOn;
-  const groupTickers = useMemo(
+  const groupedTickers = useMemo(
     () =>
       groupChartTickers({
         selectedEventId,
@@ -194,9 +201,41 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
       }),
     [selectedEventId, groupTickerEvents, events, eventGroups, chartTicker]
   );
+  const groupTickers = useMemo(
+    () =>
+      groupTickersForChart({
+        chartFollowsSelection: groupSeriesEnabled,
+        selectedEventId,
+        events: groupTickerEvents ?? events,
+        eventGroups,
+        primaryTicker: chartTicker,
+      }),
+    [groupSeriesEnabled, selectedEventId, groupTickerEvents, events, eventGroups, chartTicker]
+  );
+  const storyGroupMemberIds = useMemo(() => {
+    if (!selectedEventId) return [];
+    const ids = new Set<string>();
+    for (const group of eventGroups) {
+      if (!group.memberIds.includes(selectedEventId)) continue;
+      for (const id of group.memberIds) ids.add(id);
+    }
+    return [...ids];
+  }, [eventGroups, selectedEventId]);
+  const chartStoryFlags = useMemo(
+    () =>
+      storyFlags({
+        selectedEventId,
+        events: groupTickerEvents ?? events,
+        groupMemberIds: storyGroupMemberIds,
+        ledUpToIds: ledUpToEvents.map((event) => event.id),
+        nowMs: clockMs ?? mountedClockMs,
+      }),
+    [selectedEventId, groupTickerEvents, events, storyGroupMemberIds, ledUpToEvents, clockMs, mountedClockMs]
+  );
   const selectedEventWindow = useMemo(() => {
     const selected = events.find((event) => event.id === selectedEventId);
     if (!selected) return null;
+    if (!groupSeriesEnabled) return null;
     const group = eventGroups.find((item) => item.memberIds.includes(selected.id));
     if (!group) return null;
     const startMs =
@@ -207,7 +246,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
         ? groupEnd
         : (selected.endTimestampMs ?? null);
     return { startMs, endMs };
-  }, [events, selectedEventId, eventGroups]);
+  }, [events, selectedEventId, eventGroups, groupSeriesEnabled]);
   const setOverlayBtcOn = (next: boolean | ((on: boolean) => boolean)) => {
     const value = typeof next === 'function' ? next(overlayBtcOn) : next;
     if (onChangeOverlayBtcOn) onChangeOverlayBtcOn(value);
@@ -761,7 +800,20 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
             linkedCauseIds={linkedCauseIds}
             nowMs={pageClockMs}
             resetSignal={homeResetCount}
+            storyFlags={showKeyCallouts ? chartStoryFlags : []}
           />
+          {!groupSeriesEnabled && groupedTickers.length >= 2 && selectedEventId ? (
+            <div className="px-4 py-2">
+              <button
+                type="button"
+                data-testid="show-group-prices"
+                onClick={() => onSelectEvent(selectedEventId)}
+                className="min-h-11 rounded-md border border-brand-border bg-brand px-3 text-[12px] font-medium text-white"
+              >
+                Show the other prices
+              </button>
+            </div>
+          ) : null}
 
 
           {/* Contextual Notice Banner when viewing a Future/Scheduled Window beyond live BTC data */}

@@ -80,6 +80,21 @@ function cryptoFillTickers(events: readonly GroupTickerEvent[]): string[] {
 }
 
 /**
+ * Extra group series wait until the reader opens the event.
+ * Landing auto-select can land on a grouped mover without fetching those series.
+ */
+export function groupTickersForChart(input: {
+  chartFollowsSelection: boolean;
+  selectedEventId: string | null;
+  events: readonly GroupTickerEvent[];
+  eventGroups: readonly EventGroupMembership[];
+  primaryTicker: string;
+}): string[] {
+  if (!input.chartFollowsSelection) return [];
+  return groupChartTickers(input);
+}
+
+/**
  * Tickers to plot for the selected event's group.
  * Member `price_move` tickers come first. A group that already has a public
  * `-USD` member ticker then fills from other public `-USD` tickers already on

@@ -1151,6 +1151,7 @@ export default function App() {
                       homeResetCount={homeResetCount}
                       eventGroups={dataset.eventGroups ?? []}
                       groupTickerEvents={dataset.events}
+                      groupSeriesEnabled={chartFollowsSelection}
                     />
                   )}
                 </div>
@@ -1238,6 +1239,7 @@ export default function App() {
                       homeResetCount={homeResetCount}
                       eventGroups={dataset.eventGroups ?? []}
                       groupTickerEvents={dataset.events}
+                      groupSeriesEnabled={chartFollowsSelection}
                     />
                   )}
                 </div>

@@ -75,8 +75,13 @@ test('future events use a hollow marker and a future forecast shows Expected', a
   const y = Number(await forecastMarker.getAttribute('data-marker-y'));
   await tapAt(page, x, y);
   await expect(page).toHaveURL(/[?&]event=m-forecast-future(?:&|$)/);
-  await expect(timelineSection(page).getByTestId('price-chart-marker-label')).toContainText('Expected');
-  await expect(timelineSection(page).getByTestId('price-chart-marker-label')).toContainText(
+  const storyFlag = timelineSection(page).locator(
+    '[data-testid="price-chart-story-flag"][data-event-id="m-forecast-future"]'
+  );
+  await expect(storyFlag).toHaveAttribute('aria-label', /Expected/);
+  await storyFlag.click();
+  await expect(timelineSection(page).getByTestId('price-chart-story')).toContainText('Expected');
+  await expect(timelineSection(page).getByTestId('price-chart-story')).toContainText(
     'BTC close above the prior week high'
   );
 });

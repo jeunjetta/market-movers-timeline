@@ -1,0 +1,81 @@
+/**
+ * Story flags on the price chart (#196) and landing group-series deferral.
+ * Flags open on tap. Extra group series stay off the first load when the
+ * auto-selected landing event belongs to a group.
+ */
+
+import { expect, test as base, type Page } from './e2e-test';
+
+const test = base.extend<{ diagnostics: void }>({
+  diagnostics: [
+    async ({ page }, use) => {
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+      await use();
+      expect(pageErrors, `uncaught pageerror:\n${pageErrors.join('\n')}`).toEqual([]);
+    },
+    { auto: true },
+  ],
+});
+
+function chartCanvas(page: Page) {
+  return page.getByTestId('price-chart-canvas');
+}
+
+test('landing group selection does not fetch extra series until the reader opens it', async ({
+  page,
+}) => {
+  const extra: string[] = [];
+  page.on('request', (request) => {
+    const url = request.url();
+    if (!url.includes('/api/market/prices')) return;
+    if (url.includes('tickers=COIN') || url.includes('tickers=coin')) extra.push(url);
+  });
+  await page.goto('/');
+  await expect(chartCanvas(page)).toBeVisible();
+  await expect(chartCanvas(page)).toHaveAttribute('data-load-state', 'ready');
+  await expect(chartCanvas(page)).toHaveAttribute('data-group-tickers', '');
+  await expect(chartCanvas(page)).toHaveAttribute('data-scale-mode', 'price');
+  await expect(page.getByTestId('price-chart-legend')).toHaveCount(0);
+  expect(extra, extra.join('\n')).toEqual([]);
+
+  await page.getByTestId('show-group-prices').click();
+  await expect(chartCanvas(page)).toHaveAttribute('data-group-tickers', /COIN/);
+  await expect(page.getByTestId('price-chart-legend-COIN')).toBeVisible();
+});
+
+test('a grouped price story shows numbered flags and a colour legend, and tap opens the flag', async ({
+  page,
+}) => {
+  await page.goto('/?event=m-pair-hubg');
+  await expect(page.getByTestId('price-chart')).toBeVisible();
+  const flags = page.getByTestId('price-chart-story-flag');
+  await expect(flags).toHaveCount(2);
+  await expect(page.getByTestId('price-chart-story-legend')).toBeVisible();
+  await expect(page.getByTestId('price-chart-story-class-confirmed')).toBeVisible();
+  await expect(page.getByTestId('price-chart-story-class-refuted')).toBeVisible();
+  await expect(page.getByTestId('price-chart-story-class-confirmed')).toHaveAttribute(
+    'data-colour',
+    '#60A5FA'
+  );
+  await expect(page.getByTestId('price-chart-story-class-refuted')).toHaveAttribute(
+    'data-colour',
+    '#BE123C'
+  );
+
+  await flags.first().click();
+  const story = page.getByTestId('price-chart-story');
+  await expect(story).toBeVisible();
+  await expect(story).toContainText('Hub Group pair print');
+  await expect(story).toContainText(/E[SD]T/);
+  await expect(page).toHaveURL(/[?&]event=m-pair-hubg(?:&|$)/);
+});
+
+test('a narrow chart keeps story text off the plot until a flag is tapped', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto('/?event=m-pair-hubg');
+  await expect(page.getByTestId('price-chart-story-flag').first()).toBeVisible();
+  await expect(page.getByTestId('price-chart-story-callout')).toHaveCount(0);
+  await page.getByTestId('price-chart-story-legend').getByRole('button').first().click();
+  await expect(page.getByTestId('price-chart-story')).toBeVisible();
+});

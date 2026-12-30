@@ -14,7 +14,7 @@
 | #193 | [Change] create Dev and test db on motherduck | `enhancement` `needs-triage` | 2026-12-27 | 0 |
 | #192 | [Feature] a toggle button at the top right to change between light mode and dark mode | `enhancement` `needs-triage` | 2026-12-27 | 0 |
 | #191 | [Change] long initial load time while staring at a blank page | `enhancement` `needs-triage` | 2026-12-27 | 0 |
-| #190 | [Change] rearrange panels. Guide user journey | `enhancement` `needs-triage` | 2026-12-25 | 0 |
+| #190 | [Change] rearrange panels. Guide user journey | `enhancement` `needs-triage` | 2026-12-25 | 1 |
 | #188 | [Feature] manage data suggestions from external users and bots. Database clones as backup flies. | `enhancement` `needs-triage` | 2026-12-25 | 0 |
 | #187 | [Feature] Optimise website for bots and SEO (AEO) | `enhancement` `needs-triage` | 2026-12-25 | 0 |
 | #173 | Wishlist: hidden feedback mode, click any element to leave a note, for admin or tester users | — | 2026-12-23 | 0 |
@@ -275,7 +275,7 @@ None
 
 ## #190: [Change] rearrange panels. Guide user journey
 
-- **Created:** 2026-12-25T23:06:23Z by @jeunjetta | **Updated:** 2026-12-30T13:46:31Z
+- **Created:** 2026-12-25T23:06:23Z by @jeunjetta | **Updated:** 2026-12-30T13:49:14Z
 - **Labels:** enhancement, needs-triage
 
 ### What should change?
@@ -313,6 +313,20 @@ _No response_
 ### Which part?
 
 None
+
+### Comments
+
+**@jeunjetta** (2026-12-30 13:49 UTC):
+
+Sorry i didn't realise you were already working on this. I added these. Maybe save them to a new issue if you want to close this one
+Maybe look here for inspo + copy their prompts:
+
+[https://superdesign.dev/library?selected=animated-landing-page-one-product-that-travels-the-whole-page&category=style],
+[https://superdesign.dev/library?selected=neural-noir-interface-style&category=style]
+[https://superdesign.dev/library?selected=clean-fluid&category=style]
+[https://superdesign.dev/library?selected=tectonic-style&category=style]
+[https://superdesign.dev/library?selected=luxury&category=style]
+[https://superdesign.dev/library?selected=warm-industrial-gray-style&category=style]
 
 ---
 

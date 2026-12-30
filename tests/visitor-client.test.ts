@@ -59,6 +59,7 @@ describe('api auth helpers', () => {
     assert.equal(visitorWriteErrorMessage(401, 'Unauthorized'), 'Sign in to continue.');
     assert.equal(visitorWriteErrorMessage(403, 'Forbidden'), 'This action is limited to operator accounts.');
     assert.equal(visitorWriteErrorMessage(400, 'Both `title` and `date` are required.'), 'Both `title` and `date` are required.');
+    assert.equal(visitorWriteErrorMessage(429, 'RESOURCE_EXHAUSTED'), 'Research quota reached, try later.');
   });
 
   it('shows graph edits only for a signed-in visitor', () => {

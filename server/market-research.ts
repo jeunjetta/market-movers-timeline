@@ -12,6 +12,76 @@ import { normalizeCategory } from './seed-market-data.js';
 const VALID_DIRECTIONS = new Set<ImpactDirection>(['negative', 'positive', 'mixed']);
 const VALID_LINK_TYPES = new Set(['triggered', 'amplified', 'preceded', 'mitigated'] as const);
 
+/** Reader-facing copy when Gemini returns HTTP 429 / RESOURCE_EXHAUSTED. */
+export const RESEARCH_QUOTA_MESSAGE = 'Research quota reached, try later.';
+
+export class ResearchQuotaError extends Error {
+  readonly status = 429;
+
+  constructor() {
+    super(RESEARCH_QUOTA_MESSAGE);
+    this.name = 'ResearchQuotaError';
+  }
+}
+
+function readErrorStatus(value: unknown): number | null {
+  if (!value || typeof value !== 'object') return null;
+  const rec = value as { status?: unknown; statusCode?: unknown; code?: unknown };
+  for (const candidate of [rec.status, rec.statusCode, rec.code]) {
+    if (candidate === 429 || candidate === '429') return 429;
+    if (typeof candidate === 'number' && Number.isFinite(candidate)) return candidate;
+  }
+  return null;
+}
+
+function errorText(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  if (typeof err === 'string') return err;
+  if (
+    err &&
+    typeof err === 'object' &&
+    'message' in err &&
+    typeof (err as { message: unknown }).message === 'string'
+  ) {
+    return (err as { message: string }).message;
+  }
+  return '';
+}
+
+/** True when Gemini (or a wrapped cause) reports quota exhaustion. */
+export function isResearchQuotaError(err: unknown): boolean {
+  const seen = new Set<unknown>();
+  const visit = (value: unknown): boolean => {
+    if (value == null || seen.has(value)) return false;
+    if (typeof value === 'string') {
+      return /\b429\b/.test(value) || /RESOURCE_EXHAUSTED/i.test(value);
+    }
+    if (typeof value !== 'object') return false;
+    seen.add(value);
+    if (value instanceof ResearchQuotaError) return true;
+    if (readErrorStatus(value) === 429) return true;
+    const rec = value as { message?: unknown; error?: unknown; cause?: unknown; status?: unknown };
+    if (rec.status === 'RESOURCE_EXHAUSTED') return true;
+    if (typeof rec.message === 'string' && visit(rec.message)) return true;
+    if (rec.error !== undefined && visit(rec.error)) return true;
+    if (rec.cause !== undefined && visit(rec.cause)) return true;
+    return false;
+  };
+  return visit(err);
+}
+
+export function researchHttpFailure(err: unknown): { status: number; error: string } {
+  if (isResearchQuotaError(err)) {
+    return { status: 429, error: RESEARCH_QUOTA_MESSAGE };
+  }
+  const message = errorText(err) || 'Online market research failed.';
+  const status =
+    message.includes('API key') || message.includes('403') || message.includes('PERMISSION_DENIED')
+      ? 403
+      : 500;
+  return { status, error: message };
+}
+
 function createGeminiClient(apiKey: string): GoogleGenAI {
   return new GoogleGenAI({
     apiKey,
@@ -27,7 +97,13 @@ export function extractGroundingSources(response: unknown): EventSourceRef[] {
   const sources: EventSourceRef[] = [];
   const seen = new Set<string>();
 
-  const candidates = (response as { candidates?: Array<{ groundingMetadata?: { groundingChunks?: Array<{ web?: { uri?: string; title?: string } }> } }> })?.candidates;
+  const candidates = (
+    response as {
+      candidates?: Array<{
+        groundingMetadata?: { groundingChunks?: Array<{ web?: { uri?: string; title?: string } }> };
+      }>;
+    }
+  )?.candidates;
   const chunks = candidates?.[0]?.groundingMetadata?.groundingChunks;
   if (!Array.isArray(chunks)) return sources;
 
@@ -41,7 +117,10 @@ export function extractGroundingSources(response: unknown): EventSourceRef[] {
   return sources.slice(0, 8);
 }
 
-export function extractResearchJsonBlock(text: string): { cleanProse: string; parsed: unknown | null } {
+export function extractResearchJsonBlock(text: string): {
+  cleanProse: string;
+  parsed: unknown | null;
+} {
   const fencedMatch = text.match(/```json\s*([\s\S]*?)```/i);
   if (fencedMatch && fencedMatch[1]) {
     const cleanProse = text.replace(fencedMatch[0], '').trim();
@@ -96,7 +175,9 @@ export function sanitizeResearchCandidates(
     const severity = normalizeSeverity(rec.severity ?? 3);
 
     const btcPriceAtTime =
-      typeof rec.btcPriceAtTime === 'number' && Number.isFinite(rec.btcPriceAtTime) && rec.btcPriceAtTime > 0
+      typeof rec.btcPriceAtTime === 'number' &&
+      Number.isFinite(rec.btcPriceAtTime) &&
+      rec.btcPriceAtTime > 0
         ? Math.round(rec.btcPriceAtTime)
         : null;
     const btcMove1hPct =
@@ -109,7 +190,10 @@ export function sanitizeResearchCandidates(
         : null;
 
     const entities = Array.isArray(rec.entities)
-      ? rec.entities.map((e) => String(e).trim()).filter(Boolean).slice(0, 6)
+      ? rec.entities
+          .map((e) => String(e).trim())
+          .filter(Boolean)
+          .slice(0, 6)
       : [];
 
     const rawLinks = Array.isArray(rec.suggestedLinks) ? rec.suggestedLinks : [];
@@ -132,14 +216,18 @@ export function sanitizeResearchCandidates(
         targetTitle: targetEvent.shortLabel,
         direction,
         type: linkType,
-        reason: String(lr.reason ?? 'Related causal sequence').trim().slice(0, 140),
+        reason: String(lr.reason ?? 'Related causal sequence')
+          .trim()
+          .slice(0, 140),
       });
     }
 
     const clippedTitle = title.slice(0, 110);
     result.push({
       title: clippedTitle,
-      shortLabel: String(rec.shortLabel ?? clippedTitle).trim().slice(0, 38),
+      shortLabel: String(rec.shortLabel ?? clippedTitle)
+        .trim()
+        .slice(0, 38),
       date: dateRaw.slice(0, 10),
       category,
       impactDirection,
@@ -147,10 +235,14 @@ export function sanitizeResearchCandidates(
       btcPriceAtTime,
       btcMove1hPct,
       btcMove24hPct,
-      summary: String(rec.summary ?? '').trim().slice(0, 400) || clippedTitle,
+      summary:
+        String(rec.summary ?? '')
+          .trim()
+          .slice(0, 400) || clippedTitle,
       perceivedImpactPathway:
-        String(rec.perceivedImpactPathway ?? rec.whoBenefits ?? '').trim().slice(0, 240) ||
-        'Market participants positioned for the shift in liquidity or policy.',
+        String(rec.perceivedImpactPathway ?? rec.whoBenefits ?? '')
+          .trim()
+          .slice(0, 240) || 'Market participants positioned for the shift in liquidity or policy.',
       entities,
       suggestedLinks,
     });
@@ -172,9 +264,7 @@ export async function researchMarketEventOnline(
 
   const ai = createGeminiClient(apiKey);
   // Provide top 40 high-severity / recent events as linkable anchors
-  const anchorEvents = [...existingEvents]
-    .filter((e) => e.severity === 'high')
-    .slice(-40);
+  const anchorEvents = [...existingEvents].filter((e) => e.severity === 'high').slice(-40);
   const existingCatalog = anchorEvents
     .map((e) => `- ${e.id} | ${e.date} | ${e.shortLabel} (${e.category})`)
     .join('\n');
@@ -221,13 +311,21 @@ Instructions:
 \`\`\`
 If BTC price or % moves are unknown, set them to null.`;
 
-  const response = await ai.models.generateContent({
-    model: 'gemini-4-hydrogen',
-    contents: prompt,
-    config: {
-      tools: [{ googleSearch: {} }],
-    },
-  });
+  let response;
+  try {
+    response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+      config: {
+        tools: [{ googleSearch: {} }],
+      },
+    });
+  } catch (err) {
+    if (isResearchQuotaError(err)) {
+      throw new ResearchQuotaError();
+    }
+    throw err;
+  }
 
   const rawText = (response.text ?? '').trim();
   if (!rawText) {

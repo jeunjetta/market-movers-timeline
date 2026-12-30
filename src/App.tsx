@@ -160,6 +160,13 @@ export default function App() {
   );
   // Once the reader explicitly returns home or clears selection, SSE refreshes stay unselected.
   const selectionClearedRef = useRef(false);
+  // Plain `/` keeps recomputing the latest past event until the reader picks a row.
+  // A `?event=` deep link is frozen in deepLinkEventId and ends this immediately.
+  const landingSelectionPendingRef = useRef(
+    typeof window === 'undefined' ? false : readSelectedEventId(window.location.search) === null
+  );
+  const deepLinkEventIdRef = useRef(deepLinkEventId);
+  deepLinkEventIdRef.current = deepLinkEventId;
   const [homeResetCount, setHomeResetCount] = useState(0);
   // Landing auto-select and search auto-select must not move the chart.
   // A reader click, catalyst click, or ?event= deep link does.
@@ -192,8 +199,14 @@ export default function App() {
       setDataset(json);
       if (json.meta) setMeta(json.meta);
       const eventIds = new Set(json.events.map((e) => e.id));
-      const fromUrl =
-        typeof window === 'undefined' ? null : readSelectedEventId(window.location.search);
+      // While the landing pick is pending, honour only the original `?event=`.
+      // Auto-select later writes `?event=` for the cached row; that must not
+      // freeze the reader on the stale landing event after fresh data arrives.
+      const fromUrl = landingSelectionPendingRef.current
+        ? deepLinkEventIdRef.current
+        : typeof window === 'undefined'
+          ? null
+          : readSelectedEventId(window.location.search);
       const fallbackId = pickDefaultEventId(json);
       setSelectedEventId((prev) =>
         resolveSelectedEventOnDatasetUpdate({
@@ -202,6 +215,7 @@ export default function App() {
           eventIds,
           selectionClearedByUser: selectionClearedRef.current,
           defaultEventId: fallbackId,
+          landingSelectionPending: landingSelectionPendingRef.current,
         })
       );
     },
@@ -272,6 +286,7 @@ export default function App() {
     (id: string) => {
       historyPushRef.current = true;
       selectionClearedRef.current = false;
+      landingSelectionPendingRef.current = false;
       setRestoredTicker(null);
       setSelectedEventId(id);
       setChartFollowsSelection(true);
@@ -287,6 +302,7 @@ export default function App() {
     // Auto-selecting a substring match must not chart that event's ticker.
     // "NET" matches "networks" and "SOL" matches "sold"; those rows are often BTC.
     selectionClearedRef.current = false;
+    landingSelectionPendingRef.current = false;
     setSelectedEventId(id);
     setSelectedEntityName(null);
     setSelectedDate(null);
@@ -335,6 +351,7 @@ export default function App() {
     if (!dataset) return;
     historyPushRef.current = true;
     selectionClearedRef.current = false;
+    landingSelectionPendingRef.current = false;
     setRestoredTicker(null);
     const id = pickDefaultEventId(dataset);
     setSelectedEventId(id);
@@ -370,6 +387,7 @@ export default function App() {
   const handleClearSelection = useCallback(() => {
     historyPushRef.current = true;
     selectionClearedRef.current = true;
+    landingSelectionPendingRef.current = false;
     setSelectedEventId(null);
     setChartFollowsSelection(false);
   }, []);
@@ -618,6 +636,7 @@ export default function App() {
         ? knownChartTicker(url.ticker, assetOptionsRef.current)
         : null;
       selectionClearedRef.current = url.eventId === null;
+      landingSelectionPendingRef.current = false;
       setChartV2(isChartV2Search(window.location.search));
       setSelectedEventId(url.eventId);
       setDeepLinkEventId(url.eventId);
@@ -650,6 +669,7 @@ export default function App() {
     event.preventDefault();
     const next = createHomeResetState();
     selectionClearedRef.current = true;
+    landingSelectionPendingRef.current = false;
     historyPushRef.current = false;
     setChartV2(false);
     setView(next.view);

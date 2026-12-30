@@ -1,6 +1,7 @@
 import { UserButton, useAuth, useClerk, useUser } from '@clerk/react';
 import { useEffect, useState } from 'react';
-import { isClerkActive, setApiTokenProvider } from '../lib/api-auth';
+import { setApiTokenProvider } from '../lib/api-auth';
+import { ClerkPortal, useClerkPublishableKey } from '../lib/clerk-boundary';
 import {
   buildCommentSignInRequest,
   buildSignUpReturnRequest,
@@ -32,19 +33,29 @@ function headerPreviewMode(): 'signed-in' | 'signed-out' | null {
  * The preferences row is the place a future email-alert toggle can be added; v1 does not render one.
  */
 export function VisitorAuthControls() {
-  if (!isClerkActive()) {
+  const publishableKey = useClerkPublishableKey();
+  if (!publishableKey) {
     const preview = headerPreviewMode();
     if (preview === 'signed-in') return <SignedInHeaderPreview />;
     if (preview === 'signed-out') return <SignedOutHeaderPreview />;
     return null;
   }
-  return <ClerkBoundAuthControls />;
+  return (
+    <ClerkPortal id="visitor-auth">
+      <ClerkBoundAuthControls />
+    </ClerkPortal>
+  );
 }
 
 /** Reports whether the causal-link form and trash icons should render. */
 export function VisitorMutationBridge({ onChange }: { onChange: (allowed: boolean) => void }) {
-  if (!isClerkActive()) return null;
-  return <VisitorMutationBridgeInner onChange={onChange} />;
+  const publishableKey = useClerkPublishableKey();
+  if (!publishableKey) return null;
+  return (
+    <ClerkPortal id="visitor-mutation-bridge">
+      <VisitorMutationBridgeInner onChange={onChange} />
+    </ClerkPortal>
+  );
 }
 
 function VisitorMutationBridgeInner({ onChange }: { onChange: (allowed: boolean) => void }) {

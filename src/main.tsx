@@ -2,13 +2,13 @@ import { ClerkProvider } from '@clerk/react';
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
-import { WorkspaceLoadingShell } from './components/WorkspaceLoadingShell';
 import { markClerkActive, readClerkPublishableKey } from './lib/api-auth';
+import { ClerkPortalHost, ClerkPublishableKeyContext } from './lib/clerk-boundary';
 import { CHROME_PALETTE } from './lib/chrome-palette';
 import { startMarketGraphPrefetch } from './lib/initial-load';
 import './index.css';
 
-// Start loading the public timeline immediately in parallel with /api/auth/config.
+// Start loading the coarse public timeline immediately, in parallel with JS parse.
 startMarketGraphPrefetch();
 
 const bakedKey = readClerkPublishableKey(
@@ -34,7 +34,6 @@ const clerkAppearance = {
 
 function Root() {
   const [publishableKey, setPublishableKey] = useState(bakedKey);
-  const [ready, setReady] = useState(bakedKey.length > 0);
 
   useEffect(() => {
     if (bakedKey) return;
@@ -50,7 +49,6 @@ function Root() {
       })
       .finally(() => {
         window.clearTimeout(timer);
-        setReady(true);
       });
     return () => {
       window.clearTimeout(timer);
@@ -58,16 +56,17 @@ function Root() {
     };
   }, []);
 
-  if (!ready) return <WorkspaceLoadingShell fullPage />;
-  if (!publishableKey) {
-    markClerkActive(false);
-    return <App />;
-  }
-  markClerkActive(true);
+  // App stays mounted. Clerk islands portal into App once the key is known.
+  markClerkActive(Boolean(publishableKey));
   return (
-    <ClerkProvider publishableKey={publishableKey} appearance={clerkAppearance}>
+    <ClerkPublishableKeyContext.Provider value={publishableKey}>
       <App />
-    </ClerkProvider>
+      {publishableKey ? (
+        <ClerkProvider publishableKey={publishableKey} appearance={clerkAppearance}>
+          <ClerkPortalHost />
+        </ClerkProvider>
+      ) : null}
+    </ClerkPublishableKeyContext.Provider>
   );
 }
 

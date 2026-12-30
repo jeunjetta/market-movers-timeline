@@ -119,6 +119,49 @@ describe('home reset (#194)', () => {
     );
   });
 
+  it('recomputes the plain / landing pick when a newer past event arrives before the reader chooses', () => {
+    const eventIds = new Set(['mov-a', 'mov-b']);
+
+    // Cached first paint selected A. Fresh data now names B as the latest past event.
+    assert.equal(
+      resolveSelectedEventOnDatasetUpdate({
+        previousEventId: 'mov-a',
+        urlEventId: null,
+        eventIds,
+        selectionClearedByUser: false,
+        defaultEventId: 'mov-b',
+        landingSelectionPending: true,
+      }),
+      'mov-b'
+    );
+
+    // A ?event= deep link still wins over the recomputed landing pick.
+    assert.equal(
+      resolveSelectedEventOnDatasetUpdate({
+        previousEventId: 'mov-a',
+        urlEventId: 'mov-a',
+        eventIds,
+        selectionClearedByUser: false,
+        defaultEventId: 'mov-b',
+        landingSelectionPending: true,
+      }),
+      'mov-a'
+    );
+
+    // After the reader picks a row, later refreshes keep that choice.
+    assert.equal(
+      resolveSelectedEventOnDatasetUpdate({
+        previousEventId: 'mov-a',
+        urlEventId: null,
+        eventIds,
+        selectionClearedByUser: false,
+        defaultEventId: 'mov-b',
+        landingSelectionPending: false,
+      }),
+      'mov-a'
+    );
+  });
+
   it('intercepts only unmodified primary clicks on the brand home link', () => {
     assert.equal(
       isPlainPrimaryClick({

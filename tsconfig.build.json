@@ -1,0 +1,20 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "server/**/*.ts",
+    "server.ts",
+    "scripts/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist",
+    "tests",
+    "playwright.config.ts",
+    "playwright.clerk.config.ts",
+    "**/*.test.ts",
+    "scripts/run-clerk-e2e.ts",
+    "scripts/clerk-e2e-keys.ts"
+  ]
+}

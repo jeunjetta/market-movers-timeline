@@ -53,16 +53,16 @@ Local runs, AI Studio previews, and CI never connect to production MotherDuck (`
 ## Build and test
 
 ```bash
-npm run typecheck
+npm run typecheck    # production sources, Playwright configs, and tests
 npm run lint
 npm test             # unit suite
 npm run test:coverage
 npm run test:e2e     # Playwright tablet/mobile UI
-npm run build        # typecheck + client build into dist/
+npm run build        # production typecheck + client build into dist/
 npm start            # serve the production build
 ```
 
-`npm run test:coverage` is what CI runs, and it fails below 90% lines, 80% branches, or 88% functions on `server/**` and `src/lib/**`. CI also runs Playwright (`verify` and `e2e` jobs).
+`npm run test:coverage` is what CI runs, and it fails below 90% lines, 80% branches, or 88% functions on `server/**` and `src/lib/**`. CI also runs Playwright (`verify` and `e2e` jobs) and `docker build .`.
 
 ## Environment variables
 

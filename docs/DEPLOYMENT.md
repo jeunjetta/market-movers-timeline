@@ -3,7 +3,7 @@
 **Canonical Repository:** `https://github.com/jeunjetta/market-movers-timeline`
 
 ## GitHub as Source of Truth (AI Studio + Bot PRs + Cloud Run)
-1. **Branch & PR Flow:** Keep `main` protected and always merge changes (human edits, AI Studio syncs, or Grok bot PRs) via Pull Request. `.github/workflows/ci.yml` automatically runs `npm run typecheck`, `npm run lint`, `npm run test:coverage`, and `npm run build` on every PR and on pushes to `main`.
+1. **Branch & PR Flow:** Keep `main` protected and always merge changes (human edits, AI Studio syncs, or Grok bot PRs) via Pull Request. `.github/workflows/ci.yml` automatically runs `npm run typecheck`, `npm run lint`, `npm run test:coverage`, `npm run build`, Playwright, and `docker build .` on every PR and on pushes to `main`.
 2. **Syncing AI Studio → GitHub:** After editing in AI Studio, use AI Studio's top-bar **GitHub Sync / Push** button to commit workspace changes to `jeunjetta/market-movers-timeline` (the sandbox shell itself does not hold your GitHub token).
 3. **Syncing GitHub → Cloud Run (Automated via `cloudbuild.yaml` — Canonical Prod Deploy Path):** Production deploys go exclusively through GitHub PRs → `main` → Cloud Build (`/cloudbuild.yaml`) → Cloud Run `marketmoverstimeline` in `asia-southeast1` (do **not** use AI Studio Publish for live production). `ENVIRONMENT=prod` is configured on Cloud Run `marketmoverstimeline` so production connects to MotherDuck `market-movers-db` (see ADR-025 / #193). If `K_SERVICE` is set and `ENVIRONMENT` is unset, the server logs a clear error and exits non-zero.
 4. **Pulling Bot PRs back into AI Studio:** After merging a Grok bot PR on GitHub, pull/sync from GitHub in AI Studio before making new edits here so both stay in lockstep.

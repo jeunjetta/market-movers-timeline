@@ -74,3 +74,31 @@ test('three group tickers share a percent axis and keep SMA available', async ({
     await expect(sma).toHaveAttribute('aria-pressed', 'true');
   }
 });
+
+test('hiding the second series keeps the third line colour on its legend chip', async ({ page }) => {
+  await openEvent(page, 'm-trio-btc');
+  const canvas = chartCanvas(page);
+  await expect(canvas).toHaveAttribute('data-scale-mode', 'percent');
+  const sol = page.getByTestId('price-chart-legend-SOL-USD');
+  await expect(sol).toBeVisible();
+  const solColour = await sol.getAttribute('data-colour');
+  expect(solColour).toBeTruthy();
+  await expect(canvas).toHaveAttribute('data-series-colours', new RegExp(`SOL-USD:${solColour}`));
+  await page.getByTestId('price-chart-legend-ETH-USD').click();
+  await expect(page.getByTestId('price-chart-legend-ETH-USD')).toHaveAttribute('aria-pressed', 'false');
+  await expect(sol).toHaveAttribute('data-colour', solColour!);
+  await expect(canvas).toHaveAttribute('data-series-colours', new RegExp(`SOL-USD:${solColour}`));
+  await expect(canvas).not.toHaveAttribute('data-series-colours', /ETH-USD:/);
+});
+
+test('a marker tap on a group chart reads the series and keeps the selected event', async ({ page }) => {
+  await openEvent(page, 'm-trio-btc');
+  await expect(chartCanvas(page)).toHaveAttribute('data-scale-mode', 'percent');
+  const marker = page.locator('[data-testid="price-chart-marker"], [data-testid="price-chart-cluster"]').first();
+  await expect(marker).toBeVisible();
+  await marker.click();
+  const option = page.getByTestId('price-chart-cluster-option').first();
+  if (await option.isVisible()) await option.click();
+  await expect(page.getByTestId('price-chart-tap-readout')).toBeVisible();
+  await expect(page).toHaveURL(/[?&]event=m-trio-btc(?:&|$)/);
+});

@@ -17,17 +17,17 @@ export interface GroupTickerEvent {
   priceMoves?: readonly Pick<EventPriceMove, 'ticker'>[];
 }
 
-/** Distinct data colours that read on the dark plot. Orange and yellow stay unused. */
+/** Distinct data colours that read on the dark plot. Green, red, orange, and yellow stay unused so a line does not read as a buy or a sell. */
 export const GROUP_SERIES_COLOURS: readonly string[] = Object.freeze([
   '#60A5FA',
-  '#2DD4BF',
-  '#F472B6',
   '#A78BFA',
-  '#34D399',
-  '#FB7185',
+  '#F472B6',
   '#38BDF8',
   '#C084FC',
-  '#4ADE80',
+  '#94A3B8',
+  '#818CF8',
+  '#E879F9',
+  '#CBD5E1',
   '#F3F6FA',
 ]);
 

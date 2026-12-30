@@ -542,17 +542,25 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   const seriesCount = 1 + plottedOverlays.length;
   const scaleMode = chartScaleMode(seriesCount, groupMode);
   const indexed = scaleMode === 'percent' || (!groupMode && shouldIndexOverlay(seriesCount));
+  const overlayColour = (overlayTicker: string) => {
+    const index = plottedOverlays.findIndex((overlay) => overlay.ticker === overlayTicker);
+    return groupSeriesColour(index + 1);
+  };
   const showGroupTapReadout = (timeMs: number) => {
     if (!groupMode) return;
     const rows = [
-      {
-        ticker,
-        colour: groupSeriesColour(0),
-        label: formatTapValue(closeAtOrBefore(selected.bars, timeMs), indexed, selected.bars, windowMinMs),
-      },
-      ...visibleOverlays.map((overlay, index) => ({
+      ...(hiddenTickers.has(ticker)
+        ? []
+        : [
+            {
+              ticker,
+              colour: groupSeriesColour(0),
+              label: formatTapValue(closeAtOrBefore(selected.bars, timeMs), indexed, selected.bars, windowMinMs),
+            },
+          ]),
+      ...visibleOverlays.map((overlay) => ({
         ticker: overlay.ticker,
-        colour: groupSeriesColour(index + 1),
+        colour: overlayColour(overlay.ticker),
         label: formatTapValue(closeAtOrBefore(overlay.bars, timeMs), indexed, overlay.bars, windowMinMs),
       })),
     ];
@@ -892,7 +900,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
         }
         visibleOverlays.forEach((overlay, index) => {
           if (cancelled || chartRef.current !== chart) return;
-          const colour = groupMode ? groupSeriesColour(index + 1) : index === 0 ? TEAL : CHROME_PALETTE.muted;
+          const colour = groupMode ? overlayColour(overlay.ticker) : index === 0 ? TEAL : CHROME_PALETTE.muted;
           const line = chart.addSeries(lib.LineSeries, {
             color: colour,
             lineWidth: 2,
@@ -1425,6 +1433,14 @@ export const PriceChart: React.FC<PriceChartProps> = ({
         data-scale-mode={scaleMode}
         data-series-count={String(seriesCount)}
         data-group-tickers={groupMode ? groupTickers.join(',') : ''}
+        data-series-colours={
+          groupMode
+            ? [
+                ...(hiddenTickers.has(ticker) ? [] : [`${ticker}:${groupSeriesColour(0)}`]),
+                ...visibleOverlays.map((overlay) => `${overlay.ticker}:${overlayColour(overlay.ticker)}`),
+              ].join(',')
+            : ''
+        }
         data-overlay={plottedOverlays[0]?.ticker ?? ''}
         data-main-pct={mainPercent.length > 0 ? String(mainPercent[mainPercent.length - 1]!.value) : ''}
         data-overlay-pct={overlayPercent.length > 0 ? String(overlayPercent[overlayPercent.length - 1]!.value) : ''}
@@ -1576,6 +1592,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
             if (event.detail === 0) {
               const timeMs = markerTimeMs(openCluster ?? fallbackId);
               if (timeMs != null) showGroupTapReadout(timeMs);
+              if (groupMode) return;
               if (openCluster) setOpenClusterId(openCluster);
               else onSelectEvent(fallbackId);
               return;
@@ -1587,6 +1604,11 @@ export const PriceChart: React.FC<PriceChartProps> = ({
               canvasRef.current?.parentElement ??
               null;
             if (!host) {
+              if (groupMode) {
+                const timeMs = markerTimeMs(openCluster ?? fallbackId);
+                if (timeMs != null) showGroupTapReadout(timeMs);
+                return;
+              }
               if (openCluster) setOpenClusterId(openCluster);
               else onSelectEvent(fallbackId);
               return;
@@ -1613,6 +1635,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
             // Marker hit boxes sit on the plotted line. A phone tap there still
             // has to read each series, including when the tap opens a cluster.
             if (timeMs != null) showGroupTapReadout(timeMs);
+            if (groupMode) return;
             if (nearest && groups.some((cluster) => cluster.id === nearest)) {
               setOpenClusterId(nearest);
               return;
@@ -1698,6 +1721,10 @@ export const PriceChart: React.FC<PriceChartProps> = ({
                             className="flex min-h-11 w-full flex-col items-start rounded px-2 py-1 text-left text-[11px] text-ink hover:bg-raised"
                             onClick={() => {
                               setOpenClusterId(null);
+                              if (groupMode) {
+                                showGroupTapReadout(member.timeMs);
+                                return;
+                              }
                               onSelectEvent(member.eventId);
                             }}
                           >
@@ -1799,6 +1826,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
                 type="button"
                 aria-pressed={!hidden}
                 data-testid={`price-chart-legend-${item.ticker}`}
+                data-colour={item.colour}
                 onClick={() => {
                   setHiddenTickers((prev) => {
                     const next = new Set(prev);

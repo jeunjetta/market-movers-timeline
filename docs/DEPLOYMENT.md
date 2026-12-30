@@ -14,7 +14,7 @@ Choose the workflow based on whether you are **only updating market data** or **
 
 | What Changed? | Rebuild / Redeploy Needed? | Recommended Path |
 | --- | --- | --- |
-| New daily rows in the public v3 spreadsheet | **No** code rebuild; run `reset:v3` after Karin says go | **Path A1: v3 sheet reload** |
+| New daily rows in the public v3 spreadsheet | **No** code rebuild; run `sync:v3` or `reset:v3` after Karin says go | **Path A1: v3 sheet reload** |
 | Adding 1–5 events or researching breaking news | **No** (queued for review) | **Path A2: In-App Add / Research** |
 | Replacing the bundled master spreadsheet permanently on Cloud Run | **Yes** (bakes updated file into image) | **Path A3: Bundled Seed Update** |
 | Any UI, chart, server, or logic change (`.ts`/`.tsx`/`.css`) | **Yes** | **Path B: Code Update Deployment** |
@@ -57,6 +57,19 @@ npm run reset:v3 -- --dir <folder> --pending-csv pending.csv --no-price-bars
 
 # Production MotherDuck. Only after Karin says go. MOTHERDUCK_TOKEN must already be in the environment.
 env -u DUCKDB_PATH npm run reset:v3 -- --sheet-id <SHEET_ID> --db md:market-movers-db --i-really-mean-prod
+```
+
+### Option A7 — v3 incremental sheet sync (`npm run sync:v3`)
+
+Upserts new or changed rows from the same seven public tabs as `reset:v3` into an existing v3 database. Parsing, the privacy guard, and blank-row skip are shared with the reset loader. Unchanged rows stay untouched. `staging=delete` rows are soft-retired and touching edges are marked `delete`. The command never drops or recreates tables and never writes `price_bars` or `pending_submissions`. `--dry-run` prints per-table inserted / updated / unchanged / retired / skipped-blank counts without writing. A failed write rolls back. Default `--db` is `DUCKDB_PATH`, otherwise `:memory:`. MotherDuck requires `--i-really-mean-prod`. Do not run a production sync until Karin says go.
+
+```bash
+npm run sync:v3 -- --dir <folder> --dry-run
+npm run sync:v3 -- --sheet-id <SHEET_ID> --dry-run
+npm run sync:v3 -- --dir <folder> --db ./data/market_movers.duckdb
+
+# Production MotherDuck. Only after Karin says go. MOTHERDUCK_TOKEN must already be in the environment.
+env -u DUCKDB_PATH npm run sync:v3 -- --sheet-id <SHEET_ID> --db md:market-movers-db --i-really-mean-prod
 ```
 
 ### Option A6 — stored daily BTC-USD bar backfill (`npm run backfill:bars`)

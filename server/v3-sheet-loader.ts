@@ -230,7 +230,7 @@ interface EdgeRow extends AuditFields {
   sheetRow: number;
 }
 
-interface ParsedBatch {
+export interface ParsedBatch {
   actors: ActorRow[];
   movers: MoverRow[];
   eventGroups: EventGroupRow[];
@@ -1707,7 +1707,7 @@ export async function fetchV3SheetTabs(
   return tabs;
 }
 
-function csvTabsToData(tabs: Partial<Record<string, string>>): V3TabData {
+export function v3CsvTabsToData(tabs: Partial<Record<string, string>>): V3TabData {
   const data: V3TabData & Record<string, Record<string, unknown>[]> = {};
   for (const [tab, csv] of Object.entries(tabs)) {
     if (csv === undefined) continue;
@@ -1798,7 +1798,7 @@ export async function loadV3Sheet(
     if (!sheetId) throw new SheetInputError('Provide sheetId or tabs');
     tabs = await fetchV3SheetTabs(sheetId, input.fetchImpl);
   }
-  return loadV3Tabs(conn, csvTabsToData(tabs), { dryRun: input.dryRun === true, loadedAt: input.loadedAt });
+  return loadV3Tabs(conn, v3CsvTabsToData(tabs), { dryRun: input.dryRun === true, loadedAt: input.loadedAt });
 }
 
 function assertNodeType(nodeType: string): asserts nodeType is V3NodeType {

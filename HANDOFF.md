@@ -23,7 +23,7 @@ The live 16 Dec 2026 BTC dip (`mov-20261216-btc-dips-42450-lowest-since-5-dec`) 
 - Chart header: ticker search, BTC overlay toggle, SMA 50, EMA 20, SMA 200, and a volume histogram in a pane below price. SMA 50 needs 50 daily bars, EMA 20 needs 20, SMA 200 needs 200. Volume uses real Coinbase/Yahoo candle volume. The Volume toggle is hidden when every loaded bar has null or zero volume. SMA and EMA stay drawn when the BTC overlay is on, rebased to the same percent axis as the primary series. Indicator availability follows the primary series daily bars and stays put when the BTC overlay toggles. The URL stores `ticker`, `indicators`, `overlay`, Filters `range` when it is not `all`, and `?event=`. Back/forward restore that view. Unresolved search keystrokes do not enter history, and an unknown URL ticker falls back to the default series. Landing auto-select `replaceState`s the chart ticker, including BTC-USD, so Back from a search restores the original landing series. A history ticker with no bars falls back to the event ticker or BTC-USD. Filters Asset still overrides a followed `?event=` ticker.
 - Event list: #178 is merged and live (build `00080-vkt`). A resizable side panel lists compact one-line rows (US Eastern time · ticker · short text). The panel width is remembered across reloads. A narrow screen uses a collapsible bottom sheet. A chart tap selects the nearest dot from the pointer-up point. Dots closer than about 3px render as a cluster chip. A non-empty search plots matching markers. The event detail panel still shows long text, sources, verification, and comments. A reader selection also lists earlier causes under **Led up to this**. Future events on the plot use a hollow marker; a future forecast adds Expected. A future start plots whatever its severity. A `?event=` deep link plots and selects that event even when Key Movers would hide it as a quiet row.
 - Public routes: `GET /api/market/graph`, `GET /api/market/stream`, `GET /api/health`, `GET /api/v3/movers`, `/api/v3/event-groups`, `/api/v3/edges`, `/api/v3/sources`, `/api/v3/price-moves`, `/api/v3/verified`, `/api/v3/movers/:id/verification`, `GET /api/market/prices`, `GET /api/market/tickers`.
-- `GET /api/v2/movers` and `POST /api/v2/import` return HTTP 404. Operator JSON writes (`/api/market/import`, sync, reset) are gone. Sheet reloads use `npm run reset:v3`.
+- `GET /api/v2/movers` and `POST /api/v2/import` return HTTP 404. Operator JSON writes (`/api/market/import`, sync, reset) are gone. Full sheet rebuilds use `npm run reset:v3`. Incremental sheet upserts use `npm run sync:v3`.
 
 Sources are keyed by sheet id. Duplicate URLs are allowed (#175). `db/schema-v3.sql` no longer marks `sources.url` UNIQUE. Production still has the previous unique-URL rows until the next `reset:v3`. This handoff does not reload production.
 
@@ -49,6 +49,22 @@ env -u DUCKDB_PATH npm run reset:v3 -- --sheet-id <SHEET_ID> --db md:market-move
 ```
 
 `--sheet-id` may be omitted when `V2_SHEET_ID` is set. MotherDuck targets (`md:…` or `motherduck:…`) are refused unless `--i-really-mean-prod` is passed. The token is read only from `MOTHERDUCK_TOKEN` and is never printed. The MotherDuck path clones prod to a timestamped backup, builds and validates a local DuckDB file, copies that file into a temp MotherDuck database, swaps only after checks pass, and restores prod from the backup if any step fails. `price_bars` (including `volume`) and `pending_submissions` still come from the current prod DB. A non-null stored volume is never overwritten with null or 0. Blank sheet rows are skipped and the skip count is printed on both a real run and `--dry-run`. The backup database is kept; its name is printed. Full runbook: `docs/DEPLOYMENT.md` Option A5.
+
+## Incremental sheet sync
+
+`npm run sync:v3` uses the same sheet source, parsing, privacy guard, and blank-row skip as `reset:v3`. It upserts only new or changed rows matched by sheet id, leaves unchanged rows untouched, and never drops or recreates tables. `price_bars` (including `volume`) and `pending_submissions` are not written. Rows marked `staging=delete` are soft-retired; touching edges are also marked `delete` so they are not public. Each table prints inserted / updated / unchanged / retired / skipped-blank. `--dry-run` reports those counts without writing. A failed write rolls back. Default `--db` is `DUCKDB_PATH`, otherwise `:memory:`. MotherDuck still requires `--i-really-mean-prod`. Local and CI never open prod from `MOTHERDUCK_TOKEN` alone (#135). Do not run a production sync until Karin says go.
+
+```bash
+# Preview incremental changes. Writes nothing.
+npm run sync:v3 -- --dir <folder> --dry-run
+npm run sync:v3 -- --sheet-id <SHEET_ID> --dry-run
+
+# Local file that already has the v3 tables.
+npm run sync:v3 -- --dir <folder> --db ./data/market_movers.duckdb
+
+# Production MotherDuck. Requires MOTHERDUCK_TOKEN. Only after Karin says go.
+env -u DUCKDB_PATH npm run sync:v3 -- --sheet-id <SHEET_ID> --db md:market-movers-db --i-really-mean-prod
+```
 
 Daily closed BTC-USD bars: `docs/DEPLOYMENT.md` Option A6 (`npm run backfill:bars`). MotherDuck backfill requires `--prod`.
 

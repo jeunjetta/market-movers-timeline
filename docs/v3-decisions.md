@@ -50,3 +50,4 @@ Final schema: v3-rebuild-draft-r5.sql (earlier: r3). Data checked against /works
 ## Later decisions (30 Dec 2026)
 
 - **Preserve `price_bars.volume` on reset; skip blank sheet rows (#201, Code Ninja):** `reset:v3` snapshots and restores `price_bars.volume`. The loader skips blank rows and reports the skip count, including on `--dry-run`. See ADR-022. No schema change. Production is not reloaded in that change.
+- **Incremental sheet sync (#204, Code Ninja):** `npm run sync:v3` upserts new or changed rows from the same public tabs as `reset:v3`. Unchanged rows stay untouched. `staging=delete` rows are soft-retired and touching edges are marked `delete`. The command never drops tables or writes `price_bars`. See ADR-023. No schema change. Production is not synced in that change.

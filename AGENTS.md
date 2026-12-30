@@ -10,6 +10,8 @@ Interactive Coinbase BTC/USD market timeline, causal knowledge graph, and live e
 - `npm test` — Run the unit suite (`tests/*.test.ts` and `server/*.test.ts`) with `NODE_ENV=test`.
 - `npm run test:coverage` — Same suite with coverage gates (90% lines, 80% branches, 88% functions) on `server/**` and `src/lib/**`.
 - `npm run test:e2e` — Playwright tablet/mobile UI suite. CI runs this in the `e2e` job.
+- `npm run reset:v3` — Full rebuild of the seven public sheet tabs into DuckDB / MotherDuck.
+- `npm run sync:v3` — Incremental upsert of those same tabs into an existing v3 database.
 
 ## Non-Negotiable Guardrails
 - **Privacy (P0, #1)**: Karin's own trades, holdings, stop levels and personal coin positions must **never** appear on the public site, in published sheets, or in any file served from it (including the seed spreadsheet in `public/assets/` and the `/api/market/graph` data). Before publishing a Google Sheet, keep personal rows out of the published tab, or in a separate unpublished spreadsheet. Before using `docs/DEPLOYMENT.md` **Option A1 (v3 sheet reload)**, share **only the public tabs**, never a workbook that also holds personal rows, because a public Google share can expose every tab (see the comment on #1). If you find personal trading data in public content, flag it on #1; do not republish it.

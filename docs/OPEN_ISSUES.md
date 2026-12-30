@@ -37,14 +37,34 @@
 
 ## #197: [Feature] Example of how we can show multiple tickers taking part in the same price event group
 
-- **Created:** 2026-12-30T02:25:40Z by @jeunjetta | **Updated:** 2026-12-30T02:25:40Z
+- **Created:** 2026-12-30T02:25:40Z by @jeunjetta | **Updated:** 2026-12-30T03:58:30Z
 - **Labels:** enhancement, needs-triage
 
 ### What would you like?
 
 Usually most crypto move together as if joined by the hip. We should display the top 10 or so biggest ones on the same plot, not just bitcoin. This screenshot shows something else but it serves as an example of how we can use a multi-coulour bar graph to represent the % drop (or rise) of tickers that move together.
 
+Note: I had to hover my mouse over the bar to get the pop-up (more on that later).
+
 <img width="596" height="509" alt="image" src="https://github.com/user-attachments/assets/9be069c2-c664-4cdf-afd5-9b815fd9fc49" />
+
+(Source: )[https://sosovalue.com/assets/bitcoin-treasuries/mining-companies]
+
+
+See how the little plots in the middle of this screen all line up with the HYPE drop of >5% on Dec 30, early morning (sydney time)
+
+<img width="1134" height="931" alt="Screenshot from 2026-12-30 12-16-23" src="https://github.com/user-attachments/assets/3b0d2609-12d4-4f6f-b812-79ad1f56c8bc" />
+
+(Source: Coinbase  )[https://www.coinbase.com/price/hyperliquid]
+
+The other tickers would not have triggered an alert for a price event because their moves were too small, but you could create a group for the HYPE event after the fact, and then associate those tickers with the same group. PS because there are so many, perhaps see if Coinbase or and other data providers have an API call that will let you get the top 10 biggest movers during a group event like this)
+
+
+Caveat, and some desing-help for you
+Relying on "mouse hover" is obviously not ideal for a mobile interface. Perhaps you can  you can grab a good design that makes it work on both PC and mobile form [SuperDesign](https://superdesign.dev/teams/6923328e-acaf-4c0f-bd66-28b23d2c2a11/projects/2655d42d-7949-4de3-9441-34abf073630f)
+
+FYI, I've added connections to these design apps in Grok Bot interface: SuperDesign and [Mobbin](https://mobbin.com/). Use it for inspiration. You can use the SuperDesign canvas to try out new ideas and flip flop between viewing it for mobile or PC. You can ask the AI in the app to generate 4 prototipes for you, for example.
+
 
 ### Why is it useful?
 

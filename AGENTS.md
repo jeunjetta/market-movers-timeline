@@ -4,8 +4,8 @@ Interactive Coinbase BTC/USD market timeline, causal knowledge graph, and live e
 
 ## Quick Commands
 - `npm run dev` — Run full-stack dev server (`server.ts` on port `3000`, Vite middleware + `/api/*`).
-- `npm run build` — Typecheck (`tsc --noEmit`) and build production client bundle (`dist/`).
-- `npm run typecheck` — TypeScript check only.
+- `npm run build` — Typecheck production sources (`tsc --noEmit -p tsconfig.build.json`) and build the client bundle (`dist/`). Docker/Cloud Build uses this path; `tests/` is not in the image.
+- `npm run typecheck` — TypeScript check of production sources plus Playwright configs and tests.
 - `npm run lint` — Run ESLint across the repo.
 - `npm test` — Run the unit suite (`tests/*.test.ts` and `server/*.test.ts`) with `NODE_ENV=test`.
 - `npm run test:coverage` — Same suite with coverage gates (90% lines, 80% branches, 88% functions) on `server/**` and `src/lib/**`.
@@ -23,7 +23,7 @@ Interactive Coinbase BTC/USD market timeline, causal knowledge graph, and live e
 - **Readability**: Zero overlapping labels on tablet/mobile viewports; use `tabular-nums` for dates, prices, and percentages; avoid static metadata pills or `border-l-4` accent strips.
 - **Real Data Only**: BTC prices come from live Coinbase Exchange candles (`server/btc-price-feed.ts`) and stored `price_bars`. Public events come from live v3 rows (`staging IS NULL`). Never fabricate placeholder prices or events.
 - **Active vs Legacy Code**: Active app lives in `server.ts`, `server/market-*`, `server/site-dataset.ts`, `server/v3-*`, `server/btc-price-feed.ts`, `src/App.tsx`, `src/components/`, `src/lib/`, and `src/types/market-graph.ts`. Public reads: `/api/market/graph`, `/api/market/stream`, `/api/health`, and `/api/v3/*`. The unused `sam-2025-year-in-money` template leftovers have been removed. Public reads use live v3 rows only. Operator JSON writes, `npm run import:v2`, and `POST /api/v2/import` are gone (#123).
-- **GitHub Source of Truth**: Canonical repo is `https://github.com/jeunjetta/market-movers-timeline`; GitHub `main` is the source of truth for code and docs. All changes (human or bot PRs) must target `main` via PR using `.github/pull_request_template.md` and pass `.github/workflows/ci.yml` (`verify`: `typecheck`, `lint`, `test:coverage`, `build`; `e2e`: Playwright). Never commit `.env` files, API keys, or runtime cache artifacts.
+- **GitHub Source of Truth**: Canonical repo is `https://github.com/jeunjetta/market-movers-timeline`; GitHub `main` is the source of truth for code and docs. All changes (human or bot PRs) must target `main` via PR using `.github/pull_request_template.md` and pass `.github/workflows/ci.yml` (`verify`: `typecheck`, `lint`, `test:coverage`, `build`; `e2e`: Playwright; `docker-build`: `docker build .`). Never commit `.env` files, API keys, or runtime cache artifacts.
 
 ## How Changes Get Made
 1. **Every change links a GitHub issue.** If there isn't one, open it first (issue forms under "New issue", or an agent files it on Karin's behalf from chat).

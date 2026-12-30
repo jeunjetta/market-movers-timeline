@@ -78,7 +78,7 @@ Backend selection (#135, #193): an explicit `DUCKDB_PATH` always wins. Productio
 
 ## CI, QC, and merge
 
-- CI (`.github/workflows/ci.yml`): `verify` runs `typecheck`, `lint`, `test:coverage`, and `build`. `e2e` runs Playwright (`npm run test:e2e`) and the Clerk e2e step.
+- CI (`.github/workflows/ci.yml`): `verify` runs `typecheck`, `lint`, `test:coverage`, and `build`. `e2e` runs Playwright (`npm run test:e2e`) and the Clerk e2e step. `docker-build` runs `docker build .` with the repo Dockerfile and `.dockerignore` (no push, no secrets, no deploy). `npm run build` typechecks `tsconfig.build.json` (production sources only). `npm run typecheck` still typechecks Playwright configs and tests.
 - Coverage gates: at least 90% lines, 80% branches, 88% functions on `server/**` and `src/lib/**`.
 - Audit Metsuke QCs the PR. Big Boss merges. No agent merges from this handoff's authoring PR unless that process has already changed on `main`.
 - `AGENTS.md` still records the earlier rule that Big Boss reviews and Karin merges. Follow the process Karin has currently assigned.

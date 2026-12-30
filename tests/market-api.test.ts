@@ -88,6 +88,10 @@ describe('market HTTP API', () => {
     const page = await fetch(`${base}/`);
     assert.equal(page.status, 200);
     assert.match(page.headers.get('content-type') ?? '', /text\/html/);
+    const sitemap = await fetch(`${base}/sitemap.xml`);
+    assert.equal(sitemap.status, 200);
+    assert.match(sitemap.headers.get('content-type') ?? '', /application\/xml/);
+    assert.match(await sitemap.text(), /<loc>https:\/\/marketmoverstimeline\.com\/<\/loc>/);
     const unknown = await fetch(`${base}/api/not-a-route`);
     assert.equal(unknown.status, 404);
   });

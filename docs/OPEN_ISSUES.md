@@ -84,10 +84,11 @@ None
 
 ## #196: [Change] Example of telling the story of a price event over multiple movers, flagged on plot
 
-- **Created:** 2026-12-30T02:15:05Z by @jeunjetta | **Updated:** 2026-12-30T02:15:05Z
+- **Created:** 2026-12-30T02:15:05Z by @jeunjetta | **Updated:** 2026-12-30T04:22:58Z
 - **Labels:** enhancement, needs-triage
 
 ### What should change?
+#197 (loosely related)
 
 I love this example (see screenshot)
 
@@ -100,6 +101,12 @@ I love this example (see screenshot)
 - Notice the clear classification descriptions at the bottome. Nicely colour coded 
 
 My only negative comment is that they also missed the Cloudflair CEO's posts on X which were a major factor in causing widespread panic. He apparently deleted some of his posts later, which makes it all the more critical to do immediate analysis and keep monitoring as an event unfolds. And to take screenshots of posts on X.
+
+
+FYI, I've added connections to these design apps in Grok Bot interface. Please use them!: 
+- [SuperDesign](https://superdesign.dev/teams/6923328e-acaf-4c0f-bd66-28b23d2c2a11/projects/2655d42d-7949-4de3-9441-34abf073630f)
+- [Mobbin](https://mobbin.com/). Use it for inspiration. You can use the SuperDesign canvas to try out new ideas and flip flop between viewing it for mobile or PC. You can ask the AI in the app to generate 4 prototipes for you, for example.
+
 
 ### Why?
 

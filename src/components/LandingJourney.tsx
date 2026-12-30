@@ -4,6 +4,7 @@ import {
   LANDING_JOURNEY_SKIP,
   LANDING_JOURNEY_TIMESTAMP_HINT,
   LANDING_JOURNEY_TIMESTAMP_PROMPT,
+  landingJourneyProgress,
   nextLandingJourneyIndex,
   parseJourneyTimestamp,
   readStoredLandingJourney,
@@ -40,6 +41,10 @@ function storedOrFresh(): { step: Step; stored: LandingJourneyState | null } {
   return { step: 'ask', stored: null };
 }
 
+function shouldRevealImmediately(resetToken: number, step: Step): boolean {
+  return resetToken > 0 || step === 'timestamp';
+}
+
 export const LandingJourney: React.FC<LandingJourneyProps> = ({
   events,
   clockMs,
@@ -53,6 +58,7 @@ export const LandingJourney: React.FC<LandingJourneyProps> = ({
   const [questionIndex, setQuestionIndex] = useState(0);
   const [answers, setAnswers] = useState<LandingJourneyAnswers>(EMPTY_ANSWERS);
   const [open, setOpen] = useState(initial.step !== 'done');
+  const [revealed, setRevealed] = useState(() => shouldRevealImmediately(resetToken, initial.step));
   const [paste, setPaste] = useState('');
   const [pasteError, setPasteError] = useState<string | null>(null);
   const [pendingChoice, setPendingChoice] = useState<LandingJourneyState['choice'] | null>(
@@ -65,6 +71,7 @@ export const LandingJourney: React.FC<LandingJourneyProps> = ({
     setQuestionIndex(0);
     setAnswers(EMPTY_ANSWERS);
     setOpen(next.step !== 'done');
+    setRevealed(shouldRevealImmediately(resetToken, next.step));
     setPaste('');
     setPasteError(null);
     setPendingChoice(
@@ -76,6 +83,7 @@ export const LandingJourney: React.FC<LandingJourneyProps> = ({
     if (initial.stored?.choice === 'bottom-up' && initial.stored.timestampMs == null) {
       setStep('timestamp');
       setOpen(true);
+      setRevealed(true);
     }
   }, [initial.stored]);
 
@@ -92,13 +100,24 @@ export const LandingJourney: React.FC<LandingJourneyProps> = ({
     Boolean(initial.stored?.choice === 'bottom-up' && initial.stored.timestampMs != null);
 
   useEffect(() => {
+    if (hidden || revealed) return;
+    const reveal = () => setRevealed(true);
+    window.addEventListener('wheel', reveal, { passive: true });
+    window.addEventListener('touchmove', reveal, { passive: true });
+    return () => {
+      window.removeEventListener('wheel', reveal);
+      window.removeEventListener('touchmove', reveal);
+    };
+  }, [hidden, revealed]);
+
+  useEffect(() => {
     const dialog = dialogRef.current;
-    if (!dialog || hidden) return;
+    if (!dialog || hidden || !revealed) return;
     if (!dialog.open) dialog.showModal();
     return () => {
       if (dialog.open) dialog.close();
     };
-  }, [hidden, resetToken]);
+  }, [hidden, revealed, resetToken]);
 
   if (hidden) return null;
 
@@ -108,7 +127,10 @@ export const LandingJourney: React.FC<LandingJourneyProps> = ({
     window.setTimeout(() => {
       setStep(state.choice === 'bottom-up' && state.timestampMs == null ? 'timestamp' : 'done');
       setPendingChoice(state.choice === 'bottom-up' && state.timestampMs == null ? 'bottom-up' : null);
-      if (state.choice === 'bottom-up' && state.timestampMs == null) setOpen(true);
+      if (state.choice === 'bottom-up' && state.timestampMs == null) {
+        setOpen(true);
+        setRevealed(true);
+      }
       onComplete(state);
     }, 180);
   };
@@ -150,8 +172,24 @@ export const LandingJourney: React.FC<LandingJourneyProps> = ({
     applyTimestamp(timestampMs);
   };
 
+  if (!revealed) {
+    return (
+      <div className="flex flex-wrap items-center gap-3" data-testid="landing-journey-start">
+        <button
+          type="button"
+          className="inline-flex min-h-11 items-center justify-center rounded-lg border border-brand-border bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-hover"
+          onClick={() => setRevealed(true)}
+        >
+          Start
+        </button>
+        <p className="text-sm text-muted">Scroll or start to answer a few questions.</p>
+      </div>
+    );
+  }
+
   const showTimestamp = step === 'timestamp' || pendingChoice === 'bottom-up';
   const question = LANDING_JOURNEY_QUESTIONS[questionIndex];
+  const progress = landingJourneyProgress(questionIndex, answers);
   const labelId = showTimestamp ? `${headingId}-time` : headingId;
 
   return (
@@ -172,6 +210,9 @@ export const LandingJourney: React.FC<LandingJourneyProps> = ({
         >
           <div className="journey-box-inner">
             <div className="journey-panel">
+              <p className="mb-3 text-xs text-muted tabular-nums" data-testid="journey-progress">
+                {progress.current} of {progress.total}
+              </p>
               <h1 id={headingId} className="journey-question text-lg sm:text-2xl font-semibold text-ink">
                 {question.prompt}
               </h1>

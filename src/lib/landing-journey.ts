@@ -6,6 +6,7 @@
 
 import type { EventGroupMembership, EventPriceMove, MarketGraphEdge } from '../types/market-graph.js';
 import { ledUpToEvents } from './chart-led-up-to.js';
+import { isEventId } from './comment-draft.js';
 import { fromEtWallMs } from './et-ticks.js';
 
 export const LANDING_JOURNEY_KEY = 'mmt-landing-journey';
@@ -84,8 +85,20 @@ export function nextLandingJourneyIndex(
   answers: LandingJourneyAnswers
 ): number | null {
   if (questionIndex === 0 && !answers.sawMove) return 2;
+  if (questionIndex === 1 && answers.wantCause) return null;
   const next = questionIndex + 1;
   return next < LANDING_JOURNEY_QUESTIONS.length ? next : null;
+}
+
+/** Which remaining question the reader is on. */
+export function landingJourneyProgress(
+  questionIndex: number,
+  answers: LandingJourneyAnswers
+): { current: number; total: number } {
+  if (questionIndex <= 0) return { current: 1, total: 3 };
+  if (questionIndex === 1) return { current: 2, total: 3 };
+  if (!answers.sawMove) return { current: 2, total: 2 };
+  return { current: 3, total: 3 };
 }
 
 export function readStoredLandingJourney(
@@ -144,8 +157,6 @@ export function clearStoredLandingJourney(
   }
 }
 
-const AUTO_EVENT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
-
 export function readLandingAutoEventId(
   storage: Pick<Storage, 'getItem'> | null | undefined = typeof window === 'undefined'
     ? null
@@ -154,7 +165,7 @@ export function readLandingAutoEventId(
   if (!storage) return null;
   try {
     const raw = storage.getItem(LANDING_AUTO_EVENT_KEY);
-    if (!raw || !AUTO_EVENT_ID.test(raw)) return null;
+    if (!raw || !isEventId(raw)) return null;
     return raw;
   } catch {
     return null;
@@ -167,7 +178,7 @@ export function writeLandingAutoEventId(
     ? null
     : window.sessionStorage
 ): void {
-  if (!storage || !AUTO_EVENT_ID.test(eventId)) return;
+  if (!storage || !isEventId(eventId)) return;
   try {
     storage.setItem(LANDING_AUTO_EVENT_KEY, eventId);
   } catch {
@@ -212,7 +223,7 @@ export function explicitDeepLinkEventId(input: {
 export function readInitialDeepLinkEventId(): string | null {
   if (typeof window === 'undefined') return null;
   const urlEventId = new URLSearchParams(window.location.search).get('event');
-  const safeUrlEventId = urlEventId && AUTO_EVENT_ID.test(urlEventId) ? urlEventId : null;
+  const safeUrlEventId = urlEventId && isEventId(urlEventId) ? urlEventId : null;
   const navigation = performance.getEntriesByType('navigation')[0] as
     | PerformanceNavigationTiming
     | undefined;

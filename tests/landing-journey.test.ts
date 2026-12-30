@@ -13,6 +13,7 @@ import {
   forecastEvents,
   journeyFocus,
   nearestEventId,
+  landingJourneyProgress,
   nextLandingJourneyIndex,
   parseJourneyTimestamp,
   readInitialDeepLinkEventId,
@@ -149,8 +150,28 @@ describe('landing journey (#190)', () => {
   it('skips the cause question when the reader did not see a big move', () => {
     assert.equal(nextLandingJourneyIndex(0, { sawMove: true, wantCause: false, checkForecast: false }), 1);
     assert.equal(nextLandingJourneyIndex(0, { sawMove: false, wantCause: false, checkForecast: false }), 2);
-    assert.equal(nextLandingJourneyIndex(1, { sawMove: true, wantCause: true, checkForecast: false }), 2);
+    assert.equal(nextLandingJourneyIndex(1, { sawMove: true, wantCause: true, checkForecast: false }), null);
+    assert.equal(nextLandingJourneyIndex(1, { sawMove: true, wantCause: false, checkForecast: false }), 2);
     assert.equal(nextLandingJourneyIndex(2, { sawMove: false, wantCause: false, checkForecast: true }), null);
+  });
+
+  it('reports which of the remaining questions the reader is on', () => {
+    assert.deepEqual(landingJourneyProgress(0, { sawMove: false, wantCause: false, checkForecast: false }), {
+      current: 1,
+      total: 3,
+    });
+    assert.deepEqual(landingJourneyProgress(1, { sawMove: true, wantCause: false, checkForecast: false }), {
+      current: 2,
+      total: 3,
+    });
+    assert.deepEqual(landingJourneyProgress(2, { sawMove: false, wantCause: false, checkForecast: false }), {
+      current: 2,
+      total: 2,
+    });
+    assert.deepEqual(landingJourneyProgress(2, { sawMove: true, wantCause: false, checkForecast: false }), {
+      current: 3,
+      total: 3,
+    });
   });
 
   it('reads and writes the remembered choice without throwing when storage is missing', () => {

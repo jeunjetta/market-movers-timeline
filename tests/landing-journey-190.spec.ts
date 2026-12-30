@@ -39,8 +39,36 @@ async function answer(page: Page, prompt: string, choice: 'Yes' | 'No') {
   await box.getByRole('button', { name: choice, exact: true }).click();
 }
 
+async function openJourney(page: Page) {
+  const journey = page.getByTestId('landing-journey');
+  if ((await journey.count()) === 0) {
+    await page.getByRole('button', { name: 'Start', exact: true }).click();
+  }
+  await expect(journey).toBeVisible();
+}
+
+test('the explainer is visible before the questions open', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#landing-explainer')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Coinbase BTC/USD Trend & Market Movers' })).toBeVisible();
+  await expect(page.getByTestId('landing-journey')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(page.getByTestId('landing-journey')).toBeVisible();
+  await expect(page.getByText('Did you see a big price move?')).toBeVisible();
+  await expect(page.getByTestId('journey-progress')).toHaveText('1 of 3');
+});
+
+test('scrolling opens the questions after the explainer', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#landing-explainer')).toBeVisible();
+  await expect(page.getByTestId('landing-journey')).toHaveCount(0);
+  await page.mouse.wheel(0, 80);
+  await expect(page.getByTestId('landing-journey')).toBeVisible();
+});
+
 test('questions open in a near-full-screen box and the chart still loads', async ({ page }) => {
   await page.goto('/');
+  await openJourney(page);
   const journey = page.getByTestId('landing-journey');
   await expect(journey).toBeVisible();
   await expect(journey.getByText('Did you see a big price move?')).toBeVisible();
@@ -58,9 +86,10 @@ test('journey 1 lands on the chart at a pasted time with causes and related move
   page,
 }) => {
   await page.goto('/');
+  await openJourney(page);
   await answer(page, 'Did you see a big price move?', 'Yes');
   await answer(page, 'Do you want to know what caused it?', 'Yes');
-  await answer(page, 'Are you checking whether a predicted event moved the market?', 'No');
+  await expect(page.getByText('Are you checking whether a predicted event moved the market?')).toHaveCount(0);
   await expect(page.getByTestId('journey-timestamp')).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Time of the move' })).toHaveAttribute(
     'placeholder',
@@ -84,7 +113,9 @@ test('journey 1 lands on the chart at a pasted time with causes and related move
 
 test('journey 2 lands on the predicted events list', async ({ page }) => {
   await page.goto('/');
+  await openJourney(page);
   await answer(page, 'Did you see a big price move?', 'No');
+  await expect(page.getByTestId('journey-progress')).toHaveText('2 of 2');
   await answer(page, 'Are you checking whether a predicted event moved the market?', 'Yes');
   await expect(page.getByTestId('journey-forecasts-note')).toBeVisible();
   await expect(page.getByRole('heading', { name: /Complete Market Events Ledger \(3\)/ })).toBeVisible();
@@ -101,16 +132,16 @@ test('journey 2 lands on the predicted events list', async ({ page }) => {
 
 test('reloading before answering still lets a cause search select the move', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByTestId('landing-journey')).toBeVisible();
+  await openJourney(page);
   await expect(page).toHaveURL(/[?&]event=/);
   const before = new URL(page.url()).searchParams.get('event');
   expect(before).toBeTruthy();
   expect(before).not.toBe('m-now');
   await page.reload();
-  await expect(page.getByTestId('landing-journey')).toBeVisible();
+  await expect(page.locator('#landing-explainer')).toBeVisible();
+  await openJourney(page);
   await answer(page, 'Did you see a big price move?', 'Yes');
   await answer(page, 'Do you want to know what caused it?', 'Yes');
-  await answer(page, 'Are you checking whether a predicted event moved the market?', 'No');
   const moveMs = E2E_CLOCK_MS - 6 * 3_600_000;
   await page.getByRole('textbox', { name: 'Time of the move' }).fill(new Date(moveMs).toISOString());
   await page.getByRole('button', { name: 'Show this time' }).click();
@@ -122,10 +153,11 @@ test('reloading before answering still lets a cause search select the move', asy
 
 test('an explicit event link stays selected after a cause search', async ({ page }) => {
   await page.goto('/?event=m-now-next');
-  await expect(page.getByTestId('landing-journey')).toBeVisible();
+  await expect(page.locator('#landing-explainer')).toBeVisible();
+  await expect(page.getByTestId('landing-journey')).toHaveCount(0);
+  await openJourney(page);
   await answer(page, 'Did you see a big price move?', 'Yes');
   await answer(page, 'Do you want to know what caused it?', 'Yes');
-  await answer(page, 'Are you checking whether a predicted event moved the market?', 'No');
   const moveMs = E2E_CLOCK_MS - 6 * 3_600_000;
   await page.getByRole('textbox', { name: 'Time of the move' }).fill(new Date(moveMs).toISOString());
   await page.getByRole('button', { name: 'Show this time' }).click();
@@ -138,7 +170,7 @@ test('an explicit event link stays selected after a cause search', async ({ page
 
 test('skip hides the questions, keeps the chart, and remembers the choice', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByTestId('landing-journey')).toBeVisible();
+  await openJourney(page);
   await page.getByRole('button', { name: 'Skip', exact: true }).click();
   await expect(page.getByTestId('landing-journey')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Coinbase BTC/USD Trend & Market Movers' })).toBeVisible();
@@ -179,11 +211,15 @@ async function assertJourneyControlsDoNotOverlap(page: Page) {
 
 test('questions wrap with no overlap or overflow on the project viewport', async ({ page }) => {
   await page.goto('/');
+  await expect(page.locator('#landing-explainer')).toBeVisible();
+  await openJourney(page);
   await assertJourneyControlsDoNotOverlap(page);
 });
 
 test('questions wrap at 360px with no overlap or overflow', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });
   await page.goto('/');
+  await expect(page.locator('#landing-explainer')).toBeVisible();
+  await openJourney(page);
   await assertJourneyControlsDoNotOverlap(page);
 });

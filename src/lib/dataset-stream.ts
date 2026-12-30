@@ -13,6 +13,24 @@ export interface DatasetStreamSource {
   close(): void;
 }
 
+export interface UnchangedDatasetNotice {
+  unchanged: true;
+  updatedAt: string;
+}
+
+export function parseUnchangedNotice(data: unknown): UnchangedDatasetNotice | null {
+  if (typeof data !== 'string') return null;
+  try {
+    const parsed = JSON.parse(data) as Partial<UnchangedDatasetNotice> | null;
+    if (parsed && parsed.unchanged === true && typeof parsed.updatedAt === 'string') {
+      return { unchanged: true, updatedAt: parsed.updatedAt };
+    }
+  } catch {
+    // Ignore malformed payloads; the next event or reconnect will refresh
+  }
+  return null;
+}
+
 /** Parse one SSE data payload into a dataset, or null if it is not a usable dataset. */
 export function parseDatasetPayload(data: unknown): MarketGraphDataset | null {
   if (typeof data !== 'string') return null;
@@ -37,6 +55,7 @@ export function connectDatasetStream(
 ): () => void {
   for (const eventName of DATASET_STREAM_EVENTS) {
     source.addEventListener(eventName, (event) => {
+      if (parseUnchangedNotice(event.data)) return;
       const dataset = parseDatasetPayload(event.data);
       if (dataset) onDataset(dataset, eventName);
     });

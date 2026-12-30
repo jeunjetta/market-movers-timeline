@@ -57,17 +57,36 @@ export interface DatasetSelectionResolutionInput {
   eventIds: ReadonlySet<string>;
   selectionClearedByUser: boolean;
   defaultEventId: string | null;
+  /**
+   * True while `/` is still showing the automatic landing row and the reader
+   * has not picked an event. Fresh data then recomputes the latest past event.
+   */
+  landingSelectionPending?: boolean;
 }
 
 /**
  * Decide which event remains selected after a dataset fetch or SSE push.
- * Once the reader explicitly returns home / clears selection with no URL event,
- * live refreshes keep the selection empty instead of re-picking a default row.
+ * A `?event=` deep link wins. Once the reader explicitly returns home / clears
+ * selection with no URL event, live refreshes keep the selection empty instead
+ * of re-picking a default row. While the plain `/` landing pick is still
+ * pending, a newer latest past event replaces the cached landing row.
  */
 export function resolveSelectedEventOnDatasetUpdate(
   input: DatasetSelectionResolutionInput
 ): string | null {
-  const { previousEventId, urlEventId, eventIds, selectionClearedByUser, defaultEventId } = input;
+  const {
+    previousEventId,
+    urlEventId,
+    eventIds,
+    selectionClearedByUser,
+    defaultEventId,
+    landingSelectionPending = false,
+  } = input;
+  if (landingSelectionPending) {
+    if (urlEventId && eventIds.has(urlEventId)) return urlEventId;
+    if (selectionClearedByUser) return null;
+    return defaultEventId;
+  }
   if (previousEventId && eventIds.has(previousEventId)) return previousEventId;
   if (urlEventId && eventIds.has(urlEventId)) return urlEventId;
   if (selectionClearedByUser) return null;

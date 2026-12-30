@@ -18,6 +18,7 @@ import { describeDuckDbTarget, resolveDuckDbConfig } from './server/duckdb-store
 import { resolveAppEnvironment } from './server/environment.js';
 import { createApiHandler, warmPublicTimeline } from './server/index.js';
 import { handlePublicSeoRequest } from './server/seo-routes.js';
+import { gzipIfAccepted } from './server/http-cache.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -150,6 +151,25 @@ async function startFullStackServer(): Promise<void> {
               : ext === '.html'
                 ? 'no-cache'
                 : 'public, max-age=3600';
+          const compressible =
+            ext === '.html' || ext === '.js' || ext === '.mjs' || ext === '.css' || ext === '.json' || ext === '.svg';
+          if (compressible) {
+            const raw = fs.readFileSync(targetFile);
+            const encoded = gzipIfAccepted(req, raw);
+            const headers: Record<string, string> = {
+              'Content-Type': contentType,
+              'Cache-Control': cacheControl,
+              Vary: 'Accept-Encoding',
+            };
+            if (encoded.encoding) headers['Content-Encoding'] = encoded.encoding;
+            res.writeHead(200, headers);
+            if (req.method === 'HEAD') {
+              res.end();
+            } else {
+              res.end(encoded.body);
+            }
+            return;
+          }
           res.writeHead(200, {
             'Content-Type': contentType,
             'Cache-Control': cacheControl,

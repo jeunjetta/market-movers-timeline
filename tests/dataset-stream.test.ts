@@ -4,6 +4,7 @@ import {
   connectDatasetStream,
   DATASET_STREAM_EVENTS,
   parseDatasetPayload,
+  parseUnchangedNotice,
   type DatasetStreamSource,
 } from '../src/lib/dataset-stream.js';
 import type { MarketGraphDataset } from '../src/types/market-graph.js';
@@ -43,6 +44,7 @@ describe('dataset stream', () => {
     source.emit('update', 'not json');
     source.emit('update', undefined);
     source.emit('update', JSON.stringify({ events: 'nope' }));
+    source.emit('init', JSON.stringify({ unchanged: true, updatedAt: '2026-12-13T00:00:00.000Z' }));
     source.emit('graph-updated', payload('2026-12-13T00:10:00.000Z'));
     assert.deepEqual(seen, [
       ['init', '2026-12-13T00:00:00.000Z'],
@@ -61,5 +63,15 @@ describe('dataset stream', () => {
     assert.equal(parseDatasetPayload('null'), null);
     assert.equal(parseDatasetPayload(42), null);
     assert.ok(parseDatasetPayload(payload('2026-12-13T00:00:00.000Z')));
+  });
+
+  it('parses an unchanged SSE init notice and ignores junk', () => {
+    assert.deepEqual(parseUnchangedNotice(JSON.stringify({ unchanged: true, updatedAt: '2026-12-13T00:00:00.000Z' })), {
+      unchanged: true,
+      updatedAt: '2026-12-13T00:00:00.000Z',
+    });
+    assert.equal(parseUnchangedNotice('not json'), null);
+    assert.equal(parseUnchangedNotice(JSON.stringify({ unchanged: false })), null);
+    assert.equal(parseUnchangedNotice(12), null);
   });
 });

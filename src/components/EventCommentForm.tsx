@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useAuth, useClerk } from '@clerk/react';
-import { isClerkActive } from '../lib/api-auth';
+import { ClerkPortal, useClerkPublishableKey } from '../lib/clerk-boundary';
 import {
   SIGN_IN_TO_CONTINUE_LABEL,
   browserCommentDraftStore,
@@ -27,7 +27,8 @@ export function EventCommentForm({
   eventId: string;
   onSubmitComment: (eventId: string, text: string) => Promise<void>;
 }) {
-  if (!isClerkActive()) {
+  const publishableKey = useClerkPublishableKey();
+  if (!publishableKey) {
     return (
       <CommentComposer
         eventId={eventId}
@@ -38,7 +39,11 @@ export function EventCommentForm({
       />
     );
   }
-  return <ClerkCommentComposer eventId={eventId} onSubmitComment={onSubmitComment} />;
+  return (
+    <ClerkPortal id={`event-comment-${eventId}`}>
+      <ClerkCommentComposer eventId={eventId} onSubmitComment={onSubmitComment} />
+    </ClerkPortal>
+  );
 }
 
 function ClerkCommentComposer({

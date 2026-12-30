@@ -54,6 +54,7 @@ import {
   parsePricesQuery,
   type MultiTickerPriceService,
 } from './multi-ticker-price-service.js';
+import { handlePublicSeoRequest, latestPublicLastmod } from './seo-routes.js';
 import { listTickers } from './ticker-registry.js';
 import {
   DuckDbStore,
@@ -872,6 +873,18 @@ export function createAskHttpServer(options?: ApiHandlerOptions): http.Server {
     const method = req.method ?? 'GET';
     const parsedUrl = new URL(req.url ?? '/', 'http://localhost');
     const pathname = parsedUrl.pathname;
+
+    const seoHandled = await handlePublicSeoRequest(req, res, {
+      readLastmod: async () => {
+        const store = options?.dbStore ?? getDefaultDuckDbStore();
+        const v3 = asV3SiteStore(store);
+        if (!v3) return null;
+        return latestPublicLastmod(await v3.getAllPublicMovers());
+      },
+    });
+    if (seoHandled) {
+      return;
+    }
 
     if (method === 'OPTIONS') {
       res.writeHead(204, buildCorsHeaders(req));

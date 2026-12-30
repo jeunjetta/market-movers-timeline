@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { loadServerConfig } from './server/config.js';
 import { describeDuckDbTarget, resolveDuckDbConfig } from './server/duckdb-store.js';
 import { createApiHandler, warmPublicTimeline } from './server/index.js';
-import { publicSeoDocument } from './src/lib/site-seo.js';
+import { handlePublicSeoRequest } from './server/seo-routes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -104,15 +104,7 @@ async function startFullStackServer(): Promise<void> {
 
   const server = http.createServer(async (req, res) => {
     try {
-      const requestUrl = req.url ?? '/';
-      const seo = publicSeoDocument(new URL(requestUrl, 'http://localhost').pathname);
-      if (seo) {
-        res.writeHead(200, {
-          'Content-Type': seo.contentType,
-          'Cache-Control': 'public, max-age=3600',
-        });
-        if (req.method === 'HEAD') res.end();
-        else res.end(seo.body);
+      if (await handlePublicSeoRequest(req, res)) {
         return;
       }
 

@@ -153,6 +153,24 @@ async function assertFlagsDoNotOverlap(page: Page, width: number) {
   }
 }
 
+test('tapping the Micron fiscal Q1 flag opens that story at 360px and 720px', async ({ page }) => {
+  for (const width of [360, 720]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/?event=m-memory-deal');
+    await expect(page.getByTestId('price-chart')).toBeVisible();
+    await expect(chartCanvas(page)).toHaveAttribute('data-load-state', 'ready');
+    const q1Flag = page.locator('[data-testid="price-chart-story-flag"][data-event-id="m-memory-q1"]');
+    if ((await q1Flag.count()) === 0) {
+      await page.getByTestId('price-chart-story-flag-cluster').click();
+    }
+    await q1Flag.click();
+    const story = page.getByTestId('price-chart-story');
+    await expect(story).toBeVisible();
+    await expect(story).toContainText('Micron beats quarterly forecasts but shares fall 6.22% the next day');
+    await expect(page).toHaveURL(/[?&]event=m-memory-q1(?:&|$)/);
+  }
+});
+
 test('grouped story flags stay apart at 360px and 720px', async ({ page }) => {
   await assertFlagsDoNotOverlap(page, 360);
   await assertFlagsDoNotOverlap(page, 720);
@@ -161,6 +179,68 @@ test('grouped story flags stay apart at 360px and 720px', async ({ page }) => {
   await cluster.click();
   await page.locator('[data-testid="price-chart-story-flag"][data-event-id="m-pack-near"]').click();
   await expect(page.getByTestId('price-chart-story')).toContainText('Packed desk print near');
+});
+
+test('at 720px a story flag stays clear of left-edge cluster markers', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 900 });
+  await page.goto('/?event=m-edge-story');
+  await expect(page.getByTestId('price-chart')).toBeVisible();
+  await expect(chartCanvas(page)).toHaveAttribute('data-load-state', 'ready');
+  await expect(page.getByTestId('price-chart-cluster').first()).toBeVisible();
+  const boxes = await flagBoxes(page);
+  const flags = boxes.filter(
+    (box) => box.testId === 'price-chart-story-flag' || box.testId === 'price-chart-story-flag-cluster'
+  );
+  const clusters = boxes.filter((box) => box.testId === 'price-chart-cluster');
+  expect(flags.length).toBeGreaterThan(0);
+  expect(clusters.length).toBeGreaterThan(0);
+  for (const flag of flags) {
+    for (const cluster of clusters) {
+      expect(boxesOverlap(flag, cluster), '720px flag overlaps a cluster marker').toBe(false);
+    }
+  }
+});
+
+test('Escape closes an expanded story-flag chip', async ({ page }) => {
+  await page.goto('/?event=m-pack-near');
+  await expect(page.getByTestId('price-chart')).toBeVisible();
+  const cluster = page.getByTestId('price-chart-story-flag-cluster');
+  await expect(cluster).toBeVisible();
+  await cluster.focus();
+  await expect(cluster).toBeFocused();
+  await page.keyboard.press('Enter');
+  const list = page.getByTestId('price-chart-story-flag-list');
+  await expect(list).toBeVisible();
+  await list.getByTestId('price-chart-story-flag').first().focus();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('price-chart-story-flag-list')).toHaveCount(0);
+  await expect(cluster).toBeFocused();
+});
+
+test('Escape closes a story opened from the keyboard and returns focus to the flag', async ({
+  page,
+}) => {
+  await page.goto('/?event=m-edge-story');
+  await expect(page.getByTestId('price-chart')).toBeVisible();
+  await expect(chartCanvas(page)).toHaveAttribute('data-load-state', 'ready');
+  const flag = page.locator('[data-testid="price-chart-story-flag"][data-event-id="m-edge-story"]');
+  await expect(flag).toBeVisible();
+  await flag.focus();
+  await expect(flag).toBeFocused();
+  await page.keyboard.press('Enter');
+  const story = page.getByTestId('price-chart-story');
+  await expect(story).toBeVisible();
+  await expect(story).toContainText('Left edge story print');
+  const close = story.getByRole('button', { name: 'Close' });
+  await close.focus();
+  await expect(close).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('price-chart-story')).toHaveCount(0);
+  const activeEventId = await page.evaluate(() =>
+    document.activeElement instanceof HTMLElement ? document.activeElement.getAttribute('data-event-id') : null
+  );
+  expect(activeEventId).toBe('m-edge-story');
+  await expect(flag).toBeFocused();
 });
 
 test('a narrow chart keeps story text off the plot until a flag is tapped', async ({ page }) => {

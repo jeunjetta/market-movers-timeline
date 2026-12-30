@@ -172,7 +172,6 @@ export default function App() {
   const [deepLinkEventId, setDeepLinkEventId] = useState<string | null>(() =>
     readInitialDeepLinkEventId()
   );
-  const landingAutoEventWritten = useRef(false);
   // Once the reader explicitly returns home or clears selection, SSE refreshes stay unselected.
   const selectionClearedRef = useRef(false);
   // Plain `/` keeps recomputing the latest past event until the reader picks a row.
@@ -749,10 +748,11 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (landingAutoEventWritten.current) return;
-    if (deepLinkEventId || !selectedEventId) return;
+    // Keep the remembered auto-select in step with the landing row. A stale
+    // cache can pick an older event first; fresh data then moves `/` to the
+    // latest past event, and a reload must still treat that URL as landing state.
+    if (deepLinkEventId || !selectedEventId || !landingSelectionPendingRef.current) return;
     writeLandingAutoEventId(selectedEventId);
-    landingAutoEventWritten.current = true;
   }, [deepLinkEventId, selectedEventId]);
 
   useEffect(() => {

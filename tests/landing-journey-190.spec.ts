@@ -5,7 +5,36 @@
 
 import { expect, test as base, type Page } from './e2e-test';
 import { E2E_CLOCK_MS } from './e2e-clock';
+import { DATASET_CACHE_KEY } from '../src/lib/dataset-cache';
 import { LANDING_JOURNEY_KEY } from '../src/lib/landing-journey';
+
+interface GraphEvent {
+  id: string;
+}
+
+interface GraphEdge {
+  source: string;
+  target: string;
+}
+
+interface MarketGraph {
+  updatedAt: string;
+  events: GraphEvent[];
+  edges: GraphEdge[];
+  prices: unknown[];
+}
+
+function edgeTouches(edge: GraphEdge, eventId: string): boolean {
+  return edge.source === eventId || edge.target === eventId;
+}
+
+/** Hold graph responses so the cached landing row paints before revalidation. */
+async function delayGraphResponses(page: Page): Promise<void> {
+  await page.route('**/api/market/graph**', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await route.continue();
+  });
+}
 
 const test = base.extend<{ diagnostics: void }>({
   diagnostics: [
@@ -148,6 +177,62 @@ test('reloading before answering still lets a cause search select the move', asy
   await expect(page.getByTestId('journey-focus')).toBeVisible();
   await expect(page.locator('aside').getByRole('heading', { level: 2, name: 'Latest session print' })).toBeVisible();
   await expect(page).toHaveURL(/[?&]event=m-now(?:&|$)/);
+  await assertNoHorizontalOverflow(page);
+});
+
+test('a reload after a stale cache still lets a cause search select the move', async ({
+  page,
+  request,
+}) => {
+  const response = await request.get('/api/market/graph');
+  expect(response.ok()).toBeTruthy();
+  const graph = (await response.json()) as MarketGraph;
+  expect(graph.events.some((event) => event.id === 'm-now-quiet')).toBeTruthy();
+  expect(graph.events.some((event) => event.id === 'm-now')).toBeTruthy();
+
+  const staleEvents = graph.events.filter((event) => event.id !== 'm-now-quiet');
+  const stale = {
+    ...graph,
+    events: staleEvents,
+    edges: graph.edges.filter((edge) => !edgeTouches(edge, 'm-now-quiet')),
+  };
+
+  await page.addInitScript(
+    ({ key, record }) => {
+      // Seed only the first visit. A reload must keep the fresh cache the app wrote.
+      if (!localStorage.getItem(key)) {
+        localStorage.setItem(key, JSON.stringify(record));
+      }
+    },
+    {
+      key: DATASET_CACHE_KEY,
+      record: {
+        etag: '"stale-landing-journey"',
+        updatedAt: stale.updatedAt,
+        dataset: stale,
+      },
+    }
+  );
+  await delayGraphResponses(page);
+
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 2, name: /Quiet ETF outflow print/ })).toBeVisible();
+  await expect(page).toHaveURL(/[?&]event=m-now-quiet(?:&|$)/);
+
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 2, name: /Quiet ETF outflow print/ })).toBeVisible();
+  await expect(page).toHaveURL(/[?&]event=m-now-quiet(?:&|$)/);
+  await expect(page.locator('#landing-explainer')).toBeVisible();
+  await openJourney(page);
+  await answer(page, 'Did you see a big price move?', 'Yes');
+  await answer(page, 'Do you want to know what caused it?', 'Yes');
+  const moveMs = E2E_CLOCK_MS - 6 * 3_600_000;
+  await page.getByRole('textbox', { name: 'Time of the move' }).fill(new Date(moveMs).toISOString());
+  await page.getByRole('button', { name: 'Show this time' }).click();
+  await expect(page.getByTestId('journey-focus')).toBeVisible();
+  await expect(page.locator('aside').getByRole('heading', { level: 2, name: 'Latest session print' })).toBeVisible();
+  await expect(page).toHaveURL(/[?&]event=m-now(?:&|$)/);
+  await expect(page.getByRole('heading', { level: 2, name: /Quiet ETF outflow print/ })).toHaveCount(0);
   await assertNoHorizontalOverflow(page);
 });
 

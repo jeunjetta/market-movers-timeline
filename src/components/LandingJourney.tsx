@@ -1,9 +1,10 @@
-import React, { useEffect, useId, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   LANDING_JOURNEY_QUESTIONS,
   LANDING_JOURNEY_SKIP,
   LANDING_JOURNEY_TIMESTAMP_HINT,
   LANDING_JOURNEY_TIMESTAMP_PROMPT,
+  landingJourneyProgress,
   nextLandingJourneyIndex,
   parseJourneyTimestamp,
   readStoredLandingJourney,
@@ -40,6 +41,10 @@ function storedOrFresh(): { step: Step; stored: LandingJourneyState | null } {
   return { step: 'ask', stored: null };
 }
 
+function shouldRevealImmediately(resetToken: number, step: Step): boolean {
+  return resetToken > 0 || step === 'timestamp';
+}
+
 export const LandingJourney: React.FC<LandingJourneyProps> = ({
   events,
   clockMs,
@@ -47,11 +52,13 @@ export const LandingJourney: React.FC<LandingJourneyProps> = ({
   onComplete,
 }) => {
   const headingId = useId();
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
   const initial = useMemo(() => storedOrFresh(), [resetToken]);
   const [step, setStep] = useState<Step>(initial.step);
   const [questionIndex, setQuestionIndex] = useState(0);
   const [answers, setAnswers] = useState<LandingJourneyAnswers>(EMPTY_ANSWERS);
   const [open, setOpen] = useState(initial.step !== 'done');
+  const [revealed, setRevealed] = useState(() => shouldRevealImmediately(resetToken, initial.step));
   const [paste, setPaste] = useState('');
   const [pasteError, setPasteError] = useState<string | null>(null);
   const [pendingChoice, setPendingChoice] = useState<LandingJourneyState['choice'] | null>(
@@ -64,6 +71,7 @@ export const LandingJourney: React.FC<LandingJourneyProps> = ({
     setQuestionIndex(0);
     setAnswers(EMPTY_ANSWERS);
     setOpen(next.step !== 'done');
+    setRevealed(shouldRevealImmediately(resetToken, next.step));
     setPaste('');
     setPasteError(null);
     setPendingChoice(
@@ -75,6 +83,7 @@ export const LandingJourney: React.FC<LandingJourneyProps> = ({
     if (initial.stored?.choice === 'bottom-up' && initial.stored.timestampMs == null) {
       setStep('timestamp');
       setOpen(true);
+      setRevealed(true);
     }
   }, [initial.stored]);
 
@@ -85,9 +94,32 @@ export const LandingJourney: React.FC<LandingJourneyProps> = ({
       .slice(0, 6);
   }, [events, clockMs]);
 
-  if (step === 'done' && pendingChoice !== 'bottom-up') return null;
-  if (initial.stored && initial.stored.choice !== 'bottom-up') return null;
-  if (initial.stored?.choice === 'bottom-up' && initial.stored.timestampMs != null) return null;
+  const hidden =
+    (step === 'done' && pendingChoice !== 'bottom-up') ||
+    Boolean(initial.stored && initial.stored.choice !== 'bottom-up') ||
+    Boolean(initial.stored?.choice === 'bottom-up' && initial.stored.timestampMs != null);
+
+  useEffect(() => {
+    if (hidden || revealed) return;
+    const reveal = () => setRevealed(true);
+    window.addEventListener('wheel', reveal, { passive: true });
+    window.addEventListener('touchmove', reveal, { passive: true });
+    return () => {
+      window.removeEventListener('wheel', reveal);
+      window.removeEventListener('touchmove', reveal);
+    };
+  }, [hidden, revealed]);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog || hidden || !revealed) return;
+    if (!dialog.open) dialog.showModal();
+    return () => {
+      if (dialog.open) dialog.close();
+    };
+  }, [hidden, revealed, resetToken]);
+
+  if (hidden) return null;
 
   const finish = (state: LandingJourneyState) => {
     writeStoredLandingJourney(state);
@@ -95,7 +127,10 @@ export const LandingJourney: React.FC<LandingJourneyProps> = ({
     window.setTimeout(() => {
       setStep(state.choice === 'bottom-up' && state.timestampMs == null ? 'timestamp' : 'done');
       setPendingChoice(state.choice === 'bottom-up' && state.timestampMs == null ? 'bottom-up' : null);
-      if (state.choice === 'bottom-up' && state.timestampMs == null) setOpen(true);
+      if (state.choice === 'bottom-up' && state.timestampMs == null) {
+        setOpen(true);
+        setRevealed(true);
+      }
       onComplete(state);
     }, 180);
   };
@@ -137,25 +172,54 @@ export const LandingJourney: React.FC<LandingJourneyProps> = ({
     applyTimestamp(timestampMs);
   };
 
+  if (!revealed) {
+    return (
+      <div className="flex flex-wrap items-center gap-3" data-testid="landing-journey-start">
+        <button
+          type="button"
+          className="inline-flex min-h-11 items-center justify-center rounded-lg border border-brand-border bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-hover"
+          onClick={() => setRevealed(true)}
+        >
+          Start
+        </button>
+        <p className="text-sm text-muted">Scroll or start to answer a few questions.</p>
+      </div>
+    );
+  }
+
   const showTimestamp = step === 'timestamp' || pendingChoice === 'bottom-up';
   const question = LANDING_JOURNEY_QUESTIONS[questionIndex];
+  const progress = landingJourneyProgress(questionIndex, answers);
+  const labelId = showTimestamp ? `${headingId}-time` : headingId;
 
   return (
-    <div className="landing-journey w-full min-w-0" data-testid="landing-journey">
+    <dialog
+      ref={dialogRef}
+      className="landing-journey"
+      data-testid="landing-journey"
+      aria-labelledby={labelId}
+      onCancel={(event) => {
+        event.preventDefault();
+        skip();
+      }}
+    >
       {step === 'ask' && question && (
         <section
           className="journey-box w-full"
           data-open={open ? 'true' : 'false'}
-          aria-labelledby={headingId}
         >
           <div className="journey-box-inner">
-            <div className="rounded-xl border border-line bg-surface px-4 py-5 sm:px-6">
-              <p id={headingId} className="journey-question text-base sm:text-lg font-semibold text-ink">
-                {question.prompt}
+            <div className="journey-panel">
+              <p className="mb-3 text-xs text-muted tabular-nums" data-testid="journey-progress">
+                {progress.current} of {progress.total}
               </p>
-              <div className="mt-4 flex flex-wrap gap-2">
+              <h1 id={headingId} className="journey-question text-lg sm:text-2xl font-semibold text-ink">
+                {question.prompt}
+              </h1>
+              <div className="mt-6 flex flex-wrap justify-center gap-2">
                 <button
                   type="button"
+                  autoFocus
                   className="inline-flex min-h-11 min-w-20 items-center justify-center rounded-lg border border-brand-border bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-hover"
                   onClick={() => answer(true)}
                 >
@@ -186,19 +250,18 @@ export const LandingJourney: React.FC<LandingJourneyProps> = ({
           className="journey-box w-full"
           data-open={open ? 'true' : 'false'}
           data-testid="journey-timestamp"
-          aria-labelledby={`${headingId}-time`}
         >
           <div className="journey-box-inner">
-            <div className="rounded-xl border border-line bg-surface px-4 py-5 sm:px-6">
-              <p
+            <div className="journey-panel">
+              <h1
                 id={`${headingId}-time`}
-                className="journey-question text-base sm:text-lg font-semibold text-ink"
+                className="journey-question text-lg sm:text-2xl font-semibold text-ink"
               >
                 {LANDING_JOURNEY_TIMESTAMP_PROMPT}
-              </p>
-              <p className="mt-1 text-sm text-muted">{LANDING_JOURNEY_TIMESTAMP_HINT}</p>
-              <form className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-end" onSubmit={submitPaste}>
-                <label className="min-w-0 flex-1 text-sm text-muted">
+              </h1>
+              <p className="mt-2 text-sm text-muted">{LANDING_JOURNEY_TIMESTAMP_HINT}</p>
+              <form className="mt-4 flex w-full flex-col gap-2 sm:flex-row sm:items-end" onSubmit={submitPaste}>
+                <label className="min-w-0 flex-1 text-left text-sm text-muted">
                   Time of the move
                   <input
                     className="mt-1 w-full min-h-11 rounded-lg border border-line bg-inset px-3 text-sm text-ink tabular-nums"
@@ -206,6 +269,7 @@ export const LandingJourney: React.FC<LandingJourneyProps> = ({
                     onChange={(event) => setPaste(event.target.value)}
                     placeholder="Dec 22, 2026 6:00 AM EST"
                     autoComplete="off"
+                    autoFocus
                   />
                 </label>
                 <button
@@ -221,7 +285,7 @@ export const LandingJourney: React.FC<LandingJourneyProps> = ({
                 </p>
               )}
               {pickable.length > 0 && (
-                <ul className="mt-4 space-y-2">
+                <ul className="mt-4 w-full space-y-2">
                   {pickable.map((event) => (
                     <li key={event.id}>
                       <button
@@ -251,6 +315,6 @@ export const LandingJourney: React.FC<LandingJourneyProps> = ({
           </div>
         </section>
       )}
-    </div>
+    </dialog>
   );
 };

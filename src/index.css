@@ -177,9 +177,51 @@
   }
 }
 
+.landing-journey {
+  width: min(100vw - 16px, 100%);
+  height: min(92dvh, calc(100dvh - 16px));
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  margin: auto;
+  padding: 16px;
+  border: 1px solid var(--chrome-line);
+  border-radius: 16px;
+  background: var(--chrome-surface);
+  color: var(--chrome-ink);
+  overflow: auto;
+}
+
+.landing-journey[open] {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .landing-journey[open] {
+    transition-property: opacity, overlay, display;
+    transition-duration: 280ms;
+    transition-timing-function: ease;
+    transition-behavior: allow-discrete;
+
+    @starting-style {
+      opacity: 0.1;
+    }
+  }
+}
+
+.landing-journey:modal {
+  overscroll-behavior: contain;
+}
+
+.landing-journey::backdrop {
+  background: rgb(30 36 44 / 0.92);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
 .journey-box {
   display: grid;
   grid-template-rows: 0fr;
+  min-height: 100%;
   opacity: 0.1;
   transition: grid-template-rows 280ms ease, opacity 280ms ease;
 }
@@ -192,6 +234,16 @@
 .journey-box-inner {
   overflow: hidden;
   min-height: 0;
+}
+
+.journey-panel {
+  display: flex;
+  min-height: calc(92dvh - 48px);
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 8px;
+  text-align: center;
 }
 
 .journey-question {

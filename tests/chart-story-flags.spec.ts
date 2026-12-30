@@ -78,7 +78,22 @@ test('a grouped price story shows numbered flags and a colour legend, and tap op
   await expect(story).toContainText('Coinbase pair print');
   await expect(story).toContainText('Checked and not supported');
   await expect(story).toContainText(/E[SD]T/);
-  await expect(page).toHaveURL(/[?&]event=m-pair-hubg(?:&|$)/);
+  await expect(page).toHaveURL(/[?&]event=m-pair-coin(?:&|$)/);
+  await expect(page.getByTestId('event-panel-row').filter({ hasText: 'Coinbase pair print' })).toBeVisible();
+});
+
+test('the event list keeps date headers, and a group arrow reveals child rows', async ({ page }) => {
+  await page.goto('/');
+  const panel = page.getByTestId('event-side-panel');
+  await expect(panel).toBeVisible();
+  await expect(panel.getByTestId('event-panel-day-header').first()).toBeVisible();
+  await expect(panel.getByTestId('event-panel-day-count').first()).toBeVisible();
+  const group = panel.getByTestId('event-panel-group').filter({ hasText: 'Quiet print and Coinbase' });
+  await expect(group).toBeVisible();
+  await expect(group.getByTestId('event-panel-row')).toHaveCount(0);
+  await group.getByTestId('event-panel-group-arrow').click();
+  await expect(group.getByTestId('event-panel-row')).toHaveCount(2);
+  await expect(group.getByText('2 triggers')).toBeVisible();
 });
 
 test('a narrow chart keeps story text off the plot until a flag is tapped', async ({ page }) => {

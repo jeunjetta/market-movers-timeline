@@ -163,6 +163,12 @@ export interface PriceChartProps {
   eventWindow?: { startMs: number; endMs?: number | null } | null;
   /** Numbered story flags for the selected price event. Empty hides the flags and legend. */
   storyFlags?: readonly StoryFlag[];
+  /** Event whose dot and flag flash after a list click. */
+  flashEventId?: string | null;
+  /** Double-click or double-tap on the plot returns to the landing window. */
+  onResetView?: () => void;
+  /** Flag tap selects the event and asks the list to reveal that row. */
+  onStoryFlagSelect?: (id: string) => void;
 }
 
 const NO_STORY_FLAGS: readonly StoryFlag[] = [];
@@ -279,6 +285,9 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   groupTickers = NO_GROUP_TICKERS,
   eventWindow = null,
   storyFlags = NO_STORY_FLAGS,
+  flashEventId = null,
+  onResetView,
+  onStoryFlagSelect,
 }) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
@@ -296,6 +305,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   const userAdjustedRef = useRef(false);
   const fittingWindowRef = useRef(false);
   const tapPointRef = useRef<{ x: number; y: number } | null>(null);
+  const lastPlotTapRef = useRef(0);
   const spanRef = useRef(Math.max(HOUR_MS, windowMaxMs - windowMinMs));
   const windowRef = useRef({ minMs: windowMinMs, maxMs: windowMaxMs });
   windowRef.current = { minMs: windowMinMs, maxMs: windowMaxMs };
@@ -1452,8 +1462,8 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       <div
         className={`relative mx-2 mt-1 ${
           volumePoints.length > 0
-            ? 'h-[340px] sm:h-[390px] lg:h-[430px]'
-            : 'h-[280px] sm:h-[320px] lg:h-[360px]'
+            ? 'h-[40vh] min-h-[340px] sm:h-[390px] lg:h-[430px]'
+            : 'h-[40vh] min-h-[280px] sm:h-[320px] lg:h-[360px]'
         }`}
         data-min-ms={Math.round(visible.minMs)}
         data-max-ms={Math.round(visible.maxMs)}
@@ -1513,6 +1523,17 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           aria-labelledby={labelId}
           aria-label={ariaLabel}
           onKeyDown={onKeyDown}
+          onDoubleClick={() => onResetView?.()}
+          onPointerUp={(event) => {
+            if (event.pointerType !== 'touch' && event.pointerType !== 'pen') return;
+            const now = Date.now();
+            if (now - lastPlotTapRef.current < 320) {
+              lastPlotTapRef.current = 0;
+              onResetView?.();
+              return;
+            }
+            lastPlotTapRef.current = now;
+          }}
           onPointerMove={(event) => {
             if (event.buttons !== 0) userAdjustedRef.current = true;
           }}
@@ -1582,7 +1603,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
                 data-testid={marker.future ? 'price-chart-future-dot' : 'price-chart-dot'}
                 data-event-id={marker.eventId}
                 data-expected={marker.expected ? 'true' : 'false'}
-                className="absolute rounded-full"
+                className={`absolute rounded-full ${flashEventId === marker.eventId ? 'story-flash' : ''}`}
                 style={{
                   left: marker.x - 5,
                   top: marker.y - 5,
@@ -1697,7 +1718,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
                     aria-label={marker.ariaLabel}
                     aria-pressed={marker.eventId === selectedEventId}
                     onClick={(event) => resolveTap(event, marker.eventId, null)}
-                    className="absolute z-10 scroll-mt-24 rounded-full"
+                    className="absolute z-10 scroll-mt-36 rounded-full"
                     style={{ left: hit.left, top: hit.top, width: hit.size, height: hit.size }}
                   >
                     <span className="sr-only">{marker.ariaLabel}</span>
@@ -1786,8 +1807,15 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           ? placed.markers.flatMap((marker) => {
               const flag = storyFlags.find((item) => item.eventId === marker.eventId);
               if (!flag) return [];
-              const flagTop = marker.y > 40 ? marker.y - 36 : marker.y + 26;
               return [
+                <span
+                  key={`story-line-${flag.eventId}`}
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute top-0 bottom-8 z-10 border-l border-dashed ${
+                    flashEventId === flag.eventId ? 'story-flash' : ''
+                  }`}
+                  style={{ left: marker.x, borderColor: flag.colour }}
+                />,
                 <button
                   key={`story-flag-${flag.eventId}`}
                   type="button"
@@ -1798,18 +1826,23 @@ export const PriceChart: React.FC<PriceChartProps> = ({
                   aria-label={`${flag.number}. ${flag.label}${flag.expected ? ', Expected' : ''}. ${flag.classLabel}`}
                   onClick={() => {
                     setOpenStoryId(flag.eventId);
+                    (onStoryFlagSelect ?? onSelectEvent)(flag.eventId);
                     if (groupMode) showGroupTapReadout(marker.timeMs);
-                    else onSelectEvent(flag.eventId);
                   }}
-                  className="pointer-events-auto absolute z-30 flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-semibold tabular-nums"
+                  className={`pointer-events-auto absolute z-30 flex h-11 w-11 -translate-x-1/2 items-start justify-center ${
+                    flashEventId === flag.eventId ? 'story-flash' : ''
+                  }`}
                   style={{
-                    left: marker.x - 10,
-                    top: flagTop,
-                    backgroundColor: flag.colour,
-                    color: flag.classKey === 'refuted' ? '#F3F6FA' : '#1E242C',
+                    left: marker.x,
+                    top: 2,
                   }}
                 >
-                  {flag.number}
+                  <span
+                    className="rounded px-1 text-[10px] font-semibold tabular-nums"
+                    style={{ color: flag.colour }}
+                  >
+                    {flag.number}
+                  </span>
                 </button>,
               ];
             })
@@ -1833,12 +1866,15 @@ export const PriceChart: React.FC<PriceChartProps> = ({
                   data-event-id={flag.eventId}
                   onClick={() => {
                     setOpenStoryId(flag.eventId);
+                    onSelectEvent(flag.eventId);
                     if (groupMode) {
                       const marker = placed.markers.find((item) => item.eventId === flag.eventId);
                       if (marker) showGroupTapReadout(marker.timeMs);
-                    } else onSelectEvent(flag.eventId);
+                    }
                   }}
-                  className="pointer-events-none absolute z-20 rounded-md border border-line bg-surface/95 px-1.5 py-1 text-left text-[10px] leading-tight text-ink"
+                  className={`pointer-events-none absolute z-20 rounded-md border border-line bg-surface/95 px-1.5 py-1 text-left text-[10px] leading-tight text-ink ${
+                    flashEventId === flag.eventId ? 'story-flash' : ''
+                  }`}
                   style={{
                     left: callout.left,
                     top: callout.top,

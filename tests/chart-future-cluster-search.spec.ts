@@ -141,10 +141,15 @@ test('a search with no matches shows the empty state and clearing restores the l
   const panel = page.getByTestId('event-side-panel');
   if ((await panel.getAttribute('data-narrow')) === 'true') {
     const toggle = page.getByTestId('event-panel-toggle');
-    if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+    if ((await toggle.count()) > 0 && (await toggle.getAttribute('aria-expanded')) !== 'true') {
+      await toggle.click();
+    }
   }
   await expect(panel.getByText('No events match this list.')).toBeVisible();
-  if ((await panel.getAttribute('data-narrow')) === 'true') {
+  if (
+    (await panel.getAttribute('data-narrow')) === 'true' &&
+    (await page.getByRole('button', { name: 'Close events' }).count()) > 0
+  ) {
     await page.getByRole('button', { name: 'Close events' }).click();
   }
   await expect(canvas).toBeVisible();

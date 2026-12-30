@@ -109,6 +109,16 @@ describe('placeStoryCallouts', () => {
     assert.deepEqual(placed, []);
   });
 
+  it('places a callout on the desktop plot beside the event list', () => {
+    const placed = placeStoryCallouts({
+      flags: [{ eventId: 'm-early', x: 180, y: 140 }],
+      width: 540,
+      height: 320,
+    });
+    assert.equal(placed.length, 1);
+    assert.equal(placed[0]?.eventId, 'm-early');
+  });
+
   it('never places two callouts on top of each other', () => {
     const placed = placeStoryCallouts({
       flags: [

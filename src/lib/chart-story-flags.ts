@@ -72,7 +72,8 @@ const STORY_CLASS_LABELS: Readonly<Record<StoryClassKey, string>> = Object.freez
 
 export const STORY_CALLOUT_WIDTH = 148;
 export const STORY_CALLOUT_HEIGHT = 44;
-export const STORY_NARROW_PX = 640;
+/** Plot width below which callouts stay off. The desktop chart sits beside the list, so this is the plot, not the window. */
+export const STORY_NARROW_PX = 500;
 export const STORY_FLAG_CAP = 12;
 
 export function storyClassLabel(classKey: StoryClassKey): string {

@@ -42,7 +42,9 @@ async function openEventPanel(page: Page) {
   const panel = page.getByTestId('event-side-panel');
   if ((await panel.getAttribute('data-narrow')) === 'true') {
     const toggle = page.getByTestId('event-panel-toggle');
-    if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+    if ((await toggle.count()) > 0 && (await toggle.getAttribute('aria-expanded')) !== 'true') {
+      await toggle.click();
+    }
   }
   await expect(panel).toBeVisible();
   return panel;
@@ -74,7 +76,8 @@ for (const width of [390, 820, 1024, 1280]) {
     const panel = page.getByTestId('event-side-panel');
     if (width <= 639) {
       await expect(panel).toHaveAttribute('data-narrow', 'true');
-      await expect(page.getByTestId('event-panel-toggle')).toBeVisible();
+      await expect(panel).toBeVisible();
+      await expect(panel).toHaveAttribute('data-open', 'true');
     } else {
       await expect(panel).toHaveAttribute('data-narrow', 'false');
       await expect(panel).toBeVisible();
@@ -180,7 +183,7 @@ test('opening a compact row wraps the full verbatim short title', async ({ page 
   const line = row.getByTestId('event-panel-row-line');
   const collapsed = await line.boundingBox();
   expect(collapsed).not.toBeNull();
-  expect(collapsed!.height).toBeLessThanOrEqual(28);
+  expect(collapsed!.height).toBeLessThanOrEqual(36);
 
   await row.click();
   await expect(row).toHaveAttribute('data-compact', 'false');

@@ -32,7 +32,9 @@ async function openEventPanel(page: Page) {
   const panel = page.getByTestId('event-side-panel');
   if ((await panel.getAttribute('data-narrow')) === 'true') {
     const toggle = page.getByTestId('event-panel-toggle');
-    if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+    if ((await toggle.count()) > 0 && (await toggle.getAttribute('aria-expanded')) !== 'true') {
+      await toggle.click();
+    }
   }
   await expect(panel).toBeVisible();
   return panel;

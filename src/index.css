@@ -255,6 +255,20 @@
   opacity: 1;
 }
 
+@keyframes story-flash {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.15;
+  }
+}
+
+.story-flash {
+  animation: story-flash 0.28s ease-in-out 3;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

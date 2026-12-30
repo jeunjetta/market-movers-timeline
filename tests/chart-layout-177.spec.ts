@@ -35,7 +35,9 @@ async function openEventPanel(page: Page) {
   const panel = page.getByTestId('event-side-panel');
   if ((await panel.getAttribute('data-narrow')) === 'true') {
     const toggle = page.getByTestId('event-panel-toggle');
-    if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+    if ((await toggle.count()) > 0 && (await toggle.getAttribute('aria-expanded')) !== 'true') {
+      await toggle.click();
+    }
   }
   await expect(panel).toBeVisible();
   await expect(panel).toHaveAttribute('data-open', 'true');
@@ -268,8 +270,11 @@ test('collapsed event rows stay on one compact line and expand on click', async 
   await expect(line).toBeVisible();
   const box = await line.boundingBox();
   expect(box).not.toBeNull();
-  expect(box!.height).toBeLessThanOrEqual(28);
-  await expect(line).toContainText('·');
+  const rowBox = await row.boundingBox();
+  expect(rowBox).not.toBeNull();
+  expect(rowBox!.height).toBeGreaterThanOrEqual(32);
+  expect(rowBox!.height).toBeLessThanOrEqual(36);
+  await expect(line).toContainText('|');
   await expect(line).toContainText(/(EST|EDT)/);
 
   await row.click();

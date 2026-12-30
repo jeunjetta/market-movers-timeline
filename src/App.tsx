@@ -189,6 +189,12 @@ export default function App() {
     const url = readChartUrlState(window.location.search);
     return chartFollowsEventOnLoad(url.eventId, url.ticker, null);
   });
+  // Extra group series wait for a deep link or Show the other prices.
+  // A landing auto-select, or a marker tap while browsing, stays on one series.
+  const [groupViewOpen, setGroupViewOpen] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return readInitialDeepLinkEventId() !== null;
+  });
   const [selectedEntityName, setSelectedEntityName] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [hoveredEventId, setHoveredEventId] = useState<string | null>(null);
@@ -312,6 +318,11 @@ export default function App() {
     [dataset]
   );
 
+  const handleOpenGroupView = useCallback(() => {
+    setGroupViewOpen(true);
+    setChartFollowsSelection(true);
+  }, []);
+
   const handleSearchSelectEvent = useCallback((id: string) => {
     // Auto-selecting a substring match must not chart that event's ticker.
     // "NET" matches "networks" and "SOL" matches "sold"; those rows are often BTC.
@@ -370,6 +381,7 @@ export default function App() {
     const id = pickDefaultEventId(dataset);
     setSelectedEventId(id);
     setChartFollowsSelection(false);
+    setGroupViewOpen(false);
     setSelectedEntityName(null);
     setSelectedDate(null);
     const timestampMs = id ? dataset.events.find((event) => event.id === id)?.timestampMs : null;
@@ -404,6 +416,7 @@ export default function App() {
     landingSelectionPendingRef.current = false;
     setSelectedEventId(null);
     setChartFollowsSelection(false);
+    setGroupViewOpen(false);
   }, []);
 
   const handleSelectEntity = useCallback((name: string) => {
@@ -692,6 +705,7 @@ export default function App() {
     setDeepLinkEventId(next.deepLinkEventId);
     setWindowAnchorMs(next.windowAnchorMs);
     setChartFollowsSelection(next.chartFollowsSelection);
+    setGroupViewOpen(false);
     setHeldEventTicker(next.heldEventTicker);
     setRestoredTicker(next.restoredTicker);
     setSearchQuery(next.searchQuery);
@@ -1151,7 +1165,8 @@ export default function App() {
                       homeResetCount={homeResetCount}
                       eventGroups={dataset.eventGroups ?? []}
                       groupTickerEvents={dataset.events}
-                      groupSeriesEnabled={chartFollowsSelection}
+                      groupSeriesEnabled={groupViewOpen}
+                      onOpenGroupView={handleOpenGroupView}
                     />
                   )}
                 </div>
@@ -1239,7 +1254,8 @@ export default function App() {
                       homeResetCount={homeResetCount}
                       eventGroups={dataset.eventGroups ?? []}
                       groupTickerEvents={dataset.events}
-                      groupSeriesEnabled={chartFollowsSelection}
+                      groupSeriesEnabled={groupViewOpen}
+                      onOpenGroupView={handleOpenGroupView}
                     />
                   )}
                 </div>

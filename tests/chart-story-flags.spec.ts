@@ -39,9 +39,18 @@ test('landing group selection does not fetch extra series until the reader opens
   await expect(page.getByTestId('price-chart-legend')).toHaveCount(0);
   expect(extra, extra.join('\n')).toEqual([]);
 
+  const extraAfterOpen: string[] = [];
+  page.on('request', (request) => {
+    const url = request.url();
+    if (url.includes('/api/market/prices') && url.includes('COIN')) extraAfterOpen.push(url);
+  });
   await page.getByTestId('show-group-prices').click();
   await expect(chartCanvas(page)).toHaveAttribute('data-group-tickers', /COIN/);
   await expect(page.getByTestId('price-chart-legend-COIN')).toBeVisible();
+  await expect(page.getByTestId('price-chart-legend-COIN')).toHaveAttribute('data-loading', 'false');
+  const hourlyExtra = extraAfterOpen.filter((url) => url.includes('interval=1h'));
+  expect(hourlyExtra.length).toBe(1);
+  expect(hourlyExtra[0]).toContain('tickers=COIN');
 });
 
 test('a grouped price story shows numbered flags and a colour legend, and tap opens the flag', async ({
@@ -63,10 +72,11 @@ test('a grouped price story shows numbered flags and a colour legend, and tap op
     '#BE123C'
   );
 
-  await flags.first().click();
+  await page.locator('[data-testid="price-chart-story-flag"][data-event-id="m-pair-coin"]').click();
   const story = page.getByTestId('price-chart-story');
   await expect(story).toBeVisible();
-  await expect(story).toContainText('Hub Group pair print');
+  await expect(story).toContainText('Coinbase pair print');
+  await expect(story).toContainText('Checked and not supported');
   await expect(story).toContainText(/E[SD]T/);
   await expect(page).toHaveURL(/[?&]event=m-pair-hubg(?:&|$)/);
 });

@@ -506,6 +506,7 @@ export function createApiHandler(
 ): (req: http.IncomingMessage, res: http.ServerResponse) => Promise<boolean> {
   const initialConfig = options?.config ?? loadServerConfig();
   const researchMarketEvent = options?.researchMarketEvent ?? researchMarketEventOnline;
+  let eventTickerMemo: { at: number; tickers: Set<string> } | null = null;
 
   function getEffectiveConfig(): ServerConfig {
     if (options?.config !== undefined) {
@@ -747,13 +748,19 @@ export function createApiHandler(
       const eventTickers = new Set<string>();
       const siteStore = asV3SiteStore(dbStore);
       if (siteStore) {
-        try {
-          for (const move of await siteStore.getPublicPriceMoves()) {
-            const ticker = move.ticker?.trim().toUpperCase();
-            if (ticker) eventTickers.add(ticker);
+        const now = Date.now();
+        if (eventTickerMemo && now - eventTickerMemo.at < 60_000) {
+          for (const ticker of eventTickerMemo.tickers) eventTickers.add(ticker);
+        } else {
+          try {
+            for (const move of await siteStore.getPublicPriceMoves()) {
+              const ticker = move.ticker?.trim().toUpperCase();
+              if (ticker) eventTickers.add(ticker);
+            }
+            eventTickerMemo = { at: now, tickers: new Set(eventTickers) };
+          } catch {
+            // A dataset read failure leaves the curated allowlist in charge.
           }
-        } catch {
-          // A dataset read failure leaves the curated allowlist in charge.
         }
       }
       const parsed = parsePricesQuery(parsedUrl.searchParams, readNowMs(), eventTickers);

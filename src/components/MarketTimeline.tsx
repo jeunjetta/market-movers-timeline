@@ -137,6 +137,8 @@ export interface MarketTimelineProps {
    * off the first load until the reader opens the event.
    */
   groupSeriesEnabled?: boolean;
+  /** Opens the selected group's extra series after the reader asks for them. */
+  onOpenGroupView?: () => void;
 }
 
 export const MarketTimeline: React.FC<MarketTimelineProps> = ({
@@ -178,6 +180,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   eventGroups = [],
   groupTickerEvents,
   groupSeriesEnabled = true,
+  onOpenGroupView,
 }) => {
   const [mountedClockMs] = useState(() => Date.now());
   const [localIndicators, setLocalIndicators] = useState<ChartIndicatorState>(EMPTY_CHART_INDICATORS);
@@ -807,7 +810,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
               <button
                 type="button"
                 data-testid="show-group-prices"
-                onClick={() => onSelectEvent(selectedEventId)}
+                onClick={() => onOpenGroupView?.()}
                 className="min-h-11 rounded-md border border-brand-border bg-brand px-3 text-[12px] font-medium text-white"
               >
                 Show the other prices

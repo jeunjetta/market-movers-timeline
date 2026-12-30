@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { MarketEventNode, PricePoint } from '../types/market-graph';
-import type { MarketPricesResponse, PriceSeries } from '../types/price-series';
+import type { MarketPricesResponse } from '../types/price-series';
 import {
   barsFromColumnar,
   barsFromPricePoints,
@@ -38,7 +38,6 @@ import {
   DEFAULT_CHART_TICKER,
   chartAriaLabel,
   chartSeriesTitle,
-  integerPriceQueryMs,
 } from '../lib/chart-ticker';
 import { simpleMovingAverage, SMA_200_PERIOD, SMA_50_PERIOD } from '../lib/chart-sma';
 import {
@@ -57,6 +56,7 @@ import {
   eventWindowPrices,
   groupSeriesColour,
 } from '../lib/chart-group-tickers';
+import { marketPricesPath } from '../lib/chart-price-request';
 import type { LightweightPriceLineApi } from '../lib/lightweight-charts-loader';
 
 const DAY_MS = 86_400_000;
@@ -225,25 +225,34 @@ function toUnix(ms: number): number {
   return Math.floor(ms / 1000);
 }
 
+async function fetchTickersBars(
+  tickers: readonly string[],
+  interval: '1h' | '1d',
+  fromMs: number,
+  toMs: number
+): Promise<Record<string, ChartBar[]>> {
+  const empty: Record<string, ChartBar[]> = {};
+  for (const ticker of tickers) empty[ticker] = [];
+  if (tickers.length === 0 || !(toMs > fromMs)) return empty;
+  const res = await fetch(marketPricesPath(tickers, interval, fromMs, toMs));
+  if (!res.ok) return empty;
+  const body = (await res.json()) as MarketPricesResponse;
+  const out = { ...empty };
+  for (const series of body.series) {
+    if (!tickers.includes(series.ticker)) continue;
+    out[series.ticker] = barsFromColumnar(series.t, series.c, series.v);
+  }
+  return out;
+}
+
 async function fetchTickerBars(
   ticker: string,
   interval: '1h' | '1d',
   fromMs: number,
   toMs: number
 ): Promise<ChartBar[]> {
-  if (!(toMs > fromMs)) return [];
-  const params = new URLSearchParams({
-    tickers: ticker,
-    from: integerPriceQueryMs(fromMs),
-    to: integerPriceQueryMs(toMs),
-    interval,
-  });
-  const res = await fetch(`/api/market/prices?${params.toString()}`);
-  if (!res.ok) return [];
-  const body = (await res.json()) as MarketPricesResponse;
-  const series = body.series.find((item: PriceSeries) => item.ticker === ticker);
-  if (!series) return [];
-  return barsFromColumnar(series.t, series.c, series.v);
+  const bars = await fetchTickersBars([ticker], interval, fromMs, toMs);
+  return bars[ticker] ?? [];
 }
 
 export const PriceChart: React.FC<PriceChartProps> = ({
@@ -426,45 +435,6 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     setTapReadout(null);
   }, [ticker, groupTickers.join('|')]);
 
-  useEffect(() => {
-    if (extraGroupTickers.length === 0) {
-      setGroupHourly({});
-      setGroupDaily({});
-      return;
-    }
-    let cancelled = false;
-    const pendingHourly: Record<string, ChartBar[] | null> = {};
-    const pendingDaily: Record<string, ChartBar[] | null> = {};
-    for (const item of extraGroupTickers) {
-      pendingHourly[item] = null;
-      pendingDaily[item] = null;
-    }
-    setGroupHourly(pendingHourly);
-    setGroupDaily(pendingDaily);
-    const toMs = Math.max(windowMaxMs, windowMinMs + HOUR_MS);
-    const hourlyFrom = Math.max(windowMinMs, toMs - MAX_HOURLY_SPAN_MS);
-    const dailyFrom = Math.min(windowMinMs - DAY_MS, toMs - SMA_LOOKBACK_MS);
-    for (const item of extraGroupTickers) {
-      void fetchTickerBars(item, '1h', hourlyFrom, toMs)
-        .then((bars) => {
-          if (!cancelled) setGroupHourly((prev) => ({ ...prev, [item]: bars }));
-        })
-        .catch(() => {
-          if (!cancelled) setGroupHourly((prev) => ({ ...prev, [item]: [] }));
-        });
-      void fetchTickerBars(item, '1d', dailyFrom, toMs)
-        .then((bars) => {
-          if (!cancelled) setGroupDaily((prev) => ({ ...prev, [item]: bars }));
-        })
-        .catch(() => {
-          if (!cancelled) setGroupDaily((prev) => ({ ...prev, [item]: [] }));
-        });
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [extraGroupTickers.join('|'), windowMinMs, windowMaxMs]);
-
   const allowBtcFallback = ticker === DEFAULT_CHART_TICKER;
   const fetchedSelected = useMemo(() => {
     const fetched = selectChartBars(hourly ?? [], daily ?? [], windowMinMs, windowMaxMs);
@@ -483,6 +453,55 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     if (loadState !== 'empty' || ticker === DEFAULT_CHART_TICKER) return;
     onEmptyTickerRef.current?.(ticker);
   }, [loadState, ticker]);
+
+  useEffect(() => {
+    if (extraGroupTickers.length === 0) {
+      setGroupHourly({});
+      setGroupDaily({});
+      return;
+    }
+    // Primary hourly and daily finish before any extra ticker is requested.
+    if (hourly === null || daily === null) return;
+    let cancelled = false;
+    const pendingHourly: Record<string, ChartBar[] | null> = {};
+    const pendingDaily: Record<string, ChartBar[] | null> = {};
+    for (const item of extraGroupTickers) {
+      pendingHourly[item] = null;
+      pendingDaily[item] = null;
+    }
+    setGroupHourly(pendingHourly);
+    setGroupDaily(pendingDaily);
+    const toMs = Math.max(windowMaxMs, windowMinMs + HOUR_MS);
+    const hourlyFrom = Math.max(windowMinMs, toMs - MAX_HOURLY_SPAN_MS);
+    const dailyFrom = Math.min(windowMinMs - DAY_MS, toMs - SMA_LOOKBACK_MS);
+    void fetchTickersBars(extraGroupTickers, '1h', hourlyFrom, toMs)
+      .then(async (groupBars) => {
+        if (cancelled) return;
+        setGroupHourly(groupBars);
+        const missing = extraGroupTickers.filter((item) => (groupBars[item] ?? []).length === 0);
+        if (missing.length === 0) {
+          const settled: Record<string, ChartBar[]> = {};
+          for (const item of extraGroupTickers) settled[item] = [];
+          setGroupDaily(settled);
+          return;
+        }
+        const dailyBars = await fetchTickersBars(missing, '1d', dailyFrom, toMs);
+        if (cancelled) return;
+        const settled: Record<string, ChartBar[]> = {};
+        for (const item of extraGroupTickers) settled[item] = dailyBars[item] ?? [];
+        setGroupDaily(settled);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        const empty: Record<string, ChartBar[]> = {};
+        for (const item of extraGroupTickers) empty[item] = [];
+        setGroupHourly(empty);
+        setGroupDaily(empty);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [extraGroupTickers.join('|'), windowMinMs, windowMaxMs, hourly, daily]);
   const showLoading = loadState === 'loading';
   const showEmpty = loadState === 'empty';
   const btcOverlayBars = useMemo(() => {
@@ -1605,6 +1624,9 @@ export const PriceChart: React.FC<PriceChartProps> = ({
             if (event.detail === 0) {
               const timeMs = markerTimeMs(openCluster ?? fallbackId);
               if (timeMs != null) showGroupTapReadout(timeMs);
+              if (!openCluster && storyFlags.some((flag) => flag.eventId === fallbackId)) {
+                setOpenStoryId(fallbackId);
+              }
               if (groupMode) return;
               if (openCluster) setOpenClusterId(openCluster);
               else onSelectEvent(fallbackId);
@@ -1648,6 +1670,8 @@ export const PriceChart: React.FC<PriceChartProps> = ({
             // Marker hit boxes sit on the plotted line. A phone tap there still
             // has to read each series, including when the tap opens a cluster.
             if (timeMs != null) showGroupTapReadout(timeMs);
+            const storyId = nearest && !groups.some((cluster) => cluster.id === nearest) ? nearest : fallbackId;
+            if (storyFlags.some((flag) => flag.eventId === storyId)) setOpenStoryId(storyId);
             if (groupMode) return;
             if (nearest && groups.some((cluster) => cluster.id === nearest)) {
               setOpenClusterId(nearest);
@@ -1699,7 +1723,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
                       aria-expanded={open}
                       aria-haspopup="dialog"
                       onClick={(event) => resolveTap(event, cluster.members[0]!.eventId, cluster.id)}
-                      className="absolute z-20 flex items-center justify-center rounded-full border border-brand-border bg-raised text-[10px] font-semibold tabular-nums text-ink"
+                      className="absolute z-40 flex items-center justify-center rounded-full border border-brand-border bg-raised text-[10px] font-semibold tabular-nums text-ink"
                       style={{
                         left: cluster.x - 11,
                         top: cluster.y - 11,
@@ -1762,6 +1786,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           ? placed.markers.flatMap((marker) => {
               const flag = storyFlags.find((item) => item.eventId === marker.eventId);
               if (!flag) return [];
+              const flagTop = marker.y > 40 ? marker.y - 36 : marker.y + 26;
               return [
                 <button
                   key={`story-flag-${flag.eventId}`}
@@ -1779,7 +1804,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
                   className="pointer-events-auto absolute z-30 flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-semibold tabular-nums"
                   style={{
                     left: marker.x - 10,
-                    top: marker.y - 10,
+                    top: flagTop,
                     backgroundColor: flag.colour,
                     color: flag.classKey === 'refuted' ? '#F3F6FA' : '#1E242C',
                   }}
@@ -1813,7 +1838,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
                       if (marker) showGroupTapReadout(marker.timeMs);
                     } else onSelectEvent(flag.eventId);
                   }}
-                  className="pointer-events-auto absolute z-20 rounded-md border border-line bg-surface/95 px-1.5 py-1 text-left text-[10px] leading-tight text-ink"
+                  className="pointer-events-none absolute z-20 rounded-md border border-line bg-surface/95 px-1.5 py-1 text-left text-[10px] leading-tight text-ink"
                   style={{
                     left: callout.left,
                     top: callout.top,
@@ -1897,27 +1922,23 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           role="group"
           aria-label="Chart series"
         >
-          {[
-            { ticker, label: ticker === DEFAULT_CHART_TICKER ? 'BTC' : ticker, colour: groupSeriesColour(0) },
-            ...plottedOverlays.map((overlay, index) => ({
-              ticker: overlay.ticker,
-              label: overlay.label,
-              colour: groupSeriesColour(index + 1),
-            })),
-          ].map((item) => {
-            const hidden = hiddenTickers.has(item.ticker);
+          {groupTickers.map((itemTicker, index) => {
+            const hidden = hiddenTickers.has(itemTicker);
+            const pending = itemTicker !== ticker && groupHourly[itemTicker] == null;
+            const label = itemTicker === DEFAULT_CHART_TICKER ? 'BTC' : itemTicker;
             return (
               <button
-                key={item.ticker}
+                key={itemTicker}
                 type="button"
                 aria-pressed={!hidden}
-                data-testid={`price-chart-legend-${item.ticker}`}
-                data-colour={item.colour}
+                data-testid={`price-chart-legend-${itemTicker}`}
+                data-colour={groupSeriesColour(index)}
+                data-loading={pending ? 'true' : 'false'}
                 onClick={() => {
                   setHiddenTickers((prev) => {
                     const next = new Set(prev);
-                    if (next.has(item.ticker)) next.delete(item.ticker);
-                    else next.add(item.ticker);
+                    if (next.has(itemTicker)) next.delete(itemTicker);
+                    else next.add(itemTicker);
                     return next;
                   });
                 }}
@@ -1928,9 +1949,9 @@ export const PriceChart: React.FC<PriceChartProps> = ({
                 <span
                   aria-hidden="true"
                   className="inline-block h-2 w-2 rounded-full"
-                  style={{ backgroundColor: item.colour }}
+                  style={{ backgroundColor: groupSeriesColour(index) }}
                 />
-                {item.label}
+                {pending ? `${label} · Loading` : label}
               </button>
             );
           })}

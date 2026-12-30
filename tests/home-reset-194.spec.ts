@@ -22,6 +22,9 @@ test('clicking MarketMovers returns to bare / with no event selected and filters
   page,
 }) => {
   await page.clock.install({ time: E2E_CLOCK_MS });
+  await page.addInitScript(() => {
+    localStorage.setItem('mmt-landing-journey', JSON.stringify({ choice: 'skipped', timestampMs: null }));
+  });
   await page.goto('/?ticker=NVDA&indicators=sma50&range=occurred&extra=1');
 
   const brandLink = page.getByRole('link', { name: /MarketMovers/ });

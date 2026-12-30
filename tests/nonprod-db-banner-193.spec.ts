@@ -24,6 +24,9 @@ test('shows dismissible non-prod auto-selected DB banner with Copy button outsid
     });
   });
 
+  await page.addInitScript(() => {
+    localStorage.setItem('mmt-landing-journey', JSON.stringify({ choice: 'skipped', timestampMs: null }));
+  });
   await page.goto('/');
   const banner = page.getByRole('status', { name: 'Non-production database notice' });
   await expect(banner).toBeVisible();
@@ -59,6 +62,9 @@ test('never shows the non-prod DB banner when /api/health reports environment=pr
     });
   });
 
+  await page.addInitScript(() => {
+    localStorage.setItem('mmt-landing-journey', JSON.stringify({ choice: 'skipped', timestampMs: null }));
+  });
   await page.goto('/');
   await page.waitForLoadState('networkidle');
   await expect(

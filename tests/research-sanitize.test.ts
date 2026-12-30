@@ -3,6 +3,10 @@ import { describe, it } from 'node:test';
 import {
   extractGroundingSources,
   extractResearchJsonBlock,
+  isResearchQuotaError,
+  RESEARCH_QUOTA_MESSAGE,
+  ResearchQuotaError,
+  researchHttpFailure,
   researchMarketEventOnline,
   sanitizeResearchCandidates,
 } from '../server/market-research.js';
@@ -110,5 +114,93 @@ describe('research response sanitising', () => {
   it('refuses to call the model without an API key', async () => {
     await assert.rejects(() => researchMarketEventOnline('What moved BTC?', [anchor], null), /API key/);
     await assert.rejects(() => researchMarketEventOnline('What moved BTC?', [anchor], ''), /API key/);
+  });
+
+  it('maps Gemini quota exhaustion to a 429 research message', () => {
+    const apiError = Object.assign(new Error('{"error":{"code":429,"status":"RESOURCE_EXHAUSTED"}}'), {
+      status: 429,
+    });
+    assert.equal(isResearchQuotaError(apiError), true);
+    assert.equal(isResearchQuotaError(new ResearchQuotaError()), true);
+    assert.equal(isResearchQuotaError({ statusCode: 429 }), true);
+    assert.equal(isResearchQuotaError({ code: '429' }), true);
+    assert.equal(isResearchQuotaError({ status: 'RESOURCE_EXHAUSTED' }), true);
+    assert.equal(isResearchQuotaError({ error: { status: 'RESOURCE_EXHAUSTED' } }), true);
+    assert.equal(isResearchQuotaError({ cause: { status: 429 } }), true);
+    assert.equal(isResearchQuotaError('got status: 429 Too Many Requests'), true);
+    assert.equal(isResearchQuotaError({ message: 'RESOURCE_EXHAUSTED: quota' }), true);
+    assert.equal(isResearchQuotaError(null), false);
+    assert.equal(isResearchQuotaError(12), false);
+    assert.equal(isResearchQuotaError(new Error('model overloaded')), false);
+    assert.equal(isResearchQuotaError({ status: 500, message: 'internal' }), false);
+
+    const cyclic: { cause?: unknown } = {};
+    cyclic.cause = cyclic;
+    assert.equal(isResearchQuotaError(cyclic), false);
+
+    assert.deepEqual(researchHttpFailure(apiError), { status: 429, error: RESEARCH_QUOTA_MESSAGE });
+    assert.deepEqual(researchHttpFailure(new ResearchQuotaError()), {
+      status: 429,
+      error: RESEARCH_QUOTA_MESSAGE,
+    });
+    assert.deepEqual(researchHttpFailure(new Error('Live web research requires a Gemini API key')), {
+      status: 403,
+      error: 'Live web research requires a Gemini API key',
+    });
+    assert.deepEqual(researchHttpFailure(new Error('PERMISSION_DENIED')), {
+      status: 403,
+      error: 'PERMISSION_DENIED',
+    });
+    assert.deepEqual(researchHttpFailure(new Error('upstream 403')), {
+      status: 403,
+      error: 'upstream 403',
+    });
+    assert.deepEqual(researchHttpFailure(new Error('empty response')), {
+      status: 500,
+      error: 'empty response',
+    });
+    assert.deepEqual(researchHttpFailure('boom'), { status: 500, error: 'boom' });
+    assert.deepEqual(researchHttpFailure({ message: 'plain object' }), {
+      status: 500,
+      error: 'plain object',
+    });
+    assert.deepEqual(researchHttpFailure(null), {
+      status: 500,
+      error: 'Online market research failed.',
+    });
+  });
+
+  it('rethrows a Gemini 429 from generateContent as ResearchQuotaError', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ error: { code: 429, message: 'Quota exceeded', status: 'RESOURCE_EXHAUSTED' } }), {
+        status: 429,
+        headers: { 'Content-Type': 'application/json' },
+      })) as typeof fetch;
+    try {
+      await assert.rejects(
+        () => researchMarketEventOnline('What moved BTC?', [anchor], 'test-research-key'),
+        (err: unknown) => err instanceof ResearchQuotaError && err.message === RESEARCH_QUOTA_MESSAGE
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('rethrows a non-quota Gemini failure unchanged', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ error: { code: 500, message: 'backend failed', status: 'INTERNAL' } }), {
+        status: 500,
+        headers: { 'Content-Type': 'application/json' },
+      })) as typeof fetch;
+    try {
+      await assert.rejects(
+        () => researchMarketEventOnline('What moved BTC?', [anchor], 'test-research-key'),
+        (err: unknown) => err instanceof Error && !(err instanceof ResearchQuotaError)
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });

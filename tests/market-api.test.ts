@@ -6,6 +6,7 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import type { MarketGraphDataset, MarketGraphMeta } from '../src/types/market-graph.js';
 import { encodeTestAuthToken } from '../server/auth.js';
+import type { researchMarketEventOnline } from '../server/market-research.js';
 import { openMinimalV3Store } from './v3-memory-store.js';
 
 function authHeaders(role: 'visitor' | 'operator' = 'visitor'): Record<string, string> {
@@ -428,5 +429,72 @@ describe('market HTTP API', () => {
     } finally {
       await reader.cancel();
     }
+  });
+});
+
+describe('market research quota mapping', () => {
+  let server: http.Server;
+  let base = '';
+  let v3: Awaited<ReturnType<typeof openMinimalV3Store>> | undefined;
+  let researchImpl: typeof researchMarketEventOnline = async () => {
+    throw new Error('research stub missing');
+  };
+
+  before(async () => {
+    v3 = await openMinimalV3Store();
+    server = createAskHttpServer({
+      config: {
+        port: 0,
+        host: '127.0.0.1',
+        modelName: 'gemini-4-neon',
+        agentId: 'test-agent',
+        apiKey: 'test-research-key',
+        hasApiKey: true,
+      },
+      dbStore: v3.store,
+      researchMarketEvent: (query, existingEvents, apiKey) => researchImpl(query, existingEvents, apiKey),
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    base = `http://127.0.0.1:${address.port}`;
+  });
+
+  after(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await v3?.store.close();
+    try {
+      v3?.instance.closeSync();
+    } catch {
+      /* store.close() may already have closed the shared instance */
+    }
+  });
+
+  it('returns HTTP 429 and a clear quota message when Gemini is exhausted', async () => {
+    researchImpl = async () => {
+      throw Object.assign(new Error('RESOURCE_EXHAUSTED'), { status: 429 });
+    };
+    const research = await fetch(`${base}/api/market/research`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ query: 'What moved BTC?' }),
+    });
+    assert.equal(research.status, 429);
+    const body = (await research.json()) as { error: string };
+    assert.equal(body.error, 'Research quota reached, try later.');
+  });
+
+  it('keeps a generic 500 for non-quota research failures', async () => {
+    researchImpl = async () => {
+      throw new Error('The web research model returned an empty response. Please try again.');
+    };
+    const research = await fetch(`${base}/api/market/research`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ query: 'What moved BTC?' }),
+    });
+    assert.equal(research.status, 500);
+    const body = (await research.json()) as { error: string };
+    assert.match(body.error, /empty response/);
   });
 });

@@ -48,7 +48,7 @@ npm run reset:v3 -- --dir <folder> --db ./data/market_movers.duckdb
 env -u DUCKDB_PATH npm run reset:v3 -- --sheet-id <SHEET_ID> --db md:market-movers-db --i-really-mean-prod
 ```
 
-`--sheet-id` may be omitted when `V2_SHEET_ID` is set. MotherDuck targets (`md:…` or `motherduck:…`) are refused unless `--i-really-mean-prod` is passed. The token is read only from `MOTHERDUCK_TOKEN` and is never printed. The MotherDuck path clones prod to a timestamped backup, builds and validates a local DuckDB file, copies that file into a temp MotherDuck database, swaps only after checks pass, and restores prod from the backup if any step fails. `price_bars` and `pending_submissions` still come from the current prod DB. The backup database is kept; its name is printed. Full runbook: `docs/DEPLOYMENT.md` Option A5.
+`--sheet-id` may be omitted when `V2_SHEET_ID` is set. MotherDuck targets (`md:…` or `motherduck:…`) are refused unless `--i-really-mean-prod` is passed. The token is read only from `MOTHERDUCK_TOKEN` and is never printed. The MotherDuck path clones prod to a timestamped backup, builds and validates a local DuckDB file, copies that file into a temp MotherDuck database, swaps only after checks pass, and restores prod from the backup if any step fails. `price_bars` (including `volume`) and `pending_submissions` still come from the current prod DB. A non-null stored volume is never overwritten with null or 0. Blank sheet rows are skipped and the skip count is printed on both a real run and `--dry-run`. The backup database is kept; its name is printed. Full runbook: `docs/DEPLOYMENT.md` Option A5.
 
 Daily closed BTC-USD bars: `docs/DEPLOYMENT.md` Option A6 (`npm run backfill:bars`). MotherDuck backfill requires `--prod`.
 

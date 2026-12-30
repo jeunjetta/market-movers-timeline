@@ -172,3 +172,8 @@ Node Full-Stack Server (server.ts → server/index.ts)
 
 - **Who verifies**:
   - Nobody verifies their own entries. Shiny Coin verifies crypto rows and Qant Savant verifies shares rows.
+
+### ADR-022: Preserve `price_bars.volume` on reset and skip blank sheet rows
+- **Context**: #201. `npm run reset:v3` rebuilds editorial tables and restores `price_bars`, but the backup SELECT and restore INSERT omitted `volume`, so every reload wiped stored candle volume. Blank sheet rows could also fail required-field checks.
+- **Decision**: Snapshot `price_bars` including `volume`, keyed by `(ticker, interval, ts_ms)`, and restore those values after the rebuild. A non-null existing volume is never overwritten with null or 0. Databases that lack a `volume` column restore with null volume. The v3 sheet loader skips a row when every meaningful field is empty or whitespace; default-false `is_commentary` / `is_forecast` do not keep a row. The skip count is logged and shown on `--dry-run`. `--sheet-id`, `--dry-run`, and `--i-really-mean-prod` are unchanged. No schema change.
+- **Consequences**: A sheet reload keeps chart volume already stored on `price_bars`. Blank CSV rows no longer fail the load. Partial rows with any meaningful field still fail required-field checks.

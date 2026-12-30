@@ -39,8 +39,8 @@ import { simpleMovingAverage, SMA_200_PERIOD, SMA_50_PERIOD } from '../lib/chart
 import {
   EMA_20_PERIOD,
   exponentialMovingAverage,
-  hasVolumeBars,
   volumeHistogram,
+  volumeToggleAvailable,
 } from '../lib/chart-indicators';
 import { MARKER_HIT_PX, clampMarkerY, markerHitBox, markerHitBoxes, markerIsOnPlot, markerTapPoint, nearestMarkerId } from '../lib/chart-marker-hit';
 import { formatEasternClock } from '../lib/time-format';
@@ -409,8 +409,8 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   }, [daily]);
 
   useEffect(() => {
-    onVolumeAvailableRef.current?.(hasVolumeBars(selected.bars));
-  }, [selected.bars]);
+    onVolumeAvailableRef.current?.(volumeToggleAvailable(hourly, daily, selected.bars));
+  }, [hourly, daily, selected.bars]);
 
   const indexed = shouldIndexOverlay(1 + plottedOverlays.length);
   indexedRef.current = indexed;

@@ -63,3 +63,18 @@ export function hasVolumeBars(bars: readonly ChartBar[]): boolean {
   }
   return false;
 }
+
+/**
+ * Volume toggle stays hidden until both hourly and daily fetches for the
+ * current ticker have finished and the plotted series has non-zero volume.
+ * Daily bars can arrive first with volume while hourly MU-style prints are
+ * still pending and later replace the series with zeros.
+ */
+export function volumeToggleAvailable(
+  hourly: readonly ChartBar[] | null,
+  daily: readonly ChartBar[] | null,
+  bars: readonly ChartBar[]
+): boolean {
+  if (hourly === null || daily === null) return false;
+  return hasVolumeBars(bars);
+}

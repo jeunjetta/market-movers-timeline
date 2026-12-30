@@ -38,7 +38,7 @@
 
 ## #201: [Bug] reset:v3 wipes price_bars.volume; loader should skip blank sheet rows
 
-- **Created:** 2026-12-30T08:46:46Z by @cursor[bot] | **Updated:** 2026-12-30T08:46:46Z
+- **Created:** 2026-12-30T08:46:46Z by @cursor[bot] | **Updated:** 2026-12-30T08:59:24Z
 - **Labels:** none
 
 Requested by Code Ninja (schema/loader/reset owner), 30 Dec 2026.

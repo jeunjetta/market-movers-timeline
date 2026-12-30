@@ -6,14 +6,20 @@ import {
   LANDING_JOURNEY_QUESTIONS,
   LANDING_JOURNEY_SKIP,
   LANDING_JOURNEY_TIMESTAMP_PROMPT,
+  LANDING_AUTO_EVENT_KEY,
+  clearLandingAutoEventId,
   clearStoredLandingJourney,
+  explicitDeepLinkEventId,
   forecastEvents,
   journeyFocus,
   nearestEventId,
   nextLandingJourneyIndex,
   parseJourneyTimestamp,
+  readInitialDeepLinkEventId,
+  readLandingAutoEventId,
   readStoredLandingJourney,
   resolveLandingJourney,
+  writeLandingAutoEventId,
   writeStoredLandingJourney,
   type LandingJourneyAnswers,
 } from '../src/lib/landing-journey.js';
@@ -55,6 +61,89 @@ describe('landing journey (#190)', () => {
     assert.equal(resolveLandingJourney(top), 'top-down');
     assert.equal(resolveLandingJourney(neither), 'skipped');
     assert.equal(resolveLandingJourney(both), 'bottom-up');
+  });
+
+  it('treats a reloaded auto-written event as landing state, not an explicit deep link', () => {
+    assert.equal(
+      explicitDeepLinkEventId({
+        urlEventId: 'm-now-quiet',
+        navigationType: 'reload',
+        autoEventId: 'm-now-quiet',
+      }),
+      null
+    );
+    assert.equal(
+      explicitDeepLinkEventId({
+        urlEventId: 'm-now-next',
+        navigationType: 'navigate',
+        autoEventId: 'm-now-quiet',
+      }),
+      'm-now-next'
+    );
+    assert.equal(
+      explicitDeepLinkEventId({
+        urlEventId: 'm-now-next',
+        navigationType: 'reload',
+        autoEventId: 'm-now-quiet',
+      }),
+      'm-now-next'
+    );
+    assert.equal(
+      explicitDeepLinkEventId({
+        urlEventId: null,
+        navigationType: 'reload',
+        autoEventId: 'm-now-quiet',
+      }),
+      null
+    );
+    assert.equal(
+      explicitDeepLinkEventId({
+        urlEventId: 'm-now-quiet',
+        navigationType: 'navigate',
+        autoEventId: 'm-now-quiet',
+      }),
+      'm-now-quiet'
+    );
+    assert.equal(
+      explicitDeepLinkEventId({
+        urlEventId: 'm-now-quiet',
+        navigationType: null,
+        autoEventId: 'm-now-quiet',
+      }),
+      null
+    );
+  });
+
+  it('remembers the landing auto-selected event across a reload', () => {
+    const storage = memoryStorage();
+    assert.equal(readLandingAutoEventId(storage), null);
+    writeLandingAutoEventId('m-now-quiet', storage);
+    assert.equal(storage.store.get(LANDING_AUTO_EVENT_KEY), 'm-now-quiet');
+    assert.equal(readLandingAutoEventId(storage), 'm-now-quiet');
+    writeLandingAutoEventId('bad id', storage);
+    assert.equal(readLandingAutoEventId(storage), 'm-now-quiet');
+    clearLandingAutoEventId(storage);
+    assert.equal(readLandingAutoEventId(storage), null);
+    assert.equal(readLandingAutoEventId(null), null);
+    writeLandingAutoEventId('m-now', null);
+    clearLandingAutoEventId(null);
+    storage.store.set(LANDING_AUTO_EVENT_KEY, 'bad id');
+    assert.equal(readLandingAutoEventId(storage), null);
+    assert.equal(readInitialDeepLinkEventId(), null);
+    const throwing = {
+      getItem: () => {
+        throw new Error('blocked');
+      },
+      setItem: () => {
+        throw new Error('blocked');
+      },
+      removeItem: () => {
+        throw new Error('blocked');
+      },
+    };
+    assert.equal(readLandingAutoEventId(throwing), null);
+    writeLandingAutoEventId('m-now-quiet', throwing);
+    clearLandingAutoEventId(throwing);
   });
 
   it('skips the cause question when the reader did not see a big move', () => {

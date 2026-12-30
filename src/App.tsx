@@ -73,7 +73,9 @@ import {
 import {
   clearStoredLandingJourney,
   journeyFocus,
+  readInitialDeepLinkEventId,
   readStoredLandingJourney,
+  writeLandingAutoEventId,
   type LandingJourneyState,
 } from './lib/landing-journey';
 
@@ -153,8 +155,9 @@ export default function App() {
   );
   // Capture the landing query before the selection effect writes ?event= for the auto-picked row.
   const [deepLinkEventId, setDeepLinkEventId] = useState<string | null>(() =>
-    typeof window === 'undefined' ? null : readSelectedEventId(window.location.search)
+    readInitialDeepLinkEventId()
   );
+  const landingAutoEventWritten = useRef(false);
   // Once the reader explicitly returns home or clears selection, SSE refreshes stay unselected.
   const selectionClearedRef = useRef(false);
   const [homeResetCount, setHomeResetCount] = useState(0);
@@ -679,6 +682,13 @@ export default function App() {
     journeyFocusApplied.current = null;
     setJourneyResetToken((count) => count + 1);
   }, []);
+
+  useEffect(() => {
+    if (landingAutoEventWritten.current) return;
+    if (deepLinkEventId || !selectedEventId) return;
+    writeLandingAutoEventId(selectedEventId);
+    landingAutoEventWritten.current = true;
+  }, [deepLinkEventId, selectedEventId]);
 
   useEffect(() => {
     if (!dataset || journey?.choice !== 'bottom-up' || journey.timestampMs == null) return;

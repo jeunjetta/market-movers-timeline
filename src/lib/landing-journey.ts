@@ -10,6 +10,8 @@ import { fromEtWallMs } from './et-ticks.js';
 
 export const LANDING_JOURNEY_KEY = 'mmt-landing-journey';
 
+export const LANDING_AUTO_EVENT_KEY = 'mmt-landing-auto-event';
+
 export const JOURNEY_LOCKSTEP_WINDOW_MS = 6 * 3_600_000;
 
 export const JOURNEY_EARLIER_LOOKBACK_MS = 48 * 3_600_000;
@@ -140,6 +142,85 @@ export function clearStoredLandingJourney(
   } catch {
     // Private browsing can refuse localStorage writes.
   }
+}
+
+const AUTO_EVENT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+
+export function readLandingAutoEventId(
+  storage: Pick<Storage, 'getItem'> | null | undefined = typeof window === 'undefined'
+    ? null
+    : window.sessionStorage
+): string | null {
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(LANDING_AUTO_EVENT_KEY);
+    if (!raw || !AUTO_EVENT_ID.test(raw)) return null;
+    return raw;
+  } catch {
+    return null;
+  }
+}
+
+export function writeLandingAutoEventId(
+  eventId: string,
+  storage: Pick<Storage, 'setItem'> | null | undefined = typeof window === 'undefined'
+    ? null
+    : window.sessionStorage
+): void {
+  if (!storage || !AUTO_EVENT_ID.test(eventId)) return;
+  try {
+    storage.setItem(LANDING_AUTO_EVENT_KEY, eventId);
+  } catch {
+    // Private browsing can refuse sessionStorage writes.
+  }
+}
+
+export function clearLandingAutoEventId(
+  storage: Pick<Storage, 'removeItem'> | null | undefined = typeof window === 'undefined'
+    ? null
+    : window.sessionStorage
+): void {
+  if (!storage) return;
+  try {
+    storage.removeItem(LANDING_AUTO_EVENT_KEY);
+  } catch {
+    // Private browsing can refuse sessionStorage writes.
+  }
+}
+
+/**
+ * A `?event=` value is an explicit deep link unless this tab reloaded the
+ * landing auto-select that the app itself wrote into the URL.
+ * When navigation timing is missing, a URL event that matches the remembered
+ * auto-select is treated as that landing state.
+ */
+export function explicitDeepLinkEventId(input: {
+  urlEventId: string | null;
+  navigationType: string | null;
+  autoEventId: string | null;
+}): string | null {
+  if (!input.urlEventId) return null;
+  if (
+    input.autoEventId === input.urlEventId &&
+    (input.navigationType === 'reload' || input.navigationType == null)
+  ) {
+    return null;
+  }
+  return input.urlEventId;
+}
+
+export function readInitialDeepLinkEventId(): string | null {
+  if (typeof window === 'undefined') return null;
+  const urlEventId = new URLSearchParams(window.location.search).get('event');
+  const safeUrlEventId = urlEventId && AUTO_EVENT_ID.test(urlEventId) ? urlEventId : null;
+  const navigation = performance.getEntriesByType('navigation')[0] as
+    | PerformanceNavigationTiming
+    | undefined;
+  return explicitDeepLinkEventId({
+    urlEventId: safeUrlEventId,
+    navigationType: navigation?.type ?? null,
+    autoEventId: readLandingAutoEventId(),
+  });
 }
 
 function wallMsFromParts(

@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   LANDING_JOURNEY_QUESTIONS,
   LANDING_JOURNEY_SKIP,
@@ -47,6 +47,7 @@ export const LandingJourney: React.FC<LandingJourneyProps> = ({
   onComplete,
 }) => {
   const headingId = useId();
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
   const initial = useMemo(() => storedOrFresh(), [resetToken]);
   const [step, setStep] = useState<Step>(initial.step);
   const [questionIndex, setQuestionIndex] = useState(0);
@@ -85,9 +86,21 @@ export const LandingJourney: React.FC<LandingJourneyProps> = ({
       .slice(0, 6);
   }, [events, clockMs]);
 
-  if (step === 'done' && pendingChoice !== 'bottom-up') return null;
-  if (initial.stored && initial.stored.choice !== 'bottom-up') return null;
-  if (initial.stored?.choice === 'bottom-up' && initial.stored.timestampMs != null) return null;
+  const hidden =
+    (step === 'done' && pendingChoice !== 'bottom-up') ||
+    Boolean(initial.stored && initial.stored.choice !== 'bottom-up') ||
+    Boolean(initial.stored?.choice === 'bottom-up' && initial.stored.timestampMs != null);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog || hidden) return;
+    if (!dialog.open) dialog.showModal();
+    return () => {
+      if (dialog.open) dialog.close();
+    };
+  }, [hidden, resetToken]);
+
+  if (hidden) return null;
 
   const finish = (state: LandingJourneyState) => {
     writeStoredLandingJourney(state);
@@ -139,23 +152,33 @@ export const LandingJourney: React.FC<LandingJourneyProps> = ({
 
   const showTimestamp = step === 'timestamp' || pendingChoice === 'bottom-up';
   const question = LANDING_JOURNEY_QUESTIONS[questionIndex];
+  const labelId = showTimestamp ? `${headingId}-time` : headingId;
 
   return (
-    <div className="landing-journey w-full min-w-0" data-testid="landing-journey">
+    <dialog
+      ref={dialogRef}
+      className="landing-journey"
+      data-testid="landing-journey"
+      aria-labelledby={labelId}
+      onCancel={(event) => {
+        event.preventDefault();
+        skip();
+      }}
+    >
       {step === 'ask' && question && (
         <section
           className="journey-box w-full"
           data-open={open ? 'true' : 'false'}
-          aria-labelledby={headingId}
         >
           <div className="journey-box-inner">
-            <div className="rounded-xl border border-line bg-surface px-4 py-5 sm:px-6">
-              <p id={headingId} className="journey-question text-base sm:text-lg font-semibold text-ink">
+            <div className="journey-panel">
+              <h1 id={headingId} className="journey-question text-lg sm:text-2xl font-semibold text-ink">
                 {question.prompt}
-              </p>
-              <div className="mt-4 flex flex-wrap gap-2">
+              </h1>
+              <div className="mt-6 flex flex-wrap justify-center gap-2">
                 <button
                   type="button"
+                  autoFocus
                   className="inline-flex min-h-11 min-w-20 items-center justify-center rounded-lg border border-brand-border bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-hover"
                   onClick={() => answer(true)}
                 >
@@ -186,19 +209,18 @@ export const LandingJourney: React.FC<LandingJourneyProps> = ({
           className="journey-box w-full"
           data-open={open ? 'true' : 'false'}
           data-testid="journey-timestamp"
-          aria-labelledby={`${headingId}-time`}
         >
           <div className="journey-box-inner">
-            <div className="rounded-xl border border-line bg-surface px-4 py-5 sm:px-6">
-              <p
+            <div className="journey-panel">
+              <h1
                 id={`${headingId}-time`}
-                className="journey-question text-base sm:text-lg font-semibold text-ink"
+                className="journey-question text-lg sm:text-2xl font-semibold text-ink"
               >
                 {LANDING_JOURNEY_TIMESTAMP_PROMPT}
-              </p>
-              <p className="mt-1 text-sm text-muted">{LANDING_JOURNEY_TIMESTAMP_HINT}</p>
-              <form className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-end" onSubmit={submitPaste}>
-                <label className="min-w-0 flex-1 text-sm text-muted">
+              </h1>
+              <p className="mt-2 text-sm text-muted">{LANDING_JOURNEY_TIMESTAMP_HINT}</p>
+              <form className="mt-4 flex w-full flex-col gap-2 sm:flex-row sm:items-end" onSubmit={submitPaste}>
+                <label className="min-w-0 flex-1 text-left text-sm text-muted">
                   Time of the move
                   <input
                     className="mt-1 w-full min-h-11 rounded-lg border border-line bg-inset px-3 text-sm text-ink tabular-nums"
@@ -206,6 +228,7 @@ export const LandingJourney: React.FC<LandingJourneyProps> = ({
                     onChange={(event) => setPaste(event.target.value)}
                     placeholder="Dec 22, 2026 6:00 AM EST"
                     autoComplete="off"
+                    autoFocus
                   />
                 </label>
                 <button
@@ -221,7 +244,7 @@ export const LandingJourney: React.FC<LandingJourneyProps> = ({
                 </p>
               )}
               {pickable.length > 0 && (
-                <ul className="mt-4 space-y-2">
+                <ul className="mt-4 w-full space-y-2">
                   {pickable.map((event) => (
                     <li key={event.id}>
                       <button
@@ -251,6 +274,6 @@ export const LandingJourney: React.FC<LandingJourneyProps> = ({
           </div>
         </section>
       )}
-    </div>
+    </dialog>
   );
 };

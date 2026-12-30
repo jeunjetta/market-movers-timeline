@@ -57,6 +57,10 @@ test('journey 1 lands on the chart at a pasted time with causes and related move
   await answer(page, 'Do you want to know what caused it?', 'Yes');
   await answer(page, 'Are you checking whether a predicted event moved the market?', 'No');
   await expect(page.getByTestId('journey-timestamp')).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Time of the move' })).toHaveAttribute(
+    'placeholder',
+    'Dec 22, 2026 6:00 AM EST'
+  );
   const moveMs = E2E_CLOCK_MS - 6 * 3_600_000;
   await page.getByRole('textbox', { name: 'Time of the move' }).fill(new Date(moveMs).toISOString());
   await page.getByRole('button', { name: 'Show this time' }).click();
@@ -75,7 +79,6 @@ test('journey 1 lands on the chart at a pasted time with causes and related move
 test('journey 2 lands on the predicted events list', async ({ page }) => {
   await page.goto('/');
   await answer(page, 'Did you see a big price move?', 'No');
-  await answer(page, 'Do you want to know what caused it?', 'No');
   await answer(page, 'Are you checking whether a predicted event moved the market?', 'Yes');
   await expect(page.getByTestId('journey-forecasts-note')).toBeVisible();
   await expect(page.getByRole('heading', { name: /Complete Market Events Ledger \(3\)/ })).toBeVisible();
@@ -83,6 +86,10 @@ test('journey 2 lands on the predicted events list', async ({ page }) => {
   await expect(page.getByText('Outcome pending').first()).toBeVisible();
   const stored = await page.evaluate((key) => window.localStorage.getItem(key), LANDING_JOURNEY_KEY);
   expect(stored).toContain('top-down');
+  await page.getByRole('button', { name: 'Show all events' }).click();
+  await expect(page.getByTestId('journey-forecasts-note')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: /Complete Market Events Ledger \(/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Complete Market Events Ledger \(3\)/ })).toHaveCount(0);
   await assertNoHorizontalOverflow(page);
 });
 
@@ -98,6 +105,9 @@ test('skip hides the questions, keeps the chart, and remembers the choice', asyn
   await expect(page.getByTestId('landing-journey')).toHaveCount(0);
   await expect(page.locator('#landing-explainer')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Coinbase BTC/USD Trend & Market Movers' })).toBeVisible();
+  await page.getByRole('button', { name: 'Change answers' }).click();
+  await expect(page.getByTestId('landing-journey')).toBeVisible();
+  await expect(page.getByText('Did you see a big price move?')).toBeVisible();
 });
 
 test('questions wrap at 360px with no overlap or overflow', async ({ page }) => {

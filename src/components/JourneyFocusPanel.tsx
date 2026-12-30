@@ -120,6 +120,11 @@ export const JourneyFocusPanel: React.FC<JourneyFocusPanelProps> = ({
     >
       <h2 className="text-sm font-semibold text-ink">What moved around this time</h2>
       <p className="mt-1 text-xs text-muted tabular-nums">{formatEasternClock(timestampMs)}</p>
+      {focus.nearestEventId == null && (
+        <p className="mt-2 text-sm text-muted" data-testid="journey-no-move">
+          No move found near this time.
+        </p>
+      )}
       <div className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-2">
         <EventList title="Causes" testId="journey-causes" events={focus.causes} onSelectEvent={onSelectEvent} />
         <MoveList

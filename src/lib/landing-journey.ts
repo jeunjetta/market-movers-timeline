@@ -6,11 +6,13 @@
 
 import type { EventGroupMembership, EventPriceMove, MarketGraphEdge } from '../types/market-graph.js';
 import { ledUpToEvents } from './chart-led-up-to.js';
-import { easternOffsetMinutes, fromEtWallMs } from './et-ticks.js';
+import { fromEtWallMs } from './et-ticks.js';
 
 export const LANDING_JOURNEY_KEY = 'mmt-landing-journey';
 
 export const JOURNEY_LOCKSTEP_WINDOW_MS = 6 * 3_600_000;
+
+export const JOURNEY_EARLIER_LOOKBACK_MS = 48 * 3_600_000;
 
 export type LandingJourneyChoice = 'bottom-up' | 'top-down' | 'skipped';
 
@@ -69,9 +71,19 @@ const MONTHS: Record<string, number> = {
 
 /** Cause search wins when the reader wants the cause; otherwise a prediction check. */
 export function resolveLandingJourney(answers: LandingJourneyAnswers): LandingJourneyChoice {
-  if (answers.wantCause) return 'bottom-up';
+  if (answers.sawMove && answers.wantCause) return 'bottom-up';
   if (answers.checkForecast) return 'top-down';
   return 'skipped';
+}
+
+/** Next question index after an answer, or null when the questions are done. */
+export function nextLandingJourneyIndex(
+  questionIndex: number,
+  answers: LandingJourneyAnswers
+): number | null {
+  if (questionIndex === 0 && !answers.sawMove) return 2;
+  const next = questionIndex + 1;
+  return next < LANDING_JOURNEY_QUESTIONS.length ? next : null;
 }
 
 export function readStoredLandingJourney(
@@ -117,6 +129,19 @@ export function writeStoredLandingJourney(
   }
 }
 
+export function clearStoredLandingJourney(
+  storage: Pick<Storage, 'removeItem'> | null | undefined = typeof window === 'undefined'
+    ? null
+    : window.localStorage
+): void {
+  if (!storage) return;
+  try {
+    storage.removeItem(LANDING_JOURNEY_KEY);
+  } catch {
+    // Private browsing can refuse localStorage writes.
+  }
+}
+
 function wallMsFromParts(
   year: number,
   month: number,
@@ -145,11 +170,8 @@ function easternInstant(
     hour += 12;
   }
   const wall = wallMsFromParts(year, month, day, hour, minute);
-  const instant = fromEtWallMs(wall);
-  const offset = easternOffsetMinutes(instant);
-  const expected = zone === 'EDT' ? -240 : -300;
-  if (offset !== expected) return fromEtWallMs(wall);
-  return instant;
+  const offsetMinutes = zone === 'EDT' ? -240 : -300;
+  return wall - offsetMinutes * 60_000;
 }
 
 function parseEasternClock(raw: string): number | null {
@@ -281,19 +303,31 @@ export function journeyFocus<T extends JourneyEventLike>(input: {
   edges: readonly MarketGraphEdge[];
   eventGroups?: readonly EventGroupMembership[];
 }): JourneyFocusResult<T> {
-  const nearestId = nearestEventId(input.events, input.timestampMs);
-  const nearest = nearestId ? input.events.find((event) => event.id === nearestId) ?? null : null;
+  const windowStart = input.timestampMs - JOURNEY_LOCKSTEP_WINDOW_MS;
+  const windowEnd = input.timestampMs + JOURNEY_LOCKSTEP_WINDOW_MS;
+  const nearestCandidateId = nearestEventId(input.events, input.timestampMs);
+  const nearestCandidate = nearestCandidateId
+    ? input.events.find((event) => event.id === nearestCandidateId) ?? null
+    : null;
+  const nearest =
+    nearestCandidate &&
+    nearestCandidate.timestampMs >= windowStart &&
+    nearestCandidate.timestampMs <= windowEnd
+      ? nearestCandidate
+      : null;
+  const nearestId = nearest?.id ?? null;
   const causes = nearest
     ? ledUpToEvents(nearest.id, input.events, input.edges, input.eventGroups ?? [])
     : [];
-  const windowStart = input.timestampMs - JOURNEY_LOCKSTEP_WINDOW_MS;
-  const windowEnd = input.timestampMs + JOURNEY_LOCKSTEP_WINDOW_MS;
+  const earlierStart = windowStart - JOURNEY_EARLIER_LOOKBACK_MS;
   const earlier = input.events
     .filter(
       (event) =>
         Number.isFinite(event.timestampMs) &&
         event.timestampMs < windowStart &&
-        event.id !== nearestId
+        event.timestampMs >= earlierStart &&
+        event.id !== nearestId &&
+        signedMove(event) != null
     )
     .sort((a, b) => b.timestampMs - a.timestampMs || a.id.localeCompare(b.id));
   const primary = nearest ? signedMove(nearest) : null;

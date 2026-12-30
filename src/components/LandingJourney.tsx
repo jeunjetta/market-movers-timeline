@@ -4,6 +4,7 @@ import {
   LANDING_JOURNEY_SKIP,
   LANDING_JOURNEY_TIMESTAMP_HINT,
   LANDING_JOURNEY_TIMESTAMP_PROMPT,
+  nextLandingJourneyIndex,
   parseJourneyTimestamp,
   readStoredLandingJourney,
   resolveLandingJourney,
@@ -18,6 +19,7 @@ import type { MarketEventNode } from '../types/market-graph';
 export interface LandingJourneyProps {
   events: readonly MarketEventNode[];
   clockMs: number;
+  resetToken?: number;
   onComplete: (state: LandingJourneyState) => void;
 }
 
@@ -38,9 +40,14 @@ function storedOrFresh(): { step: Step; stored: LandingJourneyState | null } {
   return { step: 'ask', stored: null };
 }
 
-export const LandingJourney: React.FC<LandingJourneyProps> = ({ events, clockMs, onComplete }) => {
+export const LandingJourney: React.FC<LandingJourneyProps> = ({
+  events,
+  clockMs,
+  resetToken = 0,
+  onComplete,
+}) => {
   const headingId = useId();
-  const initial = useMemo(() => storedOrFresh(), []);
+  const initial = useMemo(() => storedOrFresh(), [resetToken]);
   const [step, setStep] = useState<Step>(initial.step);
   const [questionIndex, setQuestionIndex] = useState(0);
   const [answers, setAnswers] = useState<LandingJourneyAnswers>(EMPTY_ANSWERS);
@@ -52,9 +59,17 @@ export const LandingJourney: React.FC<LandingJourneyProps> = ({ events, clockMs,
   );
 
   useEffect(() => {
-    if (initial.stored) onComplete(initial.stored);
-    // Restore a remembered choice once on mount. Later answers call onComplete directly.
-  }, [initial.stored, onComplete]);
+    const next = storedOrFresh();
+    setStep(next.step);
+    setQuestionIndex(0);
+    setAnswers(EMPTY_ANSWERS);
+    setOpen(next.step !== 'done');
+    setPaste('');
+    setPasteError(null);
+    setPendingChoice(
+      next.stored?.choice === 'bottom-up' && next.stored.timestampMs == null ? 'bottom-up' : null
+    );
+  }, [resetToken]);
 
   useEffect(() => {
     if (initial.stored?.choice === 'bottom-up' && initial.stored.timestampMs == null) {
@@ -92,8 +107,9 @@ export const LandingJourney: React.FC<LandingJourneyProps> = ({ events, clockMs,
     setAnswers(nextAnswers);
     setOpen(false);
     window.setTimeout(() => {
-      if (questionIndex + 1 < LANDING_JOURNEY_QUESTIONS.length) {
-        setQuestionIndex((index) => index + 1);
+      const nextIndex = nextLandingJourneyIndex(questionIndex, nextAnswers);
+      if (nextIndex != null) {
+        setQuestionIndex(nextIndex);
         setOpen(true);
         return;
       }
@@ -188,7 +204,7 @@ export const LandingJourney: React.FC<LandingJourneyProps> = ({ events, clockMs,
                     className="mt-1 w-full min-h-11 rounded-lg border border-line bg-inset px-3 text-sm text-ink tabular-nums"
                     value={paste}
                     onChange={(event) => setPaste(event.target.value)}
-                    placeholder="2026-12-22T11:00:00.000Z"
+                    placeholder="Dec 22, 2026 6:00 AM EST"
                     autoComplete="off"
                   />
                 </label>

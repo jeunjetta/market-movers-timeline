@@ -71,7 +71,8 @@ import {
   resolveSelectedEventOnDatasetUpdate,
 } from './lib/home-reset';
 import {
-  nearestEventId,
+  clearStoredLandingJourney,
+  journeyFocus,
   readStoredLandingJourney,
   type LandingJourneyState,
 } from './lib/landing-journey';
@@ -106,12 +107,11 @@ export default function App() {
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [storedJourney] = useState(() => readStoredLandingJourney());
-  const [journey, setJourney] = useState<LandingJourneyState | null>(storedJourney);
-  const [forecastOnly, setForecastOnly] = useState(storedJourney?.choice === 'top-down');
-  const [view, setView] = useState<WorkspaceView>(
-    storedJourney?.choice === 'top-down' ? 'ledger' : 'split'
-  );
+  const [journey, setJourney] = useState<LandingJourneyState | null>(null);
+  const [journeyResetToken, setJourneyResetToken] = useState(0);
+  const [forecastOnly, setForecastOnly] = useState(false);
+  const [view, setView] = useState<WorkspaceView>('split');
+  const journeyFocusApplied = useRef<number | null>(null);
   const [canMutate, setCanMutate] = useState(false);
   const onMutationAccess = useCallback((allowed: boolean) => {
     setCanMutate(allowed);
@@ -237,9 +237,7 @@ export default function App() {
   }, [applyLiveDataset, loading]);
 
   // Shared chart/network window follows a reader click, not a search auto-select.
-  const [windowAnchorMs, setWindowAnchorMs] = useState<number | null>(
-    storedJourney?.choice === 'bottom-up' ? storedJourney.timestampMs : null
-  );
+  const [windowAnchorMs, setWindowAnchorMs] = useState<number | null>(null);
   const windowAnchorReady = useRef(false);
 
   const handleSelectEvent = useCallback(
@@ -647,6 +645,7 @@ export default function App() {
     setActionNotice(null);
     setHomeResetCount((count) => count + 1);
     setForecastOnly(false);
+    setJourney(null);
     if (typeof window !== 'undefined' && needsHomeUrlNavigation(window.location)) {
       window.history.pushState(window.history.state, '', HOME_PATH);
     }
@@ -669,14 +668,34 @@ export default function App() {
     }
   }, []);
 
+  const handleShowAllEvents = useCallback(() => {
+    setForecastOnly(false);
+  }, []);
+
+  const handleChangeJourneyAnswers = useCallback(() => {
+    clearStoredLandingJourney();
+    setJourney(null);
+    setForecastOnly(false);
+    journeyFocusApplied.current = null;
+    setJourneyResetToken((count) => count + 1);
+  }, []);
+
   useEffect(() => {
     if (!dataset || journey?.choice !== 'bottom-up' || journey.timestampMs == null) return;
-    const id = nearestEventId(dataset.events, journey.timestampMs);
-    if (!id) return;
-    setSelectedEventId(id);
-    setChartFollowsSelection(true);
+    if (journeyFocusApplied.current === journey.timestampMs) return;
+    journeyFocusApplied.current = journey.timestampMs;
     setWindowAnchorMs(journey.timestampMs);
-  }, [dataset, journey]);
+    setChartFollowsSelection(true);
+    if (deepLinkEventId) return;
+    const focus = journeyFocus({
+      timestampMs: journey.timestampMs,
+      events: dataset.events,
+      edges: dataset.edges,
+      eventGroups: dataset.eventGroups ?? [],
+    });
+    if (!focus.nearestEventId) return;
+    setSelectedEventId(focus.nearestEventId);
+  }, [dataset, journey, deepLinkEventId]);
   const showUpcomingRange = useMemo(
     () => (dataset?.events ?? []).some((event) => isUpcomingStatus(event.status)),
     [dataset]
@@ -931,7 +950,13 @@ export default function App() {
           Market Movers Timeline
         </h1>
         <LandingExplainer />
-        <LandingJourney events={dataset?.events ?? []} clockMs={clockMs} onComplete={handleJourneyComplete} />
+        <LandingJourney
+          key={journeyResetToken}
+          events={dataset?.events ?? []}
+          clockMs={clockMs}
+          resetToken={journeyResetToken}
+          onComplete={handleJourneyComplete}
+        />
         {journey?.choice === 'bottom-up' && journey.timestampMs != null && dataset && (
           <JourneyFocusPanel
             timestampMs={journey.timestampMs}
@@ -941,10 +966,30 @@ export default function App() {
             onSelectEvent={handleSelectEvent}
           />
         )}
-        {journey?.choice === 'top-down' && (
+        {forecastOnly && (
           <p className="text-sm text-muted" data-testid="journey-forecasts-note">
             Predicted events. Open one to see what prices did afterwards.
           </p>
+        )}
+        {(journey != null || readStoredLandingJourney() != null) && (
+          <div className="flex flex-wrap gap-3">
+            {forecastOnly && (
+              <button
+                type="button"
+                className="inline-flex min-h-11 items-center text-sm font-medium text-link hover:text-ink"
+                onClick={handleShowAllEvents}
+              >
+                Show all events
+              </button>
+            )}
+            <button
+              type="button"
+              className="inline-flex min-h-11 items-center text-sm font-medium text-link hover:text-ink"
+              onClick={handleChangeJourneyAnswers}
+            >
+              Change answers
+            </button>
+          </div>
         )}
 
         {/* Loading / Error States */}

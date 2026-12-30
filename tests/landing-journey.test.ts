@@ -6,9 +6,11 @@ import {
   LANDING_JOURNEY_QUESTIONS,
   LANDING_JOURNEY_SKIP,
   LANDING_JOURNEY_TIMESTAMP_PROMPT,
+  clearStoredLandingJourney,
   forecastEvents,
   journeyFocus,
   nearestEventId,
+  nextLandingJourneyIndex,
   parseJourneyTimestamp,
   readStoredLandingJourney,
   resolveLandingJourney,
@@ -24,6 +26,9 @@ function memoryStorage(initial: Record<string, string> = {}) {
     getItem: (key: string) => store.get(key) ?? null,
     setItem: (key: string, value: string) => {
       store.set(key, value);
+    },
+    removeItem: (key: string) => {
+      store.delete(key);
     },
     store,
   };
@@ -52,6 +57,13 @@ describe('landing journey (#190)', () => {
     assert.equal(resolveLandingJourney(both), 'bottom-up');
   });
 
+  it('skips the cause question when the reader did not see a big move', () => {
+    assert.equal(nextLandingJourneyIndex(0, { sawMove: true, wantCause: false, checkForecast: false }), 1);
+    assert.equal(nextLandingJourneyIndex(0, { sawMove: false, wantCause: false, checkForecast: false }), 2);
+    assert.equal(nextLandingJourneyIndex(1, { sawMove: true, wantCause: true, checkForecast: false }), 2);
+    assert.equal(nextLandingJourneyIndex(2, { sawMove: false, wantCause: false, checkForecast: true }), null);
+  });
+
   it('reads and writes the remembered choice without throwing when storage is missing', () => {
     const storage = memoryStorage();
     assert.equal(readStoredLandingJourney(storage), null);
@@ -69,6 +81,10 @@ describe('landing journey (#190)', () => {
     assert.equal(readStoredLandingJourney(storage), null);
     assert.equal(readStoredLandingJourney(null), null);
     writeStoredLandingJourney({ choice: 'top-down', timestampMs: null }, null);
+    writeStoredLandingJourney({ choice: 'skipped', timestampMs: null }, storage);
+    clearStoredLandingJourney(storage);
+    assert.equal(readStoredLandingJourney(storage), null);
+    clearStoredLandingJourney(null);
   });
 
   it('parses a pasted ISO time, epoch, Eastern clock, and timezone-free local time', () => {
@@ -80,6 +96,9 @@ describe('landing journey (#190)', () => {
     assert.equal(parseJourneyTimestamp('22 Dec 2026 6:00 AM EST'), iso);
     const localEt = parseJourneyTimestamp('2026-12-22T06:00');
     assert.equal(localEt, iso);
+    assert.equal(parseJourneyTimestamp('Nov 1, 2026 1:30 AM EDT'), Date.parse('2026-11-01T05:30:00.000Z'));
+    assert.equal(parseJourneyTimestamp('Nov 1, 2026 1:30 AM EST'), Date.parse('2026-11-01T06:30:00.000Z'));
+    assert.equal(parseJourneyTimestamp('Dec 22, 2026 6:00 AM EDT'), Date.parse('2026-12-22T10:00:00.000Z'));
     assert.equal(parseJourneyTimestamp(''), null);
     assert.equal(parseJourneyTimestamp('not a time'), null);
   });
@@ -101,6 +120,7 @@ describe('landing journey (#190)', () => {
       date: '2026-12-21',
       title: 'Earlier driver',
       timestampMs: t0 - 20 * 3_600_000,
+      priceMoves: [{ id: 'pm-cause', ticker: 'BTC-USD', priceDeltaPct: -3.1, bounceBack: 'no' }],
     });
     const focus = makeEvent({
       id: 'focus',
@@ -134,10 +154,17 @@ describe('landing journey (#190)', () => {
       date: '2026-08-15',
       title: 'Much earlier note',
       timestampMs: t0 - 120 * 24 * 3_600_000,
+      priceMoves: [{ id: 'pm-older', ticker: 'BTC-USD', priceDeltaPct: -1.4, bounceBack: 'no' }],
+    });
+    const quietEarlier = makeEvent({
+      id: 'quiet-earlier',
+      date: '2026-12-21',
+      title: 'Quiet earlier note',
+      timestampMs: t0 - 18 * 3_600_000,
     });
     const grouped = journeyFocus({
       timestampMs: t0,
-      events: [cause, focus, together, mirror, later, older],
+      events: [cause, focus, together, mirror, later, older, quietEarlier],
       edges: [
         {
           id: 'e-cause',
@@ -161,8 +188,16 @@ describe('landing journey (#190)', () => {
     );
     assert.deepEqual(
       grouped.earlier.map((event) => event.id),
-      ['cause', 'older']
+      ['cause']
     );
+    const far = journeyFocus({
+      timestampMs: t0,
+      events: [later],
+      edges: [],
+    });
+    assert.equal(far.nearestEventId, null);
+    assert.deepEqual(far.lockstep, []);
+    assert.deepEqual(far.mirror, []);
     assert.deepEqual(
       grouped.mirror.map((row) => row.eventId),
       ['mirror']
@@ -200,8 +235,12 @@ describe('landing journey (#190)', () => {
       setItem: () => {
         throw new Error('blocked');
       },
+      removeItem: () => {
+        throw new Error('blocked');
+      },
     };
     assert.equal(readStoredLandingJourney(throwing), null);
     writeStoredLandingJourney({ choice: 'skipped', timestampMs: null }, throwing);
+    clearStoredLandingJourney(throwing);
   });
 });

@@ -116,11 +116,14 @@ CREATE TABLE IF NOT EXISTS price_bars (
   "interval"    VARCHAR NOT NULL,       -- '1h', '6h', '1d', etc.
   ts_ms         BIGINT NOT NULL,        -- Bar open timestamp (Unix ms)
   close         DOUBLE NOT NULL,
+  volume        DOUBLE,                 -- Optional candle volume; null when the feed omitted it
   source        VARCHAR NOT NULL,       -- 'coinbase', 'yahoo', 'fred', 'sheet'
   fetched_at    BIGINT NOT NULL,        -- When the bar was fetched (Unix ms)
   PRIMARY KEY (ticker, "interval", ts_ms)
 );
 ```
+
+`npm run reset:v3` snapshots `price_bars` before the rebuild, including `volume` keyed by `(ticker, interval, ts_ms)`, and restores those rows afterwards. A non-null stored volume is never overwritten with null or 0. Older databases without a `volume` column restore with null volume.
 
 ---
 

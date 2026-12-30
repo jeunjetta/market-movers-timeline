@@ -110,6 +110,7 @@ export interface ResetRebuildSummary {
   counts: ResetTableCounts;
   restoredPriceBars: number;
   restoredPending: number;
+  skippedBlankRows: number;
   backupDatabase?: string;
   buildDatabase?: string;
 }
@@ -347,14 +348,45 @@ async function tableExists(conn: ResetSqlConnection, table: string): Promise<boo
   return found.length > 0;
 }
 
+async function columnExists(conn: ResetSqlConnection, table: string, column: string): Promise<boolean> {
+  const found = await rows(
+    conn,
+    `SELECT 1 AS ok FROM information_schema.columns
+     WHERE table_schema = 'main' AND table_name = $1 AND column_name = $2`,
+    [table, column]
+  );
+  return found.length > 0;
+}
+
 async function backupPreservedTables(conn: ResetSqlConnection): Promise<BackupSnapshot> {
-  const priceBars = (await tableExists(conn, 'price_bars'))
-    ? await rows(conn, 'SELECT ticker, "interval", ts_ms, close, source, fetched_at FROM price_bars')
-    : [];
+  let priceBars: Record<string, unknown>[] = [];
+  if (await tableExists(conn, 'price_bars')) {
+    const hasVolume = await columnExists(conn, 'price_bars', 'volume');
+    priceBars = await rows(
+      conn,
+      hasVolume
+        ? 'SELECT ticker, "interval", ts_ms, close, volume, source, fetched_at FROM price_bars'
+        : 'SELECT ticker, "interval", ts_ms, close, source, fetched_at FROM price_bars'
+    );
+  }
   const pending = (await tableExists(conn, 'pending_submissions'))
     ? await rows(conn, 'SELECT * FROM pending_submissions')
     : [];
   return { priceBars, pending };
+}
+
+function asVolume(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const volume = Number(value);
+  return Number.isFinite(volume) ? volume : null;
+}
+
+/** Keep a stored non-null volume when the incoming value is null or 0. */
+export function mergePriceBarVolume(existing: unknown, incoming: unknown): number | null {
+  const next = asVolume(incoming);
+  const prev = asVolume(existing);
+  if (prev !== null && (next === null || next === 0)) return prev;
+  return next;
 }
 
 function asIso(value: unknown): string | null {
@@ -394,15 +426,32 @@ function asStringList(value: unknown): string[] | null {
 
 async function restorePriceBars(conn: ResetSqlConnection, bars: Record<string, unknown>[]): Promise<number> {
   await conn.run(PRICE_BARS_DDL);
+  await conn.run('ALTER TABLE price_bars ADD COLUMN IF NOT EXISTS volume DOUBLE');
   for (const bar of bars) {
+    const ticker = String(bar.ticker ?? '');
+    const interval = String(bar.interval ?? '');
+    const tsMs = Number(bar.ts_ms ?? 0);
+    const existing = await rows(
+      conn,
+      `SELECT volume FROM price_bars
+       WHERE ticker = $1 AND "interval" = $2 AND ts_ms = $3`,
+      [ticker, interval, tsMs]
+    );
+    const volume = mergePriceBarVolume(existing[0]?.volume, bar.volume);
     await conn.run(
-      `INSERT INTO price_bars (ticker, "interval", ts_ms, close, source, fetched_at)
-       VALUES ($1, $2, $3, $4, $5, $6)`,
+      `INSERT INTO price_bars (ticker, "interval", ts_ms, close, volume, source, fetched_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       ON CONFLICT (ticker, "interval", ts_ms) DO UPDATE SET
+         close = excluded.close,
+         volume = excluded.volume,
+         source = excluded.source,
+         fetched_at = excluded.fetched_at`,
       [
-        String(bar.ticker ?? ''),
-        String(bar.interval ?? ''),
-        Number(bar.ts_ms ?? 0),
+        ticker,
+        interval,
+        tsMs,
         Number(bar.close ?? 0),
+        volume,
         String(bar.source ?? ''),
         Number(bar.fetched_at ?? 0),
       ]
@@ -604,9 +653,17 @@ export async function copyLocalDatabaseToMotherDuck(
       );
       if (attached.length > 0) {
         await conn.run(PRICE_BARS_DDL);
+        await conn.run('ALTER TABLE price_bars ADD COLUMN IF NOT EXISTS volume DOUBLE');
+        const volumeCols = await rows(
+          conn,
+          `SELECT 1 AS ok FROM information_schema.columns
+           WHERE table_catalog = $1 AND table_name = 'price_bars' AND column_name = 'volume'`,
+          [alias]
+        );
+        const volumeSelect = volumeCols.length > 0 ? 'volume' : 'NULL AS volume';
         await conn.run(
-          `INSERT INTO price_bars (ticker, "interval", ts_ms, close, source, fetched_at)
-           SELECT ticker, "interval", ts_ms, close, source, fetched_at
+          `INSERT INTO price_bars (ticker, "interval", ts_ms, close, volume, source, fetched_at)
+           SELECT ticker, "interval", ts_ms, close, ${volumeSelect}, source, fetched_at
            FROM ${alias}.price_bars`
         );
       }
@@ -643,14 +700,17 @@ async function loadTabs(
   conn: ResetSqlConnection,
   options: ResetCliOptions,
   deps: ResetRebuildDeps
-): Promise<{ success: boolean; errors: string[]; counts: ResetTableCounts }> {
+): Promise<{ success: boolean; errors: string[]; counts: ResetTableCounts; skippedBlankRows: number }> {
   const input = options.dir
     ? { tabs: readV3TabDirectory(options.dir), dryRun: options.dryRun, loadedAt: deps.loadedAt, fetchImpl: deps.fetchImpl }
     : { sheetId: options.sheetId, dryRun: options.dryRun, loadedAt: deps.loadedAt, fetchImpl: deps.fetchImpl };
   const summary = await loadV3Sheet(conn as DuckDBConnection, input);
+  const log = deps.log ?? (() => undefined);
+  log(`  skipped blank rows: ${summary.skippedBlankRows}`);
   return {
     success: summary.success,
     errors: summary.errors.map(formatLoadError),
+    skippedBlankRows: summary.skippedBlankRows,
     counts: {
       ...EMPTY_COUNTS,
       actors: summary.counts.actors,
@@ -685,6 +745,7 @@ async function rebuildOnConnection(
       },
       restoredPriceBars: 0,
       restoredPending: 0,
+      skippedBlankRows: loaded.skippedBlankRows,
     };
   }
 
@@ -699,6 +760,7 @@ async function rebuildOnConnection(
       counts: EMPTY_COUNTS,
       restoredPriceBars: 0,
       restoredPending: 0,
+      skippedBlankRows: loaded.skippedBlankRows,
     };
   }
 
@@ -722,6 +784,7 @@ async function rebuildOnConnection(
     counts,
     restoredPriceBars,
     restoredPending,
+    skippedBlankRows: loaded.skippedBlankRows,
   };
 }
 
@@ -948,6 +1011,7 @@ export function formatResetSummary(summary: ResetRebuildSummary): string {
     if (count === null) continue;
     lines.push(`  ${table}: ${count}`);
   }
+  lines.push(`  skipped blank rows: ${summary.skippedBlankRows}`);
   if (!summary.dryRun) {
     lines.push(`  restored price_bars: ${summary.restoredPriceBars}`);
     lines.push(`  restored pending_submissions: ${summary.restoredPending}`);

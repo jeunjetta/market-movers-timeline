@@ -15,6 +15,8 @@
  * - The `staging_shinycoin_events` tab is never loaded.
  * - Times are stored in UTC.
  * - The P0 privacy guard from the v2 importer is reused unchanged.
+ * - Blank sheet rows (every meaningful field empty or whitespace) are skipped
+ *   and counted; default-false `is_commentary` / `is_forecast` do not keep a row.
  */
 
 import fs from 'node:fs';
@@ -103,6 +105,7 @@ export interface V3LoadSummary {
   errors: V3LoadError[];
   counts: V3TableCounts;
   tableCounts?: boolean;
+  skippedBlankRows: number;
 }
 
 export interface V3TabData {
@@ -296,8 +299,37 @@ function parseBooleanFlag(
   return null;
 }
 
-function isBlankRow(row: Record<string, unknown>): boolean {
-  return Object.values(row).every((value) => value === null || value === undefined || String(value).trim() === '');
+const DEFAULT_FALSE_SHEET_FIELDS = new Set(['is_commentary', 'is_forecast']);
+
+function isBlankSheetValue(field: string, value: unknown): boolean {
+  if (value === null || value === undefined) return true;
+  if (typeof value === 'boolean') {
+    return DEFAULT_FALSE_SHEET_FIELDS.has(field) && value === false;
+  }
+  if (typeof value === 'number') {
+    return DEFAULT_FALSE_SHEET_FIELDS.has(field) && value === 0;
+  }
+  const trimmed = String(value).trim();
+  if (trimmed === '') return true;
+  if (DEFAULT_FALSE_SHEET_FIELDS.has(field) && COMMENTARY_FALSE.has(trimmed.toLowerCase())) {
+    return true;
+  }
+  return false;
+}
+
+/** True when every meaningful field is empty, whitespace, or a default-false flag. */
+export function isBlankRow(row: Record<string, unknown>): boolean {
+  return Object.entries(row).every(([field, value]) => isBlankSheetValue(field, value));
+}
+
+function countBlankRows(data: V3TabData): number {
+  let skipped = 0;
+  for (const tab of V3_TAB_NAMES) {
+    for (const row of data[tab] ?? []) {
+      if (isBlankRow(row)) skipped += 1;
+    }
+  }
+  return skipped;
 }
 
 function utcIso(date: Date): string {
@@ -1349,9 +1381,10 @@ export function validateV3Batch(batch: ParsedBatch, errors: V3LoadError[]): void
 export function parseV3Tabs(
   data: V3TabData,
   loadedAt: Date = new Date()
-): { batch: ParsedBatch | null; errors: V3LoadError[] } {
+): { batch: ParsedBatch | null; errors: V3LoadError[]; skippedBlankRows: number } {
   const errors: V3LoadError[] = [];
   const loadedIso = utcIso(loadedAt);
+  const skippedBlankRows = countBlankRows(data);
 
   for (const tab of Object.keys(data)) {
     if ((FORBIDDEN_TAB_NAMES as readonly string[]).includes(tab)) {
@@ -1391,8 +1424,8 @@ export function parseV3Tabs(
 
   const batch: ParsedBatch = { actors, movers, eventGroups, priceMoves, sources, verified, edges };
   validateV3Batch(batch, errors);
-  if (errors.length > 0) return { batch: null, errors };
-  return { batch, errors };
+  if (errors.length > 0) return { batch: null, errors, skippedBlankRows };
+  return { batch, errors, skippedBlankRows };
 }
 
 async function readCounts(conn: V3SqlConnection): Promise<V3TableCounts> {
@@ -1690,7 +1723,12 @@ export async function loadV3Tabs(
 ): Promise<V3LoadSummary> {
   const parsed = parseV3Tabs(data, options?.loadedAt ?? new Date());
   if (!parsed.batch) {
-    return { success: false, errors: parsed.errors, counts: EMPTY_COUNTS };
+    return {
+      success: false,
+      errors: parsed.errors,
+      counts: EMPTY_COUNTS,
+      skippedBlankRows: parsed.skippedBlankRows,
+    };
   }
   if (options?.dryRun) {
     return {
@@ -1705,6 +1743,7 @@ export async function loadV3Tabs(
         verified: parsed.batch.verified.length,
         edges: parsed.batch.edges.length,
       },
+      skippedBlankRows: parsed.skippedBlankRows,
     };
   }
 
@@ -1714,7 +1753,12 @@ export async function loadV3Tabs(
     const postErrors = await validateLoadedV3Database(conn);
     if (postErrors.length > 0) {
       await conn.run('ROLLBACK');
-      return { success: false, errors: postErrors, counts: EMPTY_COUNTS };
+      return {
+        success: false,
+        errors: postErrors,
+        counts: EMPTY_COUNTS,
+        skippedBlankRows: parsed.skippedBlankRows,
+      };
     }
     await conn.run('COMMIT');
   } catch (err) {
@@ -1728,6 +1772,7 @@ export async function loadV3Tabs(
       success: false,
       errors: [{ tab: 'load', row: 0, message }],
       counts: EMPTY_COUNTS,
+      skippedBlankRows: parsed.skippedBlankRows,
     };
   }
 
@@ -1736,6 +1781,7 @@ export async function loadV3Tabs(
     errors: [],
     counts: await readCounts(conn),
     tableCounts: true,
+    skippedBlankRows: parsed.skippedBlankRows,
   };
 }
 

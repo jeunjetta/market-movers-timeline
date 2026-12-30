@@ -46,3 +46,7 @@ Final schema: v3-rebuild-draft-r5.sql (earlier: r3). Data checked against /works
 
 - **Sources keyed by sheet id (#175, Code Ninja):** the v3 loader no longer collapses `sources` by URL. Each sheet source row keeps its own id and label. Duplicate URLs are allowed. `db/schema-v3.sql` drops `UNIQUE` on `sources.url`. Production is not reloaded in that change; the next `reset:v3` applies it.
 - **Selected event causes (#176):** selecting an event lists earlier live causes linked by `triggered_by` or `contributes_to`, and earlier members of the event groups that contain it. The chart window stretches to include those events. See ADR-017.
+
+## Later decisions (30 Dec 2026)
+
+- **Preserve `price_bars.volume` on reset; skip blank sheet rows (#201, Code Ninja):** `reset:v3` snapshots and restores `price_bars.volume`. The loader skips blank rows and reports the skip count, including on `--dry-run`. See ADR-022. No schema change. Production is not reloaded in that change.

@@ -8,7 +8,7 @@ The database has **zero foreign keys**. The loader checks that every referenced 
 
 Public routes return null actor names for staged actors and for names containing `@` or `＠` (PR #112). All times are stored and returned by the API in UTC; the site displays US Eastern (PR #113 and #114).
 
-The loader still reads the seven v2 tabs: `movers`, `verified`, `price_move`, `event_groups`, `actors`, `links`, `sources`. The `links` tab becomes the `edges` table. Never load `staging_shinycoin_events`. Never put personal trades, holdings, or positions in any public tab (#1).
+The loader still reads the seven v2 tabs: `movers`, `verified`, `price_move`, `event_groups`, `actors`, `links`, `sources`. The `links` tab becomes the `edges` table. Never load `staging_shinycoin_events`. Never put personal trades, holdings, or positions in any public tab (#1). A sheet row whose meaningful fields are all empty or whitespace is skipped; default-false `is_commentary` / `is_forecast` do not keep a blank row. The loader reports how many rows it skipped.
 
 ---
 
@@ -213,6 +213,7 @@ Machine-loaded closed candles. Not editorial, not in the sheet, no staging, no a
 | `interval` | Bar size, e.g. `1h`, `6h`, `1d`. | Text | Yes |
 | `ts_ms` | Bar open time, Unix milliseconds. | Integer | Yes |
 | `close` | Close price. | Number | Yes |
+| `volume` | Candle volume when the upstream feed included it. `reset:v3` keeps this value across a sheet reload. | Number, or blank | No |
 | `source` | Where the bar came from. | e.g. `coinbase`, `yahoo`, `fred`, `sheet` | Yes |
 | `fetched_at` | When the bar was fetched, Unix milliseconds. | Integer | Yes |
 

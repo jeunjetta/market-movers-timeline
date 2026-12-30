@@ -3,7 +3,7 @@
  * Metsuke QC: PriceChart must take a ticker; repeated searches must not stick on BTC.
  */
 
-import { expect, test as base, type Page } from '@playwright/test';
+import { expect, test as base, type Page } from './e2e-test';
 import { defaultChartWindow } from '../src/lib/chart-default-window';
 import { E2E_CLOCK_MS } from './e2e-clock';
 
@@ -73,7 +73,7 @@ test('search, ticker switch, and clear keep the chart on the chosen series', asy
   await expect(chartSearch(page)).toHaveValue('');
   await expectTicker(page, 'BTC-USD');
   await expect(page.getByRole('heading', { name: 'Coinbase BTC/USD Trend & Market Movers' })).toBeVisible();
-  const expected = defaultChartWindow(Date.now());
+  const expected = defaultChartWindow(E2E_CLOCK_MS);
   expect(Math.abs(Number(await chartCanvas(page).getAttribute('data-min-ms')) - expected.minMs)).toBeLessThan(
     5_000
   );
@@ -235,7 +235,7 @@ test('an asset with no price data shows an empty state instead of a dead chart',
 
 function dailySeries(ticker: string, count: number) {
   const day = 86_400_000;
-  const end = Date.now();
+  const end = E2E_CLOCK_MS;
   const t: number[] = [];
   const c: number[] = [];
   for (let i = 0; i < count; i += 1) {

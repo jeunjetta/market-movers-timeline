@@ -20,6 +20,7 @@ import {
   formatResetSummary,
   hardDeleteWithCascade,
   isMotherDuckTarget,
+  mergePriceBarVolume,
   motherDuckBackupName,
   motherDuckBuildName,
   parseResetCliArgs,
@@ -262,6 +263,87 @@ describe('local reset and rebuild', () => {
     assert.equal(skipped.counts.price_bars, null);
   });
 
+  it('preserves price_bars.volume across a local reset', async () => {
+    const dir = tempDir('mmt-reset-volume-');
+    writeTabs(dir);
+    const dbPath = path.join(dir, 'market.duckdb');
+    const seed = await DuckDBInstance.create(dbPath);
+    const seedConn = await seed.connect();
+    await seedConn.run(`CREATE TABLE price_bars (
+      ticker VARCHAR NOT NULL, "interval" VARCHAR NOT NULL, ts_ms BIGINT NOT NULL,
+      close DOUBLE NOT NULL, volume DOUBLE, source VARCHAR NOT NULL, fetched_at BIGINT NOT NULL,
+      PRIMARY KEY (ticker, "interval", ts_ms))`);
+    await seedConn.run(
+      `INSERT INTO price_bars VALUES
+        ('BTC-USD', '1h', 1700000000000, 50000, 1234.5, 'coinbase', 1700000001000),
+        ('BTC-USD', '1d', 1700000000000, 50100, NULL, 'coinbase', 1700000001000)`
+    );
+    seedConn.closeSync();
+    seed.closeSync();
+
+    const rebuilt = await runResetRebuild({
+      db: dbPath,
+      dir,
+      noPriceBars: false,
+      dryRun: false,
+      iReallyMeanProd: false,
+    });
+    assert.equal(rebuilt.success, true, rebuilt.errors.join(' | '));
+    assert.equal(rebuilt.restoredPriceBars, 2);
+
+    const check = await DuckDBInstance.create(dbPath);
+    const checkConn = await check.connect();
+    const stored = (await checkConn.runAndReadAll(
+      `SELECT "interval", volume FROM price_bars ORDER BY "interval"`
+    )).getRowObjectsJS();
+    checkConn.closeSync();
+    check.closeSync();
+    assert.equal(Number(stored.find((row) => row.interval === '1h')?.volume), 1234.5);
+    assert.equal(stored.find((row) => row.interval === '1d')?.volume ?? null, null);
+  });
+
+  it('restores price_bars from a table that has no volume column', async () => {
+    const dir = tempDir('mmt-reset-volume-legacy-');
+    writeTabs(dir);
+    const dbPath = path.join(dir, 'market.duckdb');
+    const seed = await DuckDBInstance.create(dbPath);
+    const seedConn = await seed.connect();
+    await seedConn.run(`CREATE TABLE price_bars (
+      ticker VARCHAR NOT NULL, "interval" VARCHAR NOT NULL, ts_ms BIGINT NOT NULL,
+      close DOUBLE NOT NULL, source VARCHAR NOT NULL, fetched_at BIGINT NOT NULL,
+      PRIMARY KEY (ticker, "interval", ts_ms))`);
+    await seedConn.run(
+      `INSERT INTO price_bars VALUES ('BTC-USD', '1h', 1700000000000, 50000, 'coinbase', 1700000001000)`
+    );
+    seedConn.closeSync();
+    seed.closeSync();
+
+    const rebuilt = await runResetRebuild({
+      db: dbPath,
+      dir,
+      noPriceBars: false,
+      dryRun: false,
+      iReallyMeanProd: false,
+    });
+    assert.equal(rebuilt.success, true, rebuilt.errors.join(' | '));
+    const check = await DuckDBInstance.create(dbPath);
+    const checkConn = await check.connect();
+    const stored = (await checkConn.runAndReadAll(`SELECT volume FROM price_bars`)).getRowObjectsJS();
+    checkConn.closeSync();
+    check.closeSync();
+    assert.equal(stored[0]?.volume ?? null, null);
+  });
+
+  it('does not overwrite a non-null volume with null or 0', () => {
+    assert.equal(mergePriceBarVolume(42, null), 42);
+    assert.equal(mergePriceBarVolume(42, 0), 42);
+    assert.equal(mergePriceBarVolume(42, 7), 7);
+    assert.equal(mergePriceBarVolume(null, 0), 0);
+    assert.equal(mergePriceBarVolume(null, null), null);
+    assert.equal(mergePriceBarVolume('nope', 'also-nope'), null);
+    assert.equal(mergePriceBarVolume(undefined, ''), null);
+  });
+
   it('leaves the original local file unchanged when the sheet load fails', async () => {
     const dir = tempDir('mmt-reset-local-fail-');
     writeTabs(dir);
@@ -352,7 +434,19 @@ describe('local reset and rebuild', () => {
     const result = await runResetCli(['--dir', dir, '--db', dbPath, '--dry-run'], {});
     assert.equal(result.code, 0, result.stderr || result.stdout);
     assert.match(result.stdout, /dry-run succeeded/);
+    assert.match(result.stdout, /skipped blank rows: 0/);
     assert.equal(fs.existsSync(dbPath), false);
+  });
+
+  it('dry-run reports skipped blank sheet rows', async () => {
+    const dir = tempDir('mmt-reset-blank-');
+    writeTabs(dir);
+    fs.appendFileSync(path.join(dir, 'movers.csv'), '\n,,,,,,,\n   ,  ,  ,  ,  ,  ,  ,\n');
+    const result = await runResetCli(['--dir', dir, '--dry-run'], {});
+    assert.equal(result.code, 0, result.stderr || result.stdout);
+    assert.match(result.stdout, /dry-run succeeded/);
+    assert.match(result.stdout, /skipped blank rows: 2/);
+    assert.match(result.stdout, /movers: 1/);
   });
 
   it('fails validation when a live edge points at a deleted row', async () => {
@@ -542,10 +636,10 @@ describe('MotherDuck rebuild path without contacting MotherDuck', () => {
     try {
       await mock.opened.conn.run(`CREATE TABLE price_bars (
         ticker VARCHAR NOT NULL, "interval" VARCHAR NOT NULL, ts_ms BIGINT NOT NULL,
-        close DOUBLE NOT NULL, source VARCHAR NOT NULL, fetched_at BIGINT NOT NULL,
+        close DOUBLE NOT NULL, volume DOUBLE, source VARCHAR NOT NULL, fetched_at BIGINT NOT NULL,
         PRIMARY KEY (ticker, "interval", ts_ms))`);
       await mock.opened.conn.run(
-        `INSERT INTO price_bars VALUES ('BTC-USD', '1d', 1700000000000, 51000, 'coinbase', 1700000001000)`
+        `INSERT INTO price_bars VALUES ('BTC-USD', '1d', 1700000000000, 51000, 987.25, 'coinbase', 1700000001000)`
       );
       await mock.opened.conn.run(`CREATE TABLE legacy_keep (id VARCHAR)`);
       await mock.opened.conn.run(`INSERT INTO legacy_keep VALUES ('keep-me')`);
@@ -574,8 +668,9 @@ describe('MotherDuck rebuild path without contacting MotherDuck', () => {
       assert.ok(mock.statements.some((sql) => sql.includes(`CREATE DATABASE "market-movers-db" FROM "${build}"`)));
       const movers = await mock.query('market-movers-db', 'SELECT count(*) AS n FROM movers');
       assert.equal(Number(movers[0]?.n), 1);
-      const bars = await mock.query('market-movers-db', 'SELECT count(*) AS n FROM price_bars');
+      const bars = await mock.query('market-movers-db', 'SELECT count(*) AS n, max(volume) AS volume FROM price_bars');
       assert.equal(Number(bars[0]?.n), 1);
+      assert.equal(Number(bars[0]?.volume), 987.25);
       assert.ok(mock.statements.some((sql) => /ATTACH .+ AS reset_local_build \(READ_ONLY\)/.test(sql)));
       assert.ok(mock.statements.some((sql) => sql.includes('INSERT INTO "actors" SELECT * FROM reset_local_build."actors"')));
       const kept = await mock.query(backup, 'SELECT id FROM legacy_keep');
@@ -912,6 +1007,45 @@ describe('MotherDuck rebuild path without contacting MotherDuck', () => {
       );
       const movers = await mock.query('market-movers-db_build_copy', 'SELECT count(*) AS n FROM movers');
       assert.equal(Number(movers[0]?.n), 1);
+    } finally {
+      mock.close();
+    }
+  });
+
+  it('copies price_bars from a local file that has no volume column', async () => {
+    const dir = tempDir('mmt-reset-md-copy-novol-');
+    writeTabs(dir);
+    const localPath = path.join(dir, 'local-build.duckdb');
+    const local = await DuckDBInstance.create(localPath);
+    const localConn = await local.connect();
+    await applyV3Schema(localConn);
+    const { loadV3Sheet } = await import('../server/v3-sheet-loader.js');
+    const loaded = await loadV3Sheet(localConn, { tabs: readV3TabDirectory(dir) });
+    assert.equal(loaded.success, true);
+    await localConn.run(`CREATE TABLE price_bars (
+      ticker VARCHAR NOT NULL, "interval" VARCHAR NOT NULL, ts_ms BIGINT NOT NULL,
+      close DOUBLE NOT NULL, source VARCHAR NOT NULL, fetched_at BIGINT NOT NULL,
+      PRIMARY KEY (ticker, "interval", ts_ms))`);
+    await localConn.run(
+      `INSERT INTO price_bars VALUES ('BTC-USD', '1d', 1700000000000, 51000, 'coinbase', 1700000001000)`
+    );
+    localConn.closeSync();
+    local.closeSync();
+
+    const mock = await createMockMotherDuck();
+    try {
+      await copyLocalDatabaseToMotherDuck(
+        mock.opened.conn,
+        'market-movers-db_build_novol',
+        localPath,
+        { includePriceBars: true }
+      );
+      const bars = await mock.query(
+        'market-movers-db_build_novol',
+        'SELECT volume FROM price_bars'
+      );
+      assert.equal(bars.length, 1);
+      assert.equal(bars[0]?.volume ?? null, null);
     } finally {
       mock.close();
     }

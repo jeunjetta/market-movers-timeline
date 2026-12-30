@@ -3,7 +3,7 @@
  * `playwright.config.ts` (tablet 720×900 and mobile 390×844). Refs #39.
  */
 
-import { expect, test as base, type Locator, type Page } from '@playwright/test';
+import { expect, test as base, type Locator, type Page } from './e2e-test';
 import { defaultChartWindow, formatChartWindowEtLabel } from '../src/lib/chart-default-window';
 import { E2E_CLOCK_MS } from './e2e-clock';
 
@@ -816,24 +816,45 @@ test('serves the sitemap, robots file, and canonical home page', async ({ page }
   const jsonLd = await page.locator('script[type="application/ld+json"]').textContent();
   expect(jsonLd).toContain('"@type": "Dataset"');
 
+  await expect(page.locator('meta[name="twitter:image:alt"]')).toHaveAttribute(
+    'content',
+    'MarketMoversTimeline, a Coinbase BTC/USD market timeline'
+  );
+
   const robots = await page.request.get('/robots.txt');
   expect(robots.status()).toBe(200);
   expect(robots.headers()['content-type']).toContain('text/plain');
-  expect(await robots.text()).toContain('Sitemap: https://marketmoverstimeline.com/sitemap.xml');
+  expect(robots.headers()['cache-control']).toContain('public');
+  const robotsBody = await robots.text();
+  expect(robotsBody).toContain('Sitemap: https://marketmoverstimeline.com/sitemap.xml');
+  expect(robotsBody).toContain('Disallow: /api/');
 
   const sitemap = await page.request.get('/sitemap.xml');
   expect(sitemap.status()).toBe(200);
+  expect(sitemap.headers()['content-type']).toContain('application/xml');
+  expect(sitemap.headers()['cache-control']).toContain('public');
   const xml = await sitemap.text();
   expect(xml).toContain('<loc>https://marketmoverstimeline.com/</loc>');
+  expect(xml).toMatch(/<lastmod>\d{4}-\d{2}-\d{2}T/);
   expect(xml).not.toContain('/api/');
+  expect(xml).not.toContain('<html');
+
+  const sitemapHead = await page.request.head('/sitemap.xml');
+  expect(sitemapHead.status()).toBe(200);
+  expect(await sitemapHead.text()).toBe('');
+
+  const sitemapPost = await page.request.post('/sitemap.xml');
+  expect(sitemapPost.status()).toBe(405);
 
   const llms = await page.request.get('/llms.txt');
   expect(llms.status()).toBe(200);
+  expect(llms.headers()['cache-control']).toContain('public');
   expect(await llms.text()).toContain('https://marketmoverstimeline.com/');
 
   const image = await page.request.get('/og.png');
   expect(image.status()).toBe(200);
   expect(image.headers()['content-type']).toContain('image/png');
+  expect(image.headers()['cache-control']).toContain('public');
 });
 
 test('chart axes and date nodes use US Eastern by default', async ({ page }) => {

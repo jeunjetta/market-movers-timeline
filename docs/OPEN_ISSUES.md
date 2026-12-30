@@ -5,6 +5,9 @@
 
 | # | Title | Labels | Created (UTC) | Comments |
 | --- | --- | --- | --- | --- |
+| #198 | [Bug] Privacy guard card-number rule false-positives on source URL numeric ids | — | 2026-12-30 | 0 |
+| #197 | [Feature] Example of how we can show multiple tickers taking part in the same price event group | `enhancement` `needs-triage` | 2026-12-30 | 0 |
+| #196 | [Change] Example of telling the story of a price event over multiple movers, flagged on plot | `enhancement` `needs-triage` | 2026-12-30 | 0 |
 | #194 | [Change] Return to home page without any event selected and filters reset | `enhancement` `needs-triage` | 2026-12-27 | 0 |
 | #193 | [Change] create Dev and test db on motherduck | `enhancement` `needs-triage` | 2026-12-27 | 0 |
 | #192 | [Feature] a toggle button at the top right to change between light mode and dark mode | `enhancement` `needs-triage` | 2026-12-27 | 0 |
@@ -13,11 +16,9 @@
 | #189 | [Change] Add explainer paragraph at top of main webpage | `enhancement` `needs-triage` | 2026-12-25 | 0 |
 | #188 | [Feature] manage data suggestions from external users and bots. Database clones as backup flies. | `enhancement` `needs-triage` | 2026-12-25 | 0 |
 | #187 | [Feature] Optimise website for bots and SEO (AEO) | `enhancement` `needs-triage` | 2026-12-25 | 0 |
-| #186 | #184 fixes pass locally but fail on prod (overlay indicators, volume toggle, future deep-link plotting) | — | 2026-12-24 | 0 |
 | #173 | Wishlist: hidden feedback mode, click any element to leave a note, for admin or tester users | — | 2026-12-23 | 0 |
 | #147 | Later: evaluate TradingView MCP / open-source repo as finer-grained price source | — | 2026-12-22 | 0 |
 | #86 | v2 importer follow-ups from #85 QC | — | 2026-12-17 | 0 |
-| #78 | SEO follow-ups after #77 | — | 2026-12-15 | 1 |
 | #42 | Chart v2 cutover, legacy SVG retirement & architecture docs (ADR-008/009) | `documentation` `enhancement` `ready-for-agent` | 2026-12-12 | 0 |
 | #41 | Multi-ticker overlay picker, benchmark toggles & ticker-anchored events | `enhancement` `ready-for-agent` | 2026-12-12 | 0 |
 | #40 | Interactive Chart v2: zoom detail, inline expand card, Group spans & future events | `accessibility` `enhancement` `ready-for-agent` | 2026-12-12 | 0 |
@@ -28,8 +29,110 @@
 | #20 | Durable storage for in-app events (and later likes/comments) | — | 2026-12-10 | 0 |
 | #19 | Sync source URL resets on Cloud Run restart: persist it | — | 2026-12-10 | 0 |
 | #17 | Feature: admin columns (Added by / Checked by / Added-updated NY time) + four-eyes gate on data push | — | 2026-12-10 | 3 |
-| #9 | Research Online fails: Gemini API key quota exhausted (429 → HTTP 500) | `bug` `needs-triage` `ready-for-human` `P1` | 2026-12-10 | 0 |
 | #1 | Keep Karin's personal trades, holdings and stop levels off the public site | `needs-triage` `privacy` `P0` | 2026-12-10 | 4 |
+
+---
+
+## #198: [Bug] Privacy guard card-number rule false-positives on source URL numeric ids
+
+- **Created:** 2026-12-30T07:55:54Z by @cursor[bot] | **Updated:** 2026-12-30T07:55:54Z
+- **Labels:** none
+
+## What went wrong?
+The privacy guard's card-number rule fires on long numeric ids in real source URLs, for example FT (`markets.ft.com`), SEC (`www.sec.gov`), and X status URLs (`x.com/.../status/<19 digits>`). That blocks `reset:v3` validation with "Content appears to contain personal portfolio/trading data".
+
+## What should have happened?
+URL-typed fields (sources `url`, plus any other url columns the guard checks) should skip the card-number and other digit-run rules. Every other rule stays on non-URL text fields. Karin's ruling is to hard-block only real personal data.
+
+A real-looking card number in a text field should still be blocked. A card number inside a URL query string such as `?card=4111111111111111` should still warn or block.
+
+## How can we see it?
+Load a public sources tab whose `url` values include those hosts, then run `reset:v3` validation.
+
+Related: #1, #163.
+
+---
+
+## #197: [Feature] Example of how we can show multiple tickers taking part in the same price event group
+
+- **Created:** 2026-12-30T02:25:40Z by @jeunjetta | **Updated:** 2026-12-30T04:21:07Z
+- **Labels:** enhancement, needs-triage
+
+### What would you like?
+#196 
+Category: GUI Design and Plots
+
+Usually most crypto move together as if joined by the hip. We should display the top 10 or so biggest ones on the same plot, not just bitcoin. This screenshot shows something else but it serves as an example of how we can use a multi-coulour bar graph to represent the % drop (or rise) of tickers that move together.
+
+Note: I had to hover my mouse over the bar to get the pop-up (more on that later).
+
+<img width="596" height="509" alt="image" src="https://github.com/user-attachments/assets/9be069c2-c664-4cdf-afd5-9b815fd9fc49" />
+
+(Source: )[https://sosovalue.com/assets/bitcoin-treasuries/mining-companies]
+
+
+See how the little plots in the middle of this screen all line up with the HYPE drop of >5% on Dec 30, early morning (sydney time)
+
+<img width="1134" height="931" alt="Screenshot from 2026-12-30 12-16-23" src="https://github.com/user-attachments/assets/3b0d2609-12d4-4f6f-b812-79ad1f56c8bc" />
+
+(Source: Coinbase  )[https://www.coinbase.com/price/hyperliquid]
+
+The other tickers would not have triggered an alert for a price event because their moves were too small, but you could create a group for the HYPE event after the fact, and then associate those tickers with the same group. PS because there are so many, perhaps see if Coinbase or and other data providers have an API call that will let you get the top 10 biggest movers during a group event like this)
+
+
+Caveat, and some desing-help for you
+Relying on "mouse hover" is obviously not ideal for a mobile interface. Perhaps you can  you can grab a good design that makes it work on both PC and mobile form [SuperDesign](https://superdesign.dev/teams/6923328e-acaf-4c0f-bd66-28b23d2c2a11/projects/2655d42d-7949-4de3-9441-34abf073630f)
+
+FYI, I've added connections to these design apps in Grok Bot interface: SuperDesign and [Mobbin](https://mobbin.com/). Use it for inspiration. You can use the SuperDesign canvas to try out new ideas and flip flop between viewing it for mobile or PC. You can ask the AI in the app to generate 4 prototipes for you, for example.
+
+
+### Why is it useful?
+
+_No response_
+
+### How will we know it's done?
+
+_No response_
+
+### How urgent is it?
+
+None
+
+---
+
+## #196: [Change] Example of telling the story of a price event over multiple movers, flagged on plot
+
+- **Created:** 2026-12-30T02:15:05Z by @jeunjetta | **Updated:** 2026-12-30T04:22:58Z
+- **Labels:** enhancement, needs-triage
+
+### What should change?
+#197 (loosely related)
+
+I love this example (see screenshot)
+
+<img width="1196" height="937" alt="Screenshot from 2026-12-30 13-02-19" src="https://github.com/user-attachments/assets/ce4ba418-64e2-4480-92cd-ef2804cf8d9c" />
+
+(from source:)[https://www.youtube.com/watch?v=5-NubythdYk]
+
+. It is so clear and tells a story. 
+- Notice **almost no** jargon or values or symbols in the text that makes it hard to read. 
+- Notice the clear classification descriptions at the bottome. Nicely colour coded 
+
+My only negative comment is that they also missed the Cloudflair CEO's posts on X which were a major factor in causing widespread panic. He apparently deleted some of his posts later, which makes it all the more critical to do immediate analysis and keep monitoring as an event unfolds. And to take screenshots of posts on X.
+
+
+FYI, I've added connections to these design apps in Grok Bot interface. Please use them!: 
+- [SuperDesign](https://superdesign.dev/teams/6923328e-acaf-4c0f-bd66-28b23d2c2a11/projects/2655d42d-7949-4de3-9441-34abf073630f)
+- [Mobbin](https://mobbin.com/). Use it for inspiration. You can use the SuperDesign canvas to try out new ideas and flip flop between viewing it for mobile or PC. You can ask the AI in the app to generate 4 prototipes for you, for example.
+
+
+### Why?
+
+_No response_
+
+### Which part?
+
+None
 
 ---
 
@@ -270,23 +373,6 @@ None
 
 ---
 
-## #186: #184 fixes pass locally but fail on prod (overlay indicators, volume toggle, future deep-link plotting)
-
-- **Created:** 2026-12-24T06:55:23Z by @jeunjetta | **Updated:** 2026-12-24T06:55:23Z
-- **Labels:** none
-
-Prod build v1.0.0+00086-gwv (post-deploy comment on #184: 8024152293). All three passed QC on the PR at ad2a50c (8024026131) but fail live. Likely cause: prod data differs from the local snapshot, or bars load late.
-
-- [ ] On MU with the BTC overlay on (default), SMA 50 and EMA 20 show as pressed but aren't drawn. They draw with the overlay off.
-- [ ] Volume toggle still shown on MU, which has no hourly volume.
-- [ ] Deep links to future events (Swift Dec 30, Australia CRS Dec 31, Visa Jan 26) select the event but don't plot it.
-
-Notes: taps on chart dots at 390 px are 6/6 on prod. Repro against prod data, not only the local snapshot. Add a test that covers late-arriving daily bars.
-
-Picked up first by Code Flash after the credit reset (Tue 29 Dec).
-
----
-
 ## #173: Wishlist: hidden feedback mode, click any element to leave a note, for admin or tester users
 
 - **Created:** 2026-12-23T21:10:15Z by @jeunjetta | **Updated:** 2026-12-27T16:15:35Z
@@ -322,27 +408,6 @@ Non-blocking follow-ups from the QC on #85 ([comment](https://github.com/jeunjet
 3. A `verified` tab that covers only some movers always fails the guard. Decide on the intended behaviour and handle it.
 
 Related: #84, #85.
-
----
-
-## #78: SEO follow-ups after #77
-
-- **Created:** 2026-12-15T22:19:21Z by @jeunjetta | **Updated:** 2026-12-15T22:36:04Z
-- **Labels:** none
-
-Optional follow-ups from QC on #77 (#75):
-- Add `Disallow: /api/` to robots.txt
-- Limit the new SEO routes (sitemap.xml, robots.txt, og.png, llms.txt) to GET and HEAD
-- Add `twitter:image:alt`
-- Add `lastmod` to sitemap entries
-
-Also, after #77 deploys, check that `/sitemap.xml` serves XML (not the app's HTML page) and that http→https redirects in a single hop.
-
-### Comments
-
-**@jeunjetta** (2026-12-15 22:36 UTC):
-
-One more item from post-deploy QC: Cloudflare serves the SEO files (sitemap.xml, robots.txt, og.png, llms.txt) with `cache-control: private`. Set a public cache-control on those routes.
 
 ---
 
@@ -695,23 +760,6 @@ Plan:
 Review nit from #26 to roll into this issue:
 
 When an upstream feed fetch fails, `POST /api/market/sync-now` currently returns HTTP 200 with `{ synced: false, message }`, so the modal displays `"Feed saved and synced."` instead of the failure message. Check `json.synced` in the client (and/or return a non-2xx status from `sync-now` on upstream failure) so fetch errors surface cleanly.
-
----
-
-## #9: Research Online fails: Gemini API key quota exhausted (429 → HTTP 500)
-
-- **Created:** 2026-12-10T20:15:41Z by @jeunjetta | **Updated:** 2026-12-10T20:15:41Z
-- **Labels:** bug, needs-triage, ready-for-human, P1
-
-**Found:** 8 Dec 2026, during Gemini's live click-through of https://marketmoverstimeline.com/
-
-`POST /api/market/research` returned HTTP 500 because the `GEMINI_API_KEY` on the Cloud Run deployment hit `429 RESOURCE_EXHAUSTED` (quota exceeded).
-
-**Needs a human (Karin):** check billing and quota for that key's GCP project, or swap the key on Cloud Run (Secret Manager or an env var, see docs/DEPLOYMENT.md Option B2).
-
-**Possible code follow-up (agent):** pass the 429 through as a clear "research quota reached, try later" message in the UI instead of a generic 500.
-
-**Check:** `/api/health` shows `hasApiKey: true`, and one Research Online query succeeds.
 
 ---
 

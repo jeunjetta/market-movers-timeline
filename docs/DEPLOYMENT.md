@@ -5,7 +5,7 @@
 ## GitHub as Source of Truth (AI Studio + Bot PRs + Cloud Run)
 1. **Branch & PR Flow:** Keep `main` protected and always merge changes (human edits, AI Studio syncs, or Grok bot PRs) via Pull Request. `.github/workflows/ci.yml` automatically runs `npm run typecheck`, `npm run lint`, `npm run test:coverage`, and `npm run build` on every PR and on pushes to `main`.
 2. **Syncing AI Studio → GitHub:** After editing in AI Studio, use AI Studio's top-bar **GitHub Sync / Push** button to commit workspace changes to `jeunjetta/market-movers-timeline` (the sandbox shell itself does not hold your GitHub token).
-3. **Syncing GitHub → Cloud Run (Automated via `cloudbuild.yaml` — Canonical Prod Deploy Path):** Production deploys go exclusively through GitHub PRs → `main` → Cloud Build (`/cloudbuild.yaml`) → Cloud Run `marketmoverstimeline` in `asia-southeast1` (do **not** use AI Studio Publish for live production). `ENVIRONMENT=prod` is configured on Cloud Run `marketmoverstimeline` so production connects to MotherDuck `market-movers-db` (see ADR-023 / #193). If `K_SERVICE` is set and `ENVIRONMENT` is unset, the server logs a clear error and exits non-zero.
+3. **Syncing GitHub → Cloud Run (Automated via `cloudbuild.yaml` — Canonical Prod Deploy Path):** Production deploys go exclusively through GitHub PRs → `main` → Cloud Build (`/cloudbuild.yaml`) → Cloud Run `marketmoverstimeline` in `asia-southeast1` (do **not** use AI Studio Publish for live production). `ENVIRONMENT=prod` is configured on Cloud Run `marketmoverstimeline` so production connects to MotherDuck `market-movers-db` (see ADR-025 / #193). If `K_SERVICE` is set and `ENVIRONMENT` is unset, the server logs a clear error and exits non-zero.
 4. **Pulling Bot PRs back into AI Studio:** After merging a Grok bot PR on GitHub, pull/sync from GitHub in AI Studio before making new edits here so both stay in lockstep.
 
 ---
@@ -14,7 +14,7 @@ Choose the workflow based on whether you are **only updating market data** or **
 
 | What Changed? | Rebuild / Redeploy Needed? | Recommended Path |
 | --- | --- | --- |
-| New daily rows in the public v3 spreadsheet | **No** code rebuild; run `reset:v3` after Karin says go | **Path A1: v3 sheet reload** |
+| New daily rows in the public v3 spreadsheet | **No** code rebuild; run `sync:v3` or `reset:v3` after Karin says go | **Path A1: v3 sheet reload** |
 | Adding 1–5 events or researching breaking news | **No** (queued for review) | **Path A2: In-App Add / Research** |
 | Replacing the bundled master spreadsheet permanently on Cloud Run | **Yes** (bakes updated file into image) | **Path A3: Bundled Seed Update** |
 | Any UI, chart, server, or logic change (`.ts`/`.tsx`/`.css`) | **Yes** | **Path B: Code Update Deployment** |
@@ -47,7 +47,7 @@ The public site no longer boots from `data/market_graph.json`. Published events 
 
 ### Option A5 — v3 reset-and-rebuild (`npm run reset:v3`)
 
-Applies `db/schema-v3.sql`, loads the seven v2 tabs with the v3 loader, restores `price_bars` and `pending_submissions`, and fails if post-load checks fail. Default target is `:memory:`. A local file is rebuilt into a temp file and replaced only after those checks pass; a failed run leaves the original file unchanged. MotherDuck (`md:market-movers-db` or `motherduck:market-movers-db`) is refused unless `--i-really-mean-prod` is passed; the token is read only from `MOTHERDUCK_TOKEN`. The MotherDuck path clones prod to a timestamped backup database, builds and validates a local temporary DuckDB file (same schema, loader, and checks), copies that file into a temp MotherDuck database, swaps only after checks pass, and restores prod from the backup if any step fails. `price_bars` and `pending_submissions` still come from the current prod DB. The backup database is kept and its name is printed; remove it manually later. Do not run the prod rebuild until Karin says go (#92).
+Applies `db/schema-v3.sql`, loads the seven v2 tabs with the v3 loader, restores `price_bars` (including `volume`) and `pending_submissions`, and fails if post-load checks fail. Blank sheet rows are skipped and the skip count is printed, including on `--dry-run`. Default target is `:memory:`. A local file is rebuilt into a temp file and replaced only after those checks pass; a failed run leaves the original file unchanged. MotherDuck (`md:market-movers-db` or `motherduck:market-movers-db`) is refused unless `--i-really-mean-prod` is passed; the token is read only from `MOTHERDUCK_TOKEN`. The MotherDuck path clones prod to a timestamped backup database, builds and validates a local temporary DuckDB file (same schema, loader, and checks), copies that file into a temp MotherDuck database, swaps only after checks pass, and restores prod from the backup if any step fails. `price_bars` and `pending_submissions` still come from the current prod DB. The backup database is kept and its name is printed; remove it manually later. Do not run the prod rebuild until Karin says go (#92).
 
 ```bash
 npm run reset:v3 -- --dir <folder> --dry-run
@@ -57,6 +57,19 @@ npm run reset:v3 -- --dir <folder> --pending-csv pending.csv --no-price-bars
 
 # Production MotherDuck. Only after Karin says go. MOTHERDUCK_TOKEN must already be in the environment.
 env -u DUCKDB_PATH npm run reset:v3 -- --sheet-id <SHEET_ID> --db md:market-movers-db --i-really-mean-prod
+```
+
+### Option A7 — v3 incremental sheet sync (`npm run sync:v3`)
+
+Upserts new or changed rows from the same seven public tabs as `reset:v3` into an existing v3 database. Parsing, the privacy guard, and blank-row skip are shared with the reset loader. Unchanged rows stay untouched. `staging=delete` rows are soft-retired and touching edges are marked `delete`, including a live sheet edge whose other end is already retired. A later identical sync leaves those retired rows unchanged. The command never drops or recreates tables and never writes `price_bars` or `pending_submissions`. `--dry-run` prints per-table inserted / updated / unchanged / retired / skipped-blank counts without writing. A failed write rolls back. Default `--db` is `DUCKDB_PATH`, otherwise `:memory:`. MotherDuck requires `--i-really-mean-prod`. Do not run a production sync until Karin says go.
+
+```bash
+npm run sync:v3 -- --dir <folder> --dry-run
+npm run sync:v3 -- --sheet-id <SHEET_ID> --dry-run
+npm run sync:v3 -- --dir <folder> --db ./data/market_movers.duckdb
+
+# Production MotherDuck. Only after Karin says go. MOTHERDUCK_TOKEN must already be in the environment.
+env -u DUCKDB_PATH npm run sync:v3 -- --sheet-id <SHEET_ID> --db md:market-movers-db --i-really-mean-prod
 ```
 
 ### Option A6 — stored daily BTC-USD bar backfill (`npm run backfill:bars`)
@@ -73,7 +86,7 @@ env -u DUCKDB_PATH npm run backfill:bars -- --prod --dry-run
 env -u DUCKDB_PATH npm run backfill:bars -- --prod
 ```
 
-### Option A7 — Dev & Test MotherDuck clones (`npm run db:clone` / `npm run db:clones`) (#193)
+### Option A8 — Dev & Test MotherDuck clones (`npm run db:clone` / `npm run db:clones`) (#193)
 
 Production MotherDuck (`market-movers-db`) is allowed **only** when `ENVIRONMENT=prod` (or CLI `MMT_ALLOW_PROD=1`). Non-production environments (`dev`, `test`, `pre-prod`) never touch `market-movers-db`.
 

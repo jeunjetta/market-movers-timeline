@@ -43,5 +43,6 @@ export async function authorizedJsonHeaders(): Promise<Record<string, string>> {
 export function visitorWriteErrorMessage(status: number, fallback: string): string {
   if (status === 401) return 'Sign in to continue.';
   if (status === 403) return 'This action is limited to operator accounts.';
+  if (status === 429) return 'Research quota reached, try later.';
   return fallback;
 }

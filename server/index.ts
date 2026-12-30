@@ -47,13 +47,15 @@ import {
   timelineFingerprint,
   type V3SiteStore,
 } from './site-dataset.js';
-import { researchMarketEventOnline } from './market-research.js';
+import { researchHttpFailure, researchMarketEventOnline } from './market-research.js';
+import { readNowMs } from './now.js';
 import type { MarketGraphDataset } from '../src/types/market-graph.js';
 import {
   getDefaultPriceService,
   parsePricesQuery,
   type MultiTickerPriceService,
 } from './multi-ticker-price-service.js';
+import { handlePublicSeoRequest, latestPublicLastmod } from './seo-routes.js';
 import { listTickers } from './ticker-registry.js';
 import {
   DuckDbStore,
@@ -207,6 +209,8 @@ export interface ApiHandlerOptions {
   dbStore?: ApiDbStore;
   /** How often one shared poller re-reads v3 for SSE clients. Default 60s. */
   streamPollMs?: number;
+  /** Gemini research call (injectable for tests). */
+  researchMarketEvent?: typeof researchMarketEventOnline;
 }
 
 function asV3SiteStore(store: ApiDbStore): V3SiteStore | null {
@@ -457,6 +461,7 @@ export function createApiHandler(
   options?: ApiHandlerOptions
 ): (req: http.IncomingMessage, res: http.ServerResponse) => Promise<boolean> {
   const initialConfig = options?.config ?? loadServerConfig();
+  const researchMarketEvent = options?.researchMarketEvent ?? researchMarketEventOnline;
 
   function getEffectiveConfig(): ServerConfig {
     if (options?.config !== undefined) {
@@ -707,7 +712,7 @@ export function createApiHandler(
           // A dataset read failure leaves the curated allowlist in charge.
         }
       }
-      const parsed = parsePricesQuery(parsedUrl.searchParams, Date.now(), eventTickers);
+      const parsed = parsePricesQuery(parsedUrl.searchParams, readNowMs(), eventTickers);
       if (!parsed.ok) {
         sendJson(res, 400, { error: parsed.error }, req);
         return true;
@@ -846,16 +851,12 @@ export function createApiHandler(
           }
           throw err;
         }
-        const result = await researchMarketEventOnline(query, existingEvents, config.apiKey);
+        const result = await researchMarketEvent(query, existingEvents, config.apiKey);
         sendJson(res, 200, result, req);
         return true;
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Online market research failed.';
-        const status =
-          message.includes('API key') || message.includes('403') || message.includes('PERMISSION_DENIED')
-            ? 403
-            : 500;
-        sendJson(res, status, { error: message }, req);
+        const failure = researchHttpFailure(err);
+        sendJson(res, failure.status, { error: failure.error }, req);
         return true;
       }
     }
@@ -873,6 +874,18 @@ export function createAskHttpServer(options?: ApiHandlerOptions): http.Server {
     const method = req.method ?? 'GET';
     const parsedUrl = new URL(req.url ?? '/', 'http://localhost');
     const pathname = parsedUrl.pathname;
+
+    const seoHandled = await handlePublicSeoRequest(req, res, {
+      readLastmod: async () => {
+        const store = options?.dbStore ?? getDefaultDuckDbStore();
+        const v3 = asV3SiteStore(store);
+        if (!v3) return null;
+        return latestPublicLastmod(await v3.getAllPublicMovers());
+      },
+    });
+    if (seoHandled) {
+      return;
+    }
 
     if (method === 'OPTIONS') {
       res.writeHead(204, buildCorsHeaders(req));

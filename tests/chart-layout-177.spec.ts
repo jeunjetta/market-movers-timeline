@@ -3,7 +3,7 @@
  * First-dot tap, list scroll, panel resize, compact rows, COIN ticker search.
  */
 
-import { expect, test as base, type Page } from '@playwright/test';
+import { expect, test as base, type Page } from './e2e-test';
 import { E2E_CLOCK_MS } from './e2e-clock';
 
 const test = base.extend<{ diagnostics: void }>({

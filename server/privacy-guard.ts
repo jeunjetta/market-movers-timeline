@@ -6,6 +6,9 @@
  * first-person money or holdings wording. Name-based rules stay removed, so a
  * bare owner name and a third-person possessive such as "Karin's coins" pass.
  * Text is NFKC-normalised and invisible characters are stripped before matching.
+ * URL-typed fields (`url`, `source_urls`) skip the card-number digit-run rule
+ * so public source ids do not fail the load. A query parameter whose value is
+ * itself a card number still blocks. Every other rule still runs on URL fields.
  */
 
 import { BIP39_ENGLISH } from './bip39-english.js';
@@ -241,7 +244,41 @@ function firstPersonHit(text: string): PrivacyRuleHit | null {
   return null;
 }
 
-function firstContentHit(text: string): PrivacyRuleHit | null {
+/** Spreadsheet columns that hold URLs rather than prose. */
+const URL_FIELD_NAMES = new Set(['url', 'source_urls']);
+
+function isUrlTypedField(key: string): boolean {
+  return URL_FIELD_NAMES.has(key.trim().toLowerCase());
+}
+
+function decodeQueryValue(raw: string): string {
+  try {
+    return decodeURIComponent(raw.replace(/\+/g, ' '));
+  } catch {
+    return raw;
+  }
+}
+
+/**
+ * Card numbers that occupy a whole query-parameter value, such as
+ * `?card=4111111111111111`. Hyphenated document keys in the query stay out.
+ */
+function urlQueryHasCardNumber(text: string): boolean {
+  const queryPattern = /\?([^#]*)/g;
+  for (const match of text.matchAll(queryPattern)) {
+    const query = match[1] ?? '';
+    for (const part of query.split('&')) {
+      if (!part) continue;
+      const eq = part.indexOf('=');
+      const raw = eq >= 0 ? part.slice(eq + 1) : part;
+      const value = decodeQueryValue(raw).trim();
+      if (/^[\d -]+$/.test(value) && hasCardNumber(value)) return true;
+    }
+  }
+  return false;
+}
+
+function firstContentHit(text: string, skipCardNumber = false): PrivacyRuleHit | null {
   if (BLOCK_EMAIL.test(text)) return { rule: 'email', message: BLOCK_MESSAGE };
   if (
     BLOCK_WALLET_ETH.test(text) ||
@@ -258,9 +295,34 @@ function firstContentHit(text: string): PrivacyRuleHit | null {
     return { rule: 'private-key', message: BLOCK_MESSAGE };
   }
   if (hasSeedPhrase(text)) return { rule: 'seed-phrase', message: BLOCK_MESSAGE };
-  if (hasCardNumber(text)) return { rule: 'card-number', message: BLOCK_MESSAGE };
+  if (!skipCardNumber && hasCardNumber(text)) return { rule: 'card-number', message: BLOCK_MESSAGE };
   if (hasIban(text)) return { rule: 'iban', message: BLOCK_MESSAGE };
   return firstPersonHit(text);
+}
+
+function evaluatePrivacyUrlContent(text: string): PrivacyEvaluation {
+  if (privacyInputExceedsBounds(text)) {
+    return { block: { rule: 'input-bounds', message: BOUNDS_MESSAGE }, warnings: [] };
+  }
+
+  for (const variant of privacyTextVariants(text)) {
+    const block = firstContentHit(variant, true);
+    if (block) return { block, warnings: [] };
+    if (urlQueryHasCardNumber(variant)) {
+      return { block: { rule: 'card-number', message: BLOCK_MESSAGE }, warnings: [] };
+    }
+  }
+  return { block: null, warnings: [] };
+}
+
+function privacyUrlCellTexts(value: unknown): string[] {
+  if (typeof value === 'string') return value.length > 0 ? [value] : [];
+  if (!Array.isArray(value)) return [];
+  const texts: string[] = [];
+  for (const item of value) {
+    if (typeof item === 'string' && item.length > 0) texts.push(item);
+  }
+  return texts;
 }
 
 export function evaluatePrivacyFieldName(
@@ -315,6 +377,15 @@ export function evaluatePrivacyRow(
     const field = evaluatePrivacyFieldName(key, options);
     if (field.block) return { block: field.block, warnings: [] };
     warnings.push(...field.warnings);
+
+    if (isUrlTypedField(key)) {
+      for (const text of privacyUrlCellTexts(value)) {
+        const content = evaluatePrivacyUrlContent(text);
+        if (content.block) return { block: content.block, warnings: [] };
+        warnings.push(...content.warnings);
+      }
+      continue;
+    }
 
     if (typeof value === 'string' && value.length > 0) {
       const content = evaluatePrivacyContent(value, options);

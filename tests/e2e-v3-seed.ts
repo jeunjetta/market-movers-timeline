@@ -181,6 +181,13 @@ function fixtureMovers(): FixtureMover[] {
       bar: true,
     },
     {
+      id: 'm-mu',
+      start: hoursFromClockIso(-48),
+      title: 'Micron (MU) fiscal print',
+      impact: 'high',
+      bar: true,
+    },
+    {
       id: 'm-desk-note',
       start: hoursFromClockIso(-132),
       title: 'Desk note with no linked ticker',
@@ -269,6 +276,7 @@ export function e2eFixtureTabs(): Record<string, string> {
       'id,name,entity_type,created_by,staging,staging_note,ticker\n' +
       'act-fed,Federal Reserve,regulator,Market Hound,,,\n' +
       'act-hubg,Hub Group,organisation,Market Hound,,,HUBG\n' +
+      'act-mu,Micron,organisation,Market Hound,,,MU\n' +
       'act-coin,Coinbase,organisation,Market Hound,,,COIN',
     movers: [
       'id,start_at,short_text,long_text,type,potential_impact,perceived_impact_pathway,who_benefits,is_commentary,created_by,staging,staging_note,is_forecast',
@@ -286,6 +294,7 @@ export function e2eFixtureTabs(): Record<string, string> {
     price_move: [
       'id,ticker,start_at,end_at,price_delta_pct,bounce_back,created_by,staging,staging_note',
       `pm-hubg,HUBG,${hoursFromClockIso(-96)},${hoursFromClockIso(-96)},-11.59,no,Market Hound,,`,
+      `pm-mu,MU,${hoursFromClockIso(-48)},${hoursFromClockIso(-48)},-6.22,no,Market Hound,,`,
       `pm-coin,COIN,${hoursFromClockIso(-30)},${hoursFromClockIso(-30)},4.20,no,Market Hound,,`,
       'pm-networks,BTC-USD,2026-10-16T15:00:00Z,2026-10-16T15:00:00Z,-1.20,no,Market Hound,,',
       'pm-sold,BTC-USD,2026-10-17T15:00:00Z,2026-10-17T15:00:00Z,-0.80,no,Market Hound,,',
@@ -293,6 +302,7 @@ export function e2eFixtureTabs(): Record<string, string> {
     links: [
       'id,from_id,from_type,to_id,to_type,type,skew,created_by,staging,staging_note',
       'e-hubg,pm-hubg,price_move,m-hubg,mover,triggered_by,,Market Hound,,',
+      'e-mu,pm-mu,price_move,m-mu,mover,triggered_by,,Market Hound,,',
       'e-coin,pm-coin,price_move,m-coin,mover,triggered_by,,Market Hound,,',
       'e-networks,pm-networks,price_move,m-networks,mover,triggered_by,,Market Hound,,',
       'e-sold,pm-sold,price_move,m-sold,mover,triggered_by,,Market Hound,,',
@@ -384,6 +394,28 @@ export async function seedE2eDatabase(file: string): Promise<void> {
       await setup.run(
         `INSERT INTO price_bars (ticker, "interval", ts_ms, close, volume, source, fetched_at)
          VALUES ('COIN', '1h', ${ts}, ${coinClose}, ${70 + (ts / hourMs) % 10}, 'fixture', ${ts})
+         ON CONFLICT DO NOTHING`
+      );
+    }
+    // Prod-shaped MU: Yahoo hourly prints at :30 with no usable volume, daily at 14:30 UTC.
+    let muClose = 820;
+    for (let ts = nowMs - 7 * 24 * hourMs; ts <= hourlyEndMs; ts += hourMs) {
+      muClose += 0.4;
+      const hourlyTs = ts + 30 * 60_000;
+      await setup.run(
+        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, volume, source, fetched_at)
+         VALUES ('MU', '1h', ${hourlyTs}, ${muClose}, 0, 'fixture', ${hourlyTs})
+         ON CONFLICT DO NOTHING`
+      );
+    }
+    const dayMs = 86_400_000;
+    let muDaily = 240;
+    for (let i = 220; i >= 0; i -= 1) {
+      muDaily += 0.8;
+      const dailyTs = nowMs - i * dayMs - (nowMs % dayMs) + 14.5 * hourMs;
+      await setup.run(
+        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, volume, source, fetched_at)
+         VALUES ('MU', '1d', ${Math.round(dailyTs)}, ${muDaily}, ${1_000_000 + i}, 'fixture', ${Math.round(dailyTs)})
          ON CONFLICT DO NOTHING`
       );
     }

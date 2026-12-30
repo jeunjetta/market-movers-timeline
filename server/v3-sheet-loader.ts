@@ -15,6 +15,8 @@
  * - The `staging_shinycoin_events` tab is never loaded.
  * - Times are stored in UTC.
  * - The P0 privacy guard from the v2 importer is reused unchanged.
+ * - Blank sheet rows (every meaningful field empty or whitespace) are skipped
+ *   and counted; default-false `is_commentary` / `is_forecast` do not keep a row.
  */
 
 import fs from 'node:fs';
@@ -103,6 +105,7 @@ export interface V3LoadSummary {
   errors: V3LoadError[];
   counts: V3TableCounts;
   tableCounts?: boolean;
+  skippedBlankRows: number;
 }
 
 export interface V3TabData {
@@ -227,7 +230,7 @@ interface EdgeRow extends AuditFields {
   sheetRow: number;
 }
 
-interface ParsedBatch {
+export interface ParsedBatch {
   actors: ActorRow[];
   movers: MoverRow[];
   eventGroups: EventGroupRow[];
@@ -296,8 +299,37 @@ function parseBooleanFlag(
   return null;
 }
 
-function isBlankRow(row: Record<string, unknown>): boolean {
-  return Object.values(row).every((value) => value === null || value === undefined || String(value).trim() === '');
+const DEFAULT_FALSE_SHEET_FIELDS = new Set(['is_commentary', 'is_forecast']);
+
+function isBlankSheetValue(field: string, value: unknown): boolean {
+  if (value === null || value === undefined) return true;
+  if (typeof value === 'boolean') {
+    return DEFAULT_FALSE_SHEET_FIELDS.has(field) && value === false;
+  }
+  if (typeof value === 'number') {
+    return DEFAULT_FALSE_SHEET_FIELDS.has(field) && value === 0;
+  }
+  const trimmed = String(value).trim();
+  if (trimmed === '') return true;
+  if (DEFAULT_FALSE_SHEET_FIELDS.has(field) && COMMENTARY_FALSE.has(trimmed.toLowerCase())) {
+    return true;
+  }
+  return false;
+}
+
+/** True when every meaningful field is empty, whitespace, or a default-false flag. */
+export function isBlankRow(row: Record<string, unknown>): boolean {
+  return Object.entries(row).every(([field, value]) => isBlankSheetValue(field, value));
+}
+
+function countBlankRows(data: V3TabData): number {
+  let skipped = 0;
+  for (const tab of V3_TAB_NAMES) {
+    for (const row of data[tab] ?? []) {
+      if (isBlankRow(row)) skipped += 1;
+    }
+  }
+  return skipped;
 }
 
 function utcIso(date: Date): string {
@@ -1253,7 +1285,20 @@ function nodeMaps(batch: ParsedBatch): Record<V3NodeType, Map<string, { staging:
   };
 }
 
-export function validateV3Batch(batch: ParsedBatch, errors: V3LoadError[]): void {
+export interface ParseV3TabsOptions {
+  /**
+   * `reset:v3` rejects a live edge that points at a `staging='delete'` node.
+   * `sync:v3` allows that sheet shape, then stores the touching edge as
+   * `delete` so a later identical sync can leave the retired edge unchanged.
+   */
+  allowLiveEdgesToDeletedNodes?: boolean;
+}
+
+export function validateV3Batch(
+  batch: ParsedBatch,
+  errors: V3LoadError[],
+  options?: ParseV3TabsOptions
+): void {
   const actorIds = new Set(batch.actors.map((actor) => actor.id));
   const moverIds = new Set(batch.movers.map((mover) => mover.id));
   const nodes = nodeMaps(batch);
@@ -1325,7 +1370,7 @@ export function validateV3Batch(batch: ParsedBatch, errors: V3LoadError[]): void
         message: `Orphan edge ${edge.id}: ${edge.to_type} "${edge.to_id}" does not exist`,
       });
     }
-    if (edge.staging === null) {
+    if (edge.staging === null && options?.allowLiveEdgesToDeletedNodes !== true) {
       if (fromNode?.staging === 'delete') {
         errors.push({
           tab: edge.sheetTab,
@@ -1348,10 +1393,12 @@ export function validateV3Batch(batch: ParsedBatch, errors: V3LoadError[]): void
 
 export function parseV3Tabs(
   data: V3TabData,
-  loadedAt: Date = new Date()
-): { batch: ParsedBatch | null; errors: V3LoadError[] } {
+  loadedAt: Date = new Date(),
+  options?: ParseV3TabsOptions
+): { batch: ParsedBatch | null; errors: V3LoadError[]; skippedBlankRows: number } {
   const errors: V3LoadError[] = [];
   const loadedIso = utcIso(loadedAt);
+  const skippedBlankRows = countBlankRows(data);
 
   for (const tab of Object.keys(data)) {
     if ((FORBIDDEN_TAB_NAMES as readonly string[]).includes(tab)) {
@@ -1390,9 +1437,9 @@ export function parseV3Tabs(
   const edges = [...links, ...cites];
 
   const batch: ParsedBatch = { actors, movers, eventGroups, priceMoves, sources, verified, edges };
-  validateV3Batch(batch, errors);
-  if (errors.length > 0) return { batch: null, errors };
-  return { batch, errors };
+  validateV3Batch(batch, errors, options);
+  if (errors.length > 0) return { batch: null, errors, skippedBlankRows };
+  return { batch, errors, skippedBlankRows };
 }
 
 async function readCounts(conn: V3SqlConnection): Promise<V3TableCounts> {
@@ -1674,7 +1721,7 @@ export async function fetchV3SheetTabs(
   return tabs;
 }
 
-function csvTabsToData(tabs: Partial<Record<string, string>>): V3TabData {
+export function v3CsvTabsToData(tabs: Partial<Record<string, string>>): V3TabData {
   const data: V3TabData & Record<string, Record<string, unknown>[]> = {};
   for (const [tab, csv] of Object.entries(tabs)) {
     if (csv === undefined) continue;
@@ -1690,7 +1737,12 @@ export async function loadV3Tabs(
 ): Promise<V3LoadSummary> {
   const parsed = parseV3Tabs(data, options?.loadedAt ?? new Date());
   if (!parsed.batch) {
-    return { success: false, errors: parsed.errors, counts: EMPTY_COUNTS };
+    return {
+      success: false,
+      errors: parsed.errors,
+      counts: EMPTY_COUNTS,
+      skippedBlankRows: parsed.skippedBlankRows,
+    };
   }
   if (options?.dryRun) {
     return {
@@ -1705,6 +1757,7 @@ export async function loadV3Tabs(
         verified: parsed.batch.verified.length,
         edges: parsed.batch.edges.length,
       },
+      skippedBlankRows: parsed.skippedBlankRows,
     };
   }
 
@@ -1714,7 +1767,12 @@ export async function loadV3Tabs(
     const postErrors = await validateLoadedV3Database(conn);
     if (postErrors.length > 0) {
       await conn.run('ROLLBACK');
-      return { success: false, errors: postErrors, counts: EMPTY_COUNTS };
+      return {
+        success: false,
+        errors: postErrors,
+        counts: EMPTY_COUNTS,
+        skippedBlankRows: parsed.skippedBlankRows,
+      };
     }
     await conn.run('COMMIT');
   } catch (err) {
@@ -1728,6 +1786,7 @@ export async function loadV3Tabs(
       success: false,
       errors: [{ tab: 'load', row: 0, message }],
       counts: EMPTY_COUNTS,
+      skippedBlankRows: parsed.skippedBlankRows,
     };
   }
 
@@ -1736,6 +1795,7 @@ export async function loadV3Tabs(
     errors: [],
     counts: await readCounts(conn),
     tableCounts: true,
+    skippedBlankRows: parsed.skippedBlankRows,
   };
 }
 
@@ -1752,7 +1812,7 @@ export async function loadV3Sheet(
     if (!sheetId) throw new SheetInputError('Provide sheetId or tabs');
     tabs = await fetchV3SheetTabs(sheetId, input.fetchImpl);
   }
-  return loadV3Tabs(conn, csvTabsToData(tabs), { dryRun: input.dryRun === true, loadedAt: input.loadedAt });
+  return loadV3Tabs(conn, v3CsvTabsToData(tabs), { dryRun: input.dryRun === true, loadedAt: input.loadedAt });
 }
 
 function assertNodeType(nodeType: string): asserts nodeType is V3NodeType {

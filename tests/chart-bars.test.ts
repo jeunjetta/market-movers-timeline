@@ -4,6 +4,7 @@ import {
   barsFromColumnar,
   barsFromPricePoints,
   barsThroughNow,
+  coerceBarNumber,
   futureCarryForward,
   oneBarPerUtcHour,
   selectChartBars,
@@ -134,5 +135,28 @@ describe('bar adapters', () => {
       { tsMs: T0 + HOUR, close: 2, volume: 20 },
     ]);
     assert.deepEqual(barsFromPricePoints([{ timestampMs: T0, btc: 42 }]), [{ tsMs: T0, close: 42 }]);
+  });
+
+  it('coerces prod-shaped string numbers, null volume, and zero volume', () => {
+    assert.deepEqual(
+      barsFromColumnar(
+        [String(T0), String(T0 + HOUR), 'nope'],
+        ['90100.5', '90200', '1'],
+        ['0', null, '12']
+      ),
+      [
+        { tsMs: T0, close: 90100.5, volume: 0 },
+        { tsMs: T0 + HOUR, close: 90200 },
+      ]
+    );
+  });
+
+  it('coerces bigint timestamps and rejects non-finite values', () => {
+    assert.equal(coerceBarNumber(BigInt(T0)), T0);
+    assert.equal(coerceBarNumber(Number.NaN), null);
+    assert.equal(coerceBarNumber(''), null);
+    assert.equal(coerceBarNumber('  '), null);
+    assert.equal(coerceBarNumber(undefined), null);
+    assert.equal(coerceBarNumber(true), null);
   });
 });

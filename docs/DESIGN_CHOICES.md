@@ -173,7 +173,17 @@ Node Full-Stack Server (server.ts → server/index.ts)
 - **Who verifies**:
   - Nobody verifies their own entries. Shiny Coin verifies crypto rows and Qant Savant verifies shares rows.
 
-### ADR-022: AI Studio branch re-import adjustments
+### ADR-022: Preserve `price_bars.volume` on reset and skip blank sheet rows
+- **Context**: #201. `npm run reset:v3` rebuilds editorial tables and restores `price_bars`, but the backup SELECT and restore INSERT omitted `volume`, so every reload wiped stored candle volume. Blank sheet rows could also fail required-field checks.
+- **Decision**: Snapshot `price_bars` including `volume`, keyed by `(ticker, interval, ts_ms)`, and restore those values after the rebuild. A non-null existing volume is never overwritten with null or 0. Databases that lack a `volume` column restore with null volume. The v3 sheet loader skips a row when every meaningful field is empty or whitespace; default-false `is_commentary` / `is_forecast` do not keep a row. The skip count is logged and shown on `--dry-run`. `--sheet-id`, `--dry-run`, and `--i-really-mean-prod` are unchanged. No schema change.
+- **Consequences**: A sheet reload keeps chart volume already stored on `price_bars`. Blank CSV rows no longer fail the load. Partial rows with any meaningful field still fail required-field checks.
+
+### ADR-023: Incremental v3 sheet sync
+- **Context**: #204. Daily sheet updates currently require a full `reset:v3` rebuild, which drops and recreates editorial tables and restores `price_bars` afterwards.
+- **Decision**: Add `npm run sync:v3`. It reuses the reset sheet source, parsing, privacy guard, and blank-row skip. Rows are matched by sheet id and compared field-by-field. Only new or changed rows are written. Unchanged rows stay untouched. `staging=delete` rows are soft-retired; touching edges are marked `delete` (D4, D10, D14), including a live sheet edge whose other end is already retired. A later identical sync leaves those retired rows unchanged. `reset:v3` still rejects a live edge that points at a deleted node. The command never drops or recreates tables and never writes `price_bars` or `pending_submissions`. Writes run in one transaction so a failure leaves the database unchanged. `--dry-run` reports per-table inserted / updated / unchanged / retired / skipped-blank counts. MotherDuck requires `--i-really-mean-prod`. Local and CI never open prod from `MOTHERDUCK_TOKEN` alone (#135). No schema change.
+- **Consequences**: Operators can apply sheet edits without rebuilding the database. Public reads still keep only `staging IS NULL` and hide an edge whose other end is not live.
+
+### ADR-024: AI Studio branch re-import adjustments
 - Date: 27 Dec 2026. Status: Accepted (kept in AI Studio workspace; note for PR review against `main`). Requested by Karin.
 
 - **Context**:
@@ -195,7 +205,7 @@ Node Full-Stack Server (server.ts → server/index.ts)
     - `server.ts` already handles `HOST` / `--host` binding in middleware mode for `npm run dev`; adding `host: '0.0.0.0'` in `vite.config.ts` exposes `npm run vite:dev` to the LAN on dev/home Linux PCs, so review whether to keep or omit that line before merging to `main`.
     - `resolve.dedupe` and the `DISABLE_HMR`-gated `watch` setting are safe across all environments.
 
-### ADR-023: Explicit `ENVIRONMENT` guard and timestamped MotherDuck dev/test clones (#193)
+### ADR-025: Explicit `ENVIRONMENT` guard and timestamped MotherDuck dev/test clones (#193)
 - Date: 27 Dec 2026. Status: Accepted. Approved by Karin via issue #193 design review.
 
 - **Context**:
@@ -217,5 +227,4 @@ Node Full-Stack Server (server.ts → server/index.ts)
   - AI Studio previews, dev PCs, CI, and test bots can never accidentally mutate production MotherDuck.
   - Developers can freely choose between cloud MotherDuck clones (`MOTHERDUCK_DB=...`) and offline local DuckDB snapshots (`DUCKDB_PATH=./data/dev.duckdb`).
   - `GET /api/health` now exposes top-level `environment` alongside `db.database` for test-bot audit trails.
-
 

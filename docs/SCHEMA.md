@@ -15,7 +15,7 @@ Production-ready DDL for the Market Movers Timeline persistence layer. The schem
 | `MOTHERDUCK_DB` | No | `market-movers-db` (prod) / auto-select clone (non-prod) | MotherDuck database name (plain name, no `md:` prefix). Outside `prod`, set to a timestamped clone created with `npm run db:clone` (pointing to `market-movers-db` outside `prod` throws). |
 | `DUCKDB_PATH` | No | `:memory:` | Local DuckDB file path, `:memory:`, or `md:<clone>`. When set, it always wins over `MOTHERDUCK_TOKEN`. `md:market-movers-db` is refused outside `prod`. |
 | `MMT_ALLOW_PROD` | No | — | Set to `1` only when a CLI process outside `ENVIRONMENT=prod` must reach production MotherDuck (`market-movers-db`). |
-| `V2_SHEET_ID` | No | — | Google Sheet id used by `npm run reset:v3` when `--sheet-id` is omitted. Must be a separate public spreadsheet; see the sharing rule below. |
+| `V2_SHEET_ID` | No | — | Google Sheet id used by `npm run reset:v3` and `npm run sync:v3` when `--sheet-id` is omitted. Must be a separate public spreadsheet; see the sharing rule below. |
 | `VITE_CLERK_PUBLISHABLE_KEY` | No | — | Public Clerk publishable key (`pk_…`). Safe for the browser. Read at Vite build time and, on Cloud Run, from the process environment via `GET /api/auth/config`. |
 | `CLERK_PUBLISHABLE_KEY` | No | — | Optional runtime alias for the same publishable key when the Vite build did not inline it. Never a secret key. |
 | `CLERK_SECRET_KEY` | No | — | Server-only Clerk secret (`sk_…`). Required to verify visitor session tokens. On Cloud Run, mount it from Secret Manager. Never logged, never returned by `/api/health` or `/api/auth/config`, and never bundled into the client. When it is unset, protected visitor writes fail closed with HTTP 401. |
@@ -32,7 +32,7 @@ Production-ready DDL for the Market Movers Timeline persistence layer. The schem
 - `npm run db:clone -- [--tag <label>] [--to <path.duckdb | md:name>] [--dry-run]` clones `market-movers-db` into a timestamped zero-copy MotherDuck clone or local `.duckdb` file (never overwrites `market-movers-db`).
 - `npm run db:clones` lists timestamped clones newest-first; `--prune` requires an explicit `--keep <N>` or `--older-than <days>` flag, supports `--dry-run`, and never touches `market-movers-db` or `*_backup_*`.
 
-**`V2_SHEET_ID` sharing (issue #1):** `npm run reset:v3` downloads tabs from `https://docs.google.com/spreadsheets/d/<sheetId>/gviz/tq?tqx=out:csv&sheet=<tab>`. That URL works only when the spreadsheet is shared publicly, and a public share exposes **every** tab in the file, not only the seven tabs the loader reads (`movers`, `verified`, `price_move`, `event_groups`, `actors`, `links`, `sources`). Point `V2_SHEET_ID` at a **separate** spreadsheet that holds only those public tabs and no personal rows or other tabs. Do not publish a workbook that also contains personal trading data.
+**`V2_SHEET_ID` sharing (issue #1):** `npm run reset:v3` and `npm run sync:v3` download tabs from `https://docs.google.com/spreadsheets/d/<sheetId>/gviz/tq?tqx=out:csv&sheet=<tab>`. That URL works only when the spreadsheet is shared publicly, and a public share exposes **every** tab in the file, not only the seven tabs the loader reads (`movers`, `verified`, `price_move`, `event_groups`, `actors`, `links`, `sources`). Point `V2_SHEET_ID` at a **separate** spreadsheet that holds only those public tabs and no personal rows or other tabs. Do not publish a workbook that also contains personal trading data.
 
 ---
 
@@ -47,7 +47,7 @@ The following data types are strictly prohibited from ingestion into `movers`, `
 - Personal notes or private commentary
 - Wallet addresses or account identifiers
 
-If a spreadsheet or import file contains rows with personal contact, wallet, key, seed-phrase, bank, or first-person money data, those rows must be filtered out before ingestion. The privacy guard in `server/privacy-guard.ts` rejects a row before any DuckDB write when a cell contains an email address (including fullwidth `＠`), a crypto wallet address, a private key, a 12/15/18/21/24-word BIP39 seed phrase, a Luhn-valid 13–19 digit card number, an IBAN-like account string (spaces and hyphens allowed; ISO country code, country length, and mod-97 checksum; URLs are scanned with the rest of the text), or first-person money wording such as `I bought 2 BTC` or `my IBKR`. Text is NFKC-normalised and zero-width characters are stripped before matching. Name-based trade wording, including a bare owner name and third-person possessives, and third-person stops pass. Input longer than 100,000 characters, or with bracket nesting deeper than 32, is rejected as too long or complex to check. See `AGENTS.md` for the full privacy policy.
+If a spreadsheet or import file contains rows with personal contact, wallet, key, seed-phrase, bank, or first-person money data, those rows must be filtered out before ingestion. The privacy guard in `server/privacy-guard.ts` rejects a row before any DuckDB write when a cell contains an email address (including fullwidth `＠`), a crypto wallet address, a private key, a 12/15/18/21/24-word BIP39 seed phrase, a Luhn-valid 13–19 digit card number (URL-typed fields `url` and `source_urls` skip this digit-run check, except a query parameter whose value is itself a card number), an IBAN-like account string (spaces and hyphens allowed; ISO country code, country length, and mod-97 checksum; URLs are scanned with the rest of the text), or first-person money wording such as `I bought 2 BTC` or `my IBKR`. Text is NFKC-normalised and zero-width characters are stripped before matching. Name-based trade wording, including a bare owner name and third-person possessives, and third-person stops pass. Input longer than 100,000 characters, or with bracket nesting deeper than 32, is rejected as too long or complex to check. See `AGENTS.md` for the full privacy policy.
 
 ---
 
@@ -122,11 +122,14 @@ CREATE TABLE IF NOT EXISTS price_bars (
   "interval"    VARCHAR NOT NULL,       -- '1h', '6h', '1d', etc.
   ts_ms         BIGINT NOT NULL,        -- Bar open timestamp (Unix ms)
   close         DOUBLE NOT NULL,
+  volume        DOUBLE,                 -- Optional candle volume; null when the feed omitted it
   source        VARCHAR NOT NULL,       -- 'coinbase', 'yahoo', 'fred', 'sheet'
   fetched_at    BIGINT NOT NULL,        -- When the bar was fetched (Unix ms)
   PRIMARY KEY (ticker, "interval", ts_ms)
 );
 ```
+
+`npm run reset:v3` snapshots `price_bars` before the rebuild, including `volume` keyed by `(ticker, interval, ts_ms)`, and restores those rows afterwards. A non-null stored volume is never overwritten with null or 0. Older databases without a `volume` column restore with null volume.
 
 ---
 

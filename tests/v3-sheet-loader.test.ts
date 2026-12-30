@@ -13,6 +13,7 @@ import {
   cascadeHardDelete,
   cascadeSoftDelete,
   fetchV3SheetTabs,
+  isBlankRow,
   loadV3Sheet,
   loadV3Tabs,
   parseV3Tabs,
@@ -317,6 +318,19 @@ describe('v3 referential validation', () => {
     assert.equal(result.success, false);
     assert.match(errorText(result.errors), /Live edge .* staging='delete'/);
     assert.equal(Number((await rows(conn, `SELECT count(*) AS n FROM movers`))[0]?.n), 0);
+  });
+
+  it('can parse a live edge that points at a deleted node when sync asks for that', () => {
+    const tabs = baseTabs();
+    tabs.movers![0]!.staging = 'delete';
+    const strict = parseV3Tabs(tabs);
+    assert.equal(strict.batch, null);
+    assert.match(errorText(strict.errors), /Live edge .* staging='delete'/);
+    const relaxed = parseV3Tabs(tabs, new Date('2026-12-30T00:00:00Z'), {
+      allowLiveEdgesToDeletedNodes: true,
+    });
+    assert.ok(relaxed.batch);
+    assert.equal(relaxed.errors.length, 0);
   });
 
   it('fails when verified.id_mover is missing from movers', async () => {
@@ -1279,5 +1293,49 @@ describe('v3 movers is_forecast', () => {
     const result = await loadV3Tabs(conn, tabs);
     assert.equal(result.success, false);
     assert.match(errorText(result.errors), /is_forecast/);
+  });
+
+  it('skips blank sheet rows and reports the skip count on dry-run', async () => {
+    const { conn } = await openMemoryDb();
+    const tabs = baseTabs();
+    tabs.movers = [
+      ...tabs.movers!,
+      { id: '', start_at: '  ', short_text: '', long_text: '', type: '', created_by: '', staging: '', staging_note: '' },
+      { id: '  ', start_at: '', short_text: '   ', long_text: '', type: '', is_commentary: 'FALSE', is_forecast: 'false' },
+    ];
+    tabs.actors = [
+      ...tabs.actors!,
+      { id: '', name: '  ', entity_type: '', created_by: '', staging: '', staging_note: '' },
+    ];
+    const dry = await loadV3Tabs(conn, tabs, { dryRun: true });
+    assert.equal(dry.success, true, errorText(dry.errors));
+    assert.equal(dry.skippedBlankRows, 3);
+    assert.equal(dry.counts.movers, 1);
+    assert.equal(Number((await rows(conn, `SELECT count(*) AS n FROM movers`))[0]?.n), 0);
+
+    const loaded = await loadV3Tabs(conn, tabs);
+    assert.equal(loaded.success, true, errorText(loaded.errors));
+    assert.equal(loaded.skippedBlankRows, 3);
+    assert.equal(loaded.counts.movers, 1);
+    assert.equal(Number((await rows(conn, `SELECT count(*) AS n FROM movers`))[0]?.n), 1);
+  });
+
+  it('treats default-false boolean and numeric flags as blank', () => {
+    assert.equal(isBlankRow({ id: '', is_commentary: false, is_forecast: 0 }), true);
+    assert.equal(isBlankRow({ id: '', is_commentary: true }), false);
+    assert.equal(isBlankRow({ id: 'm1' }), false);
+  });
+
+  it('still fails a partial row that is not blank', async () => {
+    const { conn } = await openMemoryDb();
+    const tabs = baseTabs();
+    tabs.movers = [
+      ...tabs.movers!,
+      { id: '', start_at: '', short_text: 'Has a headline', long_text: '', type: '', created_by: '' },
+    ];
+    const result = await loadV3Tabs(conn, tabs);
+    assert.equal(result.success, false);
+    assert.equal(result.skippedBlankRows, 0);
+    assert.match(errorText(result.errors), /Required field "id" is missing or empty/);
   });
 });

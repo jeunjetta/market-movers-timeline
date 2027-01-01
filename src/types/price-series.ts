@@ -6,8 +6,11 @@
 /** How a series is shown on a shared chart: `percent` = % change from the window start; `delta` = point change (yields/indices). */
 export type NormalizeMode = 'percent' | 'delta';
 
-/** Trading session a ticker's candles follow. Crypto trades 24/7; equities only in US market hours; FX 24/5. */
-export type TickerSession = '24x7' | 'us-equity' | 'fx-24x5';
+/**
+ * Trading session a ticker's candles follow. Crypto trades 24/7; equities only in US market hours;
+ * FX 24/5; CME Globex / ICE futures nearly 24h Sunday–Friday with a daily break.
+ */
+export type TickerSession = '24x7' | 'us-equity' | 'fx-24x5' | 'futures-24x5';
 
 /** Unit of a ticker's raw close values. */
 export type TickerUnit = 'usd' | 'pct_yield' | 'index';

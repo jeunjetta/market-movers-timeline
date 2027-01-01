@@ -39,6 +39,9 @@ describe('chart ticker resolution', () => {
     assert.equal(tickerFromSearchQuery('SOL'), 'SOL-USD');
     assert.equal(tickerFromSearchQuery('NET'), 'NET');
     assert.equal(tickerFromSearchQuery('net'), 'NET');
+    assert.equal(tickerFromSearchQuery('BZ=F'), 'BZ=F');
+    assert.equal(tickerFromSearchQuery(' bz=f '), 'BZ=F');
+    assert.equal(tickerFromSearchQuery('CL=F'), 'CL=F');
   });
 
   it('charts a Filters Asset-list ticker such as COIN from the whole search query', () => {

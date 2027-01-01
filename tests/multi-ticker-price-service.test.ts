@@ -24,6 +24,7 @@ import {
   cacheKey,
   cacheTtlMs,
   getDefaultPriceService,
+  isFuturesSessionOpen,
   isUsMarketHours,
   parsePricesQuery,
   exceedsYahooIntradayLookback,
@@ -31,6 +32,7 @@ import {
 } from '../server/multi-ticker-price-service.js';
 import {
   TICKER_REGISTRY,
+  definitionForPublicEventTicker,
   getTickerDefinition,
   listTickers,
   parseTickerList,
@@ -88,8 +90,8 @@ class MockProvider implements PriceProvider {
 const NOW = Date.parse('2026-12-12T18:00:00Z');
 
 describe('ticker registry', () => {
-  it('lists the 15 curated starter tickers with expected metadata', () => {
-    assert.equal(TICKER_REGISTRY.length, 15);
+  it('lists the curated starter tickers with expected metadata', () => {
+    assert.equal(TICKER_REGISTRY.length, 17);
     const tickers = listTickers();
     assert.deepEqual(
       tickers.map((t) => t.ticker),
@@ -109,6 +111,8 @@ describe('ticker registry', () => {
         '^TNX',
         'DXY',
         '^VIX',
+        'BZ=F',
+        'CL=F',
       ]
     );
     const tnx = tickers.find((t) => t.ticker === '^TNX')!;
@@ -121,6 +125,18 @@ describe('ticker registry', () => {
     assert.equal(def('DXY').session, 'fx-24x5');
     assert.equal(def('btc-usd').provider, 'coinbase');
     assert.ok(!('providerSymbol' in tickers[0]!));
+    const brent = tickers.find((t) => t.ticker === 'BZ=F')!;
+    assert.equal(brent.label, 'Brent crude futures');
+    assert.equal(brent.provider, 'yahoo');
+    assert.equal(brent.session, 'futures-24x5');
+    assert.equal(brent.unit, 'usd');
+    assert.equal(def('BZ=F').providerSymbol, 'BZ=F');
+    assert.equal(def('bz=f').ticker, 'BZ=F');
+    const wti = tickers.find((t) => t.ticker === 'CL=F')!;
+    assert.equal(wti.label, 'WTI crude futures');
+    assert.equal(wti.provider, 'yahoo');
+    assert.equal(wti.session, 'futures-24x5');
+    assert.equal(def('CL=F').providerSymbol, 'CL=F');
   });
 
   it('parses ticker lists against the allowlist', () => {
@@ -131,6 +147,35 @@ describe('ticker registry', () => {
     );
     assert.deepEqual(r.unknown, ['AAPL']);
     assert.deepEqual(parseTickerList(null), { tickers: [], unknown: [] });
+    const futures = parseTickerList(' bz=f, CL=F, BZ=F ');
+    assert.deepEqual(
+      futures.tickers.map((t) => t.ticker),
+      ['BZ=F', 'CL=F']
+    );
+    assert.deepEqual(futures.unknown, []);
+  });
+
+  it('accepts Yahoo futures symbols on public events and rejects unsafe = tickers', () => {
+    const gc = definitionForPublicEventTicker(' gc=f ');
+    assert.ok(gc);
+    assert.equal(gc.ticker, 'GC=F');
+    assert.equal(gc.provider, 'yahoo');
+    assert.equal(gc.providerSymbol, 'GC=F');
+    assert.equal(gc.session, 'futures-24x5');
+    assert.equal(definitionForPublicEventTicker('BZ=F')?.label, 'Brent crude futures');
+    for (const bad of [
+      'BZ=F;DROP',
+      'BZ=FF',
+      'BZ=',
+      '=F',
+      'BZ=F/../SPY',
+      'BZ=F?x=1',
+      'BZ==F',
+      '../BZ=F',
+      'BZ=F%00',
+    ]) {
+      assert.equal(definitionForPublicEventTicker(bad), undefined, bad);
+    }
   });
 });
 
@@ -220,6 +265,21 @@ describe('price providers', () => {
     });
     assert.match(ua, /^Mozilla\/5\.0/);
     assert.deepEqual(bars, { t: [100_000, 400_000], c: [1, 5] });
+  });
+
+  it('Yahoo: percent-encodes futures symbols that contain =', async () => {
+    const { urls, fetchImpl } = recordingFetch((u) => {
+      assert.equal(u.pathname, '/v8/finance/chart/BZ%3DF');
+      return json(yahooPayload([100, 200], [70, 71]));
+    });
+    const bars = await createYahooProvider({ fetchImpl }).fetchBars({
+      symbol: 'BZ=F',
+      fromMs: 0,
+      toMs: 500_000,
+      interval: '1d',
+    });
+    assert.equal(urls.length, 1);
+    assert.deepEqual(bars, { t: [100_000, 200_000], c: [70, 71] });
   });
 
   it('Yahoo: 6h requests fetch 60m bars and bucket them', async () => {
@@ -530,6 +590,19 @@ describe('interval, TTL and query helpers', () => {
     assert.equal(isUsMarketHours(Date.parse('2026-07-07T13:45:00Z')), true); // 09:45 EDT
   });
 
+  it('detects CME Globex / ICE futures hours in New York time', () => {
+    assert.equal(isFuturesSessionOpen(Date.parse('2026-12-13T22:00:00Z')), false); // Sun 17:00 EST
+    assert.equal(isFuturesSessionOpen(Date.parse('2026-12-13T23:00:00Z')), true); // Sun 18:00 EST
+    assert.equal(isFuturesSessionOpen(Date.parse('2026-12-11T21:30:00Z')), true); // Fri 16:30 EST
+    assert.equal(isFuturesSessionOpen(Date.parse('2026-12-11T22:00:00Z')), false); // Fri 17:00 EST
+    assert.equal(isFuturesSessionOpen(Date.parse('2026-12-12T16:00:00Z')), false); // Saturday
+    assert.equal(isFuturesSessionOpen(Date.parse('2026-12-10T22:30:00Z')), false); // Thu 17:30 EST daily break
+    assert.equal(isFuturesSessionOpen(Date.parse('2026-12-10T15:00:00Z')), true); // Thu 10:00 EST
+    assert.equal(isFuturesSessionOpen(Date.parse('2026-12-10T23:00:00Z')), true); // Thu 18:00 EST
+    assert.equal(isFuturesSessionOpen(Date.parse('2026-07-07T21:30:00Z')), false); // Tue 17:30 EDT daily break
+    assert.equal(isFuturesSessionOpen(Date.parse('2026-07-07T22:00:00Z')), true); // Tue 18:00 EDT
+  });
+
   it('picks TTLs: 5 min crypto, 15 min equities in hours, 6 h otherwise', () => {
     const open = Date.parse('2026-12-11T15:00:00Z');
     assert.equal(cacheTtlMs(def('BTC-USD'), '1h', open), CRYPTO_TTL_MS);
@@ -538,11 +611,18 @@ describe('interval, TTL and query helpers', () => {
     assert.equal(cacheTtlMs(def('SPY'), '1d', open), OFF_HOURS_TTL_MS);
     assert.equal(cacheTtlMs(def('SPY'), '1h', NOW), OFF_HOURS_TTL_MS);
     assert.equal(cacheTtlMs(def('SPY'), '1h', open, open - 3 * D), OFF_HOURS_TTL_MS);
+    const overnight = Date.parse('2026-12-10T23:30:00Z'); // Thu 18:30 EST, futures open, cash closed
+    assert.equal(cacheTtlMs(def('BZ=F'), '1h', overnight), EQUITY_MARKET_HOURS_TTL_MS);
+    assert.equal(cacheTtlMs(def('BZ=F'), '1h', Date.parse('2026-12-12T16:00:00Z')), OFF_HOURS_TTL_MS);
+    assert.equal(cacheTtlMs(def('CL=F'), '1d', overnight), OFF_HOURS_TTL_MS);
+    assert.equal(cacheTtlMs(def('BZ=F'), '1h', overnight, overnight - 3 * D), OFF_HOURS_TTL_MS);
   });
 
   it('buckets cache keys by interval', () => {
     assert.equal(cacheKey('SPY', '1h', 0, H + 1), 'SPY|1h|0|2');
     assert.equal(cacheKey('SPY', '1h', 10, 20), cacheKey('SPY', '1h', 30, 40));
+    assert.equal(cacheKey('BZ=F', '1h', 0, H + 1), 'BZ=F|1h|0|2');
+    assert.equal(cacheKey('BZ=F', '1h', 10, 20), cacheKey('BZ=F', '1h', 30, 40));
   });
 
   it('validates /api/market/prices queries', () => {
@@ -558,8 +638,22 @@ describe('interval, TTL and query helpers', () => {
     assert.ok(hubg.ok);
     assert.equal(hubg.query.tickers[0]?.ticker, 'HUBG');
     assert.equal(hubg.query.tickers[0]?.provider, 'yahoo');
+    const brent = q('tickers=BZ=F');
+    assert.ok(brent.ok);
+    assert.equal(brent.query.tickers[0]?.ticker, 'BZ=F');
+    const encoded = parsePricesQuery(new URLSearchParams('tickers=BZ%3DF'), NOW);
+    assert.ok(encoded.ok);
+    assert.equal(encoded.query.tickers[0]?.ticker, 'BZ=F');
+    const wti = q('tickers=cl=f');
+    assert.ok(wti.ok);
+    assert.equal(wti.query.tickers[0]?.ticker, 'CL=F');
+    const gold = parsePricesQuery(new URLSearchParams('tickers=GC=F'), NOW, new Set(['GC=F']));
+    assert.ok(gold.ok);
+    assert.equal(gold.query.tickers[0]?.session, 'futures-24x5');
     for (const bad of [
       'tickers=AAPL',
+      'tickers=BZ=FF',
+      'tickers=BZ=F;DROP',
       'tickers=',
       '',
       'tickers=SPY&interval=5m',

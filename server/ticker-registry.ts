@@ -57,6 +57,20 @@ function usListed(ticker: string, label: string, assetClass: AssetClass): Ticker
   };
 }
 
+function yahooFutures(ticker: string, label: string): TickerDefinition {
+  return {
+    ticker,
+    label,
+    assetClass: 'macro',
+    provider: 'yahoo',
+    providerSymbol: ticker,
+    session: 'futures-24x5',
+    unit: 'usd',
+    normalize: 'percent',
+    axis: 'primary',
+  };
+}
+
 export const TICKER_REGISTRY: readonly TickerDefinition[] = Object.freeze([
   crypto('BTC-USD', 'Bitcoin'),
   crypto('ETH-USD', 'Ethereum'),
@@ -105,6 +119,8 @@ export const TICKER_REGISTRY: readonly TickerDefinition[] = Object.freeze([
     normalize: 'delta',
     axis: 'secondary',
   },
+  yahooFutures('BZ=F', 'Brent crude futures'),
+  yahooFutures('CL=F', 'WTI crude futures'),
 ]);
 
 const BY_TICKER = new Map(TICKER_REGISTRY.map((d) => [d.ticker, d]));
@@ -114,7 +130,8 @@ export function getTickerDefinition(ticker: string): TickerDefinition | undefine
   return BY_TICKER.get(ticker.trim().toUpperCase());
 }
 
-const EVENT_TICKER_RE = /^(?:\^[A-Z0-9]{1,10}|[A-Z0-9][A-Z0-9.-]{0,14})$/;
+/** Yahoo continuous futures (`BZ=F`) plus the existing cash / index / pair charset. */
+const EVENT_TICKER_RE = /^(?:\^[A-Z0-9]{1,10}|[A-Z0-9]{1,10}=F|[A-Z0-9][A-Z0-9.-]{0,14})$/;
 
 /**
  * Price definition for a ticker that already appears on a public event.
@@ -127,6 +144,7 @@ export function definitionForPublicEventTicker(ticker: string): TickerDefinition
   if (known) return known;
   if (!EVENT_TICKER_RE.test(symbol)) return undefined;
   if (symbol.endsWith('-USD')) return crypto(symbol, symbol);
+  if (symbol.endsWith('=F')) return yahooFutures(symbol, symbol);
   return usListed(symbol, symbol, symbol.startsWith('^') ? 'macro' : 'equity');
 }
 

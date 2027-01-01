@@ -106,6 +106,7 @@ describe('storeCoversWindow', () => {
   it('uses a tight gap tolerance for 24/7 tickers and a week-sized one for session markets', () => {
     assert.equal(storeGapToleranceMs(btc, '1h'), 3 * H);
     assert.equal(storeGapToleranceMs(spy, '1h'), 5 * D);
+    assert.equal(storeGapToleranceMs(def('BZ=F'), '1h'), 5 * D);
   });
 });
 

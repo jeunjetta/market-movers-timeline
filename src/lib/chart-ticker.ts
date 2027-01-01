@@ -30,6 +30,8 @@ export const CHART_TICKERS: readonly ChartTickerInfo[] = Object.freeze([
   { ticker: '^TNX', label: 'US 10-year Treasury yield' },
   { ticker: 'DXY', label: 'US Dollar Index' },
   { ticker: '^VIX', label: 'CBOE Volatility Index' },
+  { ticker: 'BZ=F', label: 'Brent crude futures' },
+  { ticker: 'CL=F', label: 'WTI crude futures' },
 ]);
 
 const BY_TICKER = new Map(CHART_TICKERS.map((item) => [item.ticker, item]));

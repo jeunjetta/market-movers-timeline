@@ -10,4 +10,11 @@ describe('marketPricesPath', () => {
     assert.equal(url.searchParams.get('tickers'), 'BTC-USD,ETH-USD,SOL-USD');
     assert.equal(url.searchParams.get('interval'), '1h');
   });
+
+  it('percent-encodes futures tickers that contain =', () => {
+    const path = marketPricesPath(['BZ=F', 'BTC-USD'], '1h', 1_000, 2_000);
+    assert.match(path, /tickers=BZ%3DF/);
+    const url = new URL(path, 'http://chart.local');
+    assert.equal(url.searchParams.get('tickers'), 'BZ=F,BTC-USD');
+  });
 });

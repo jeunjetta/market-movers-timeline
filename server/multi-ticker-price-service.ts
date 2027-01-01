@@ -68,6 +68,21 @@ export function isUsMarketHours(nowMs: number): boolean {
   return minutes >= 9 * 60 + 30 && minutes < 16 * 60;
 }
 
+/**
+ * True while CME Globex / ICE energy futures are open: Sunday 18:00 ET through Friday 17:00 ET,
+ * with a daily 17:00–18:00 ET break Monday–Thursday. Holidays are not modelled.
+ */
+export function isFuturesSessionOpen(nowMs: number): boolean {
+  const parts = NY_PARTS.formatToParts(new Date(nowMs));
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+  const weekday = get('weekday');
+  const minutes = Number(get('hour')) * 60 + Number(get('minute'));
+  if (weekday === 'Sat') return false;
+  if (weekday === 'Sun') return minutes >= 18 * 60;
+  if (weekday === 'Fri') return minutes < 17 * 60;
+  return minutes < 17 * 60 || minutes >= 18 * 60;
+}
+
 /** Cache TTL for a ticker/interval at `nowMs`. Windows that ended in the past are cached for 6 h. */
 export function cacheTtlMs(
   def: TickerDefinition,
@@ -78,6 +93,9 @@ export function cacheTtlMs(
   const historical = toMs < nowMs - INTERVAL_MS[interval];
   if (def.session === '24x7') return historical ? OFF_HOURS_TTL_MS : CRYPTO_TTL_MS;
   if (interval === '1d' || historical) return OFF_HOURS_TTL_MS;
+  if (def.session === 'futures-24x5') {
+    return isFuturesSessionOpen(nowMs) ? EQUITY_MARKET_HOURS_TTL_MS : OFF_HOURS_TTL_MS;
+  }
   return isUsMarketHours(nowMs) ? EQUITY_MARKET_HOURS_TTL_MS : OFF_HOURS_TTL_MS;
 }
 

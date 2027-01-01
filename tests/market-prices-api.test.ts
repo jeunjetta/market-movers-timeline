@@ -95,9 +95,34 @@ describe('multi-ticker price API', () => {
     assert.equal(res.status, 200);
     assert.match(res.headers.get('cache-control') ?? '', /public/);
     const body = (await res.json()) as { tickers: TickerInfo[] };
-    assert.equal(body.tickers.length, 15);
+    assert.equal(body.tickers.length, 17);
     const vix = body.tickers.find((t) => t.ticker === '^VIX');
     assert.equal(vix?.axis, 'secondary');
+    const brent = body.tickers.find((t) => t.ticker === 'BZ=F');
+    assert.equal(brent?.label, 'Brent crude futures');
+    assert.equal(brent?.provider, 'yahoo');
+    assert.equal(brent?.session, 'futures-24x5');
+  });
+
+  it('GET /api/market/prices accepts BZ=F, including a percent-encoded query', async () => {
+    const encoded = await fetch(base + '/api/market/prices?tickers=BZ%3DF&interval=1d');
+    assert.equal(encoded.status, 200);
+    const encodedBody = (await encoded.json()) as MarketPricesResponse;
+    assert.deepEqual(encodedBody.errors, []);
+    assert.deepEqual(
+      encodedBody.series.map((s) => s.ticker),
+      ['BZ=F']
+    );
+    assert.equal(encodedBody.series[0]!.session, 'futures-24x5');
+    assert.equal(yahoo.calls.at(-1)?.symbol, 'BZ=F');
+
+    const raw = await fetch(base + '/api/market/prices?tickers=BZ=F&interval=1d');
+    assert.equal(raw.status, 200);
+    const rawBody = (await raw.json()) as MarketPricesResponse;
+    assert.deepEqual(
+      rawBody.series.map((s) => s.ticker),
+      ['BZ=F']
+    );
   });
 
   it('GET /api/market/prices returns columnar series with cache headers', async () => {

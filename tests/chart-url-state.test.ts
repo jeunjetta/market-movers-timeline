@@ -72,6 +72,10 @@ describe('chart URL state', () => {
     assert.equal(parseKnownChartTickerParam('NSANY'), null);
     assert.equal(parseKnownChartTickerParam('NET'), 'NET');
     assert.equal(parseKnownChartTickerParam('COIN', ['COIN']), 'COIN');
+    assert.equal(parseChartTickerParam('BZ=F'), 'BZ=F');
+    assert.equal(parseKnownChartTickerParam('BZ=F'), 'BZ=F');
+    assert.equal(parseKnownChartTickerParam('GC=F'), null);
+    assert.equal(parseKnownChartTickerParam('GC=F', ['GC=F']), 'GC=F');
     assert.equal(parseChartRangeParam('yesterday'), null);
     assert.equal(parseChartOverlayParam('maybe'), null);
     assert.deepEqual(parseChartIndicatorsParam('sma50,nope,SMA200'), {

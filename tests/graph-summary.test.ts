@@ -65,7 +65,10 @@ function dataset(): MarketGraphDataset {
     edges: [],
     entityProfiles: [],
     entityRelations: [],
-    prices: [{ date: '2026-12-16', timestampMs: 1, btc: 50000 }],
+    prices: [
+      { date: '2026-11-01', timestampMs: Date.parse('2026-11-01T00:00:00Z'), btc: 40000 },
+      { date: '2026-12-16', timestampMs: Date.parse('2026-12-16T15:00:00Z'), btc: 50000 },
+    ],
     sync: {
       sourceName: 'v3',
       feedUrl: null,
@@ -78,7 +81,7 @@ function dataset(): MarketGraphDataset {
 
 describe('coarse graph summary (#191)', () => {
   it('keeps landing fields and drops sources plus verification history', () => {
-    const summary = toSummaryDataset(dataset());
+    const summary = toSummaryDataset(dataset(), Date.parse('2026-12-16T18:00:00Z'));
     assert.equal(summary.detail, 'summary');
     assert.equal(isSummaryDataset(summary), true);
     assert.equal(summary.events[0]?.title, 'BTC slips under 50k');
@@ -89,8 +92,32 @@ describe('coarse graph summary (#191)', () => {
     assert.equal(summary.events[0]?.whoBenefits, '');
     assert.equal(summary.events[0]?.perceivedImpactPathway, '');
     assert.deepEqual(summary.events[0]?.actorSkews, []);
-    assert.equal(summary.prices.length, 1);
+    assert.equal(summary.prices.length, 2);
+    assert.equal(summary.events[0]?.displayTimeAedt, undefined);
+    assert.equal(summary.events[0]?.createdAt, undefined);
+    assert.equal(summary.events[0]?.displayTimeEt, 'Dec 16, 2026 12:00 AM ET');
     assert.equal(GRAPH_SUMMARY_PATH, '/api/market/graph?detail=summary');
+  });
+
+  it('keeps the landing-window curve and drops older summary prices', () => {
+    const summary = toSummaryDataset(dataset(), Date.parse('2026-12-16T18:00:00Z'));
+    assert.deepEqual(
+      summary.prices.map((point) => point.date),
+      ['2026-11-01', '2026-12-16']
+    );
+    const later = toSummaryDataset(
+      {
+        ...dataset(),
+        prices: [
+          { date: '2026-10-01', timestampMs: Date.parse('2026-10-01T00:00:00Z'), btc: 30000 },
+          { date: '2026-11-01', timestampMs: Date.parse('2026-11-01T00:00:00Z'), btc: 40000 },
+          { date: '2026-12-16', timestampMs: Date.parse('2026-12-16T15:00:00Z'), btc: 50000 },
+        ],
+      },
+      Date.parse('2026-12-16T18:00:00Z')
+    );
+    assert.equal(later.prices.some((point) => point.date === '2026-10-01'), false);
+    assert.equal(later.prices.some((point) => point.date === '2026-12-16'), true);
   });
 
   it('keeps the same revision when only the read clock changes', () => {

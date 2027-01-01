@@ -8,7 +8,8 @@ import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import type http from 'node:http';
 
-export const GRAPH_CACHE_CONTROL = 'public, max-age=15, stale-while-revalidate=120';
+export const GRAPH_CACHE_CONTROL =
+  'public, max-age=15, s-maxage=60, stale-while-revalidate=120';
 export const V3_READ_CACHE_CONTROL = 'public, max-age=15, stale-while-revalidate=120';
 
 export function payloadEtag(payload: string | Buffer): string {

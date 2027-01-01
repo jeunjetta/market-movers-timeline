@@ -346,7 +346,7 @@ describe('v3 dataset map from fixture CSVs', () => {
     assert.deepEqual(moved.actorSkews, [{ name: 'Federal Reserve', skew: 'negative' }]);
     assert.deepEqual(moved.entities, ['Federal Reserve']);
     assert.equal(moved.sources[0]?.url, 'https://example.com/live');
-    assert.match(moved.displayTimeAedt, /AEDT/);
+    assert.match(moved.displayTimeAedt ?? '', /AEDT/);
     assert.equal(moved.createdByName, 'Market Hound');
     assert.equal(moved.latestVerification?.verifierName, 'Market Hound');
     assert.equal(moved.latestVerification?.conclusion, 'confirmed');

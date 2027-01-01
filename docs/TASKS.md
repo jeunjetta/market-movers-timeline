@@ -11,6 +11,7 @@
 - [x] Gemini online event research (`POST /api/market/research`) with Google Search grounding and 1-click add-to-graph with causal link suggestions.
 - [x] Multi-ticker cached price feed (#38): curated ticker registry (`GET /api/market/tickers`), `GET /api/market/prices` (Coinbase / Yahoo Finance / FRED `DGS10` fallback, single-flight cache, 24 h stale-on-error), and pure carry-forward % / point-delta rebase helpers (`src/lib/price-normalization.ts`). Chart wiring follows in #40/#41.
 - [x] **Yahoo futures tickers**: Ticker Registry includes `BZ=F` (Brent crude futures) and `CL=F` (WTI crude futures) on Yahoo with session `futures-24x5`. Public event tickers ending in `=F` are accepted. See ADR-031.
+- [x] **First-load summary and landing BTC fetch (#226)**: The summary payload keeps landing-window prices, prepared graph and price responses are memoised per data version, and `index.html` preloads the landing BTC hourly request. Daily bars still load with the first chart request so marker layout stays stable. See ADR-032.
 - [x] **Stored daily BTC-USD backfill (#136)**: `npm run backfill:bars` inserts missing Coinbase `1d` candles from 2026-09-01 UTC through the last closed UTC day into `price_bars`. A second run inserts 0. Finer bars and other symbols stay unchanged. `DUCKDB_PATH` overrides `MOTHERDUCK_TOKEN`. MotherDuck requires `--prod`.
 
 ### Timeline, Graph & UI

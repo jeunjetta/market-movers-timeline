@@ -59,6 +59,7 @@ import {
   groupTickerColour,
 } from '../lib/chart-group-tickers';
 import { marketPricesPath } from '../lib/chart-price-request';
+import { isDefaultLandingWindow, landingHourlyPricesPath } from '../lib/landing-price-request';
 import type { LightweightPriceLineApi } from '../lib/lightweight-charts-loader';
 
 const DAY_MS = 86_400_000;
@@ -263,6 +264,15 @@ async function fetchTickerBars(
   return bars[ticker] ?? [];
 }
 
+async function fetchPricesPath(path: string, ticker: string): Promise<ChartBar[]> {
+  const res = await fetch(path);
+  if (!res.ok) return [];
+  const body = (await res.json()) as MarketPricesResponse;
+  const series = body.series.find((item) => item.ticker === ticker);
+  if (!series) return [];
+  return barsFromColumnar(series.t, series.c, series.v);
+}
+
 export const PriceChart: React.FC<PriceChartProps> = ({
   events,
   fallbackPrices,
@@ -443,9 +453,14 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     const toMs = Math.max(windowMaxMs, windowMinMs + HOUR_MS);
     const hourlyFrom = Math.max(windowMinMs, toMs - MAX_HOURLY_SPAN_MS);
     const dailyFrom = Math.min(windowMinMs - DAY_MS, toMs - SMA_LOOKBACK_MS);
+    const landingHourly =
+      ticker === DEFAULT_CHART_TICKER && isDefaultLandingWindow(windowMinMs, windowMaxMs, nowMs);
     // Daily and hourly land independently so SMA / EMA / Volume can recompute
     // as soon as the slower series arrives, including prod hourly-then-daily.
-    void fetchTickerBars(ticker, '1h', hourlyFrom, toMs)
+    const hourlyRequest = landingHourly
+      ? fetchPricesPath(landingHourlyPricesPath(nowMs), ticker)
+      : fetchTickerBars(ticker, '1h', hourlyFrom, toMs);
+    void hourlyRequest
       .then((bars) => {
         if (!cancelled) setHourly(bars);
       })
@@ -462,7 +477,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [ticker, windowMinMs, windowMaxMs]);
+  }, [ticker, windowMinMs, windowMaxMs, nowMs]);
 
   const groupMode = groupTickers.length >= 2;
   const extraGroupTickers = useMemo(

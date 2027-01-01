@@ -152,6 +152,8 @@ describe('initial-load prefetch and shell (#191)', () => {
   it('preloads the coarse graph request from index.html', () => {
     const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
     assert.match(html, /rel="preload"[^>]*href="\/api\/market\/graph\?detail=summary"/);
+    assert.match(html, /\/api\/market\/prices\?tickers=BTC-USD&from=/);
+    assert.match(html, /interval=1h/);
   });
 
   it('renders an instant dark-gunmetal loading shell inside #root in index.html', () => {

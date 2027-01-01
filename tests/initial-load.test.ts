@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 import { isGreenOrTeal, isOrangeOrYellow } from '../src/lib/chrome-palette.js';
 import { clearDatasetCache, writeDatasetCache } from '../src/lib/dataset-cache.js';
 import {
@@ -16,6 +17,7 @@ import {
   startMarketGraphPrefetch,
   type GraphFetcher,
 } from '../src/lib/initial-load.js';
+import { landingHourlyPricesPath } from '../src/lib/landing-price-request.js';
 import type { MarketGraphDataset } from '../src/types/market-graph.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -154,6 +156,40 @@ describe('initial-load prefetch and shell (#191)', () => {
     assert.match(html, /rel="preload"[^>]*href="\/api\/market\/graph\?detail=summary"/);
     assert.match(html, /\/api\/market\/prices\?tickers=BTC-USD&from=/);
     assert.match(html, /interval=1h/);
+  });
+
+  it('builds the same landing BTC hourly preload URL as landingHourlyPricesPath', () => {
+    const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+    const script = html.match(
+      /<script>\s*(\(function \(\) \{[\s\S]*?document\.head\.appendChild\(link\);\s*\}\)\(\);)\s*<\/script>/
+    )?.[1];
+    assert.ok(script);
+    const clocks = [
+      Date.parse('2027-01-01T15:00:00Z'),
+      Date.parse('2026-03-08T12:00:00Z'),
+      Date.parse('2026-11-01T12:00:00Z'),
+    ];
+    for (const nowMs of clocks) {
+      let href = '';
+      class FixedDate extends Date {
+        static now(): number {
+          return nowMs;
+        }
+      }
+      vm.runInNewContext(script, {
+        Date: FixedDate,
+        Intl,
+        document: {
+          createElement: () => ({ rel: '', href: '', as: '', crossOrigin: '' }),
+          head: {
+            appendChild: (link: { href: string }) => {
+              href = link.href;
+            },
+          },
+        },
+      });
+      assert.equal(href, landingHourlyPricesPath(nowMs));
+    }
   });
 
   it('renders an instant dark-gunmetal loading shell inside #root in index.html', () => {

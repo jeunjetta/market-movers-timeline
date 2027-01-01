@@ -2,6 +2,7 @@
  * In-memory prepared JSON for public graph and price reads.
  * A repeat request for the same data version reuses the serialized body,
  * gzip bytes, and ETag instead of rebuilding them.
+ * The map is capped so public price query strings cannot grow memory without limit.
  */
 
 import zlib from 'node:zlib';
@@ -17,6 +18,9 @@ interface CacheEntry extends PreparedJson {
   expiresAtMs: number;
 }
 
+/** Oldest entries drop once the prepared cache reaches this many keys. */
+export const PREPARED_JSON_CACHE_LIMIT = 128;
+
 const entries = new Map<string, CacheEntry>();
 
 export function prepareJson(json: string, etagSeed?: string): PreparedJson {
@@ -27,6 +31,17 @@ export function prepareJson(json: string, etagSeed?: string): PreparedJson {
   };
 }
 
+function dropExpired(nowMs: number): void {
+  for (const [key, entry] of entries) {
+    if (entry.expiresAtMs <= nowMs) entries.delete(key);
+  }
+}
+
+function dropOldest(): void {
+  const oldest = entries.keys().next().value;
+  if (oldest !== undefined) entries.delete(oldest);
+}
+
 export function readPreparedJson(key: string, nowMs: number): PreparedJson | null {
   const entry = entries.get(key);
   if (!entry) return null;
@@ -34,6 +49,8 @@ export function readPreparedJson(key: string, nowMs: number): PreparedJson | nul
     entries.delete(key);
     return null;
   }
+  entries.delete(key);
+  entries.set(key, entry);
   return entry;
 }
 
@@ -44,6 +61,9 @@ export function writePreparedJson(
   ttlMs: number
 ): void {
   if (ttlMs <= 0) return;
+  dropExpired(nowMs);
+  entries.delete(key);
+  while (entries.size >= PREPARED_JSON_CACHE_LIMIT) dropOldest();
   entries.set(key, { ...prepared, expiresAtMs: nowMs + ttlMs });
 }
 

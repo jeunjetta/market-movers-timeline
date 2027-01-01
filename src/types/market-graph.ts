@@ -116,7 +116,8 @@ export interface MarketEventNode {
   /** Optional range end (`movers.end_at`). Null or absent means a point event. */
   endTimestampMs?: number | null;
   displayTimeUtc: string;
-  displayTimeAedt: string;
+  /** Omitted on the coarse summary payload. The full graph fills it in. */
+  displayTimeAedt?: string;
   displayTimeEt: string;
   status: EventStatus;
   confidence: ConfidenceLevel;
@@ -145,7 +146,8 @@ export interface MarketEventNode {
   entities: string[];
   sources: EventSourceRef[];
   addedBy: 'sheet' | 'user' | 'search' | 'import';
-  createdAt: string;
+  /** Omitted on the coarse summary payload. The full graph fills it in. */
+  createdAt?: string;
   /** v3 creator display name. Absent on the JSON feed. */
   createdByName?: string;
   /** Latest live verification, or null when the mover has none. Absent on the JSON feed. */

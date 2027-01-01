@@ -53,12 +53,21 @@ import {
   GRAPH_CACHE_CONTROL,
   V3_READ_CACHE_CONTROL,
   etagMatches,
+  acceptsGzip,
   gzipIfAccepted,
   mergeVaryHeader,
   payloadEtag,
   publicCacheHeaders,
 } from './http-cache.js';
+import {
+  clearPreparedJsonCache,
+  prepareJson,
+  readPreparedJson,
+  writePreparedJson,
+  type PreparedJson,
+} from './public-json-cache.js';
 import { datasetRevisionId, toSummaryDataset } from '../src/lib/graph-summary.js';
+import { defaultChartWindow } from '../src/lib/chart-default-window.js';
 import { readNowMs } from './now.js';
 import type { MarketGraphDataset } from '../src/types/market-graph.js';
 import {
@@ -162,10 +171,14 @@ function writeJsonPayload(
   statusCode: number,
   payload: string,
   req: http.IncomingMessage | undefined,
-  extraHeaders: Record<string, string>
+  extraHeaders: Record<string, string>,
+  preparedGzip?: Buffer
 ): void {
   const raw = Buffer.from(payload, 'utf8');
-  const encoded = gzipIfAccepted(req, raw);
+  const encoded =
+    preparedGzip && acceptsGzip(req) && raw.length >= 256
+      ? { body: preparedGzip, encoding: 'gzip' as const }
+      : gzipIfAccepted(req, raw);
   const corsHeaders = buildCorsHeaders(req);
   const headers: Record<string, string> = {
     'Content-Type': 'application/json; charset=utf-8',
@@ -197,17 +210,57 @@ function sendCachedJson(
 ): void {
   const payload = serialized ?? JSON.stringify(body);
   const etag = payloadEtag(etagSeed ?? payload);
-  if (statusCode === 200 && etagMatches(req, etag)) {
+  sendPreparedCachedJson(res, statusCode, { json: payload, gzip: Buffer.alloc(0), etag }, cacheControl, req);
+}
+
+function sendPreparedCachedJson(
+  res: http.ServerResponse,
+  statusCode: number,
+  prepared: PreparedJson,
+  cacheControl: string,
+  req?: http.IncomingMessage
+): void {
+  if (statusCode === 200 && etagMatches(req, prepared.etag)) {
     const corsHeaders = buildCorsHeaders(req);
     res.writeHead(304, {
       ...corsHeaders,
-      ...publicCacheHeaders(cacheControl, etag),
+      ...publicCacheHeaders(cacheControl, prepared.etag),
       Vary: mergeVaryHeader(corsHeaders.Vary, 'Accept-Encoding'),
     });
     res.end();
     return;
   }
-  writeJsonPayload(res, statusCode, payload, req, publicCacheHeaders(cacheControl, etag));
+  writeJsonPayload(
+    res,
+    statusCode,
+    prepared.json,
+    req,
+    publicCacheHeaders(cacheControl, prepared.etag),
+    prepared.gzip.length > 0 ? prepared.gzip : undefined
+  );
+}
+
+const GRAPH_RESPONSE_TTL_MS = 60_000;
+const PRICE_RESPONSE_TTL_MS = 30_000;
+
+function responseCacheTtl(ttlMs: number): number {
+  return process.env.NODE_ENV === 'test' ? 0 : ttlMs;
+}
+
+function preparedGraphResponse(
+  dataset: MarketGraphDataset,
+  detail: 'summary' | 'full',
+  nowMs: number
+): PreparedJson {
+  const windowKey = detail === 'summary' ? String(defaultChartWindow(nowMs).minMs) : 'full';
+  const etagSeed = `${detail}:${datasetRevisionId(dataset)}:${windowKey}`;
+  const cacheKey = `graph:${etagSeed}`;
+  const cached = readPreparedJson(cacheKey, nowMs);
+  if (cached) return cached;
+  const body = detail === 'summary' ? toSummaryDataset(dataset, nowMs) : { ...dataset, detail: 'full' as const };
+  const prepared = prepareJson(JSON.stringify(body), etagSeed);
+  writePreparedJson(cacheKey, prepared, nowMs, responseCacheTtl(GRAPH_RESPONSE_TTL_MS));
+  return prepared;
 }
 
 function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
@@ -299,12 +352,17 @@ async function loadPublicTimeline(store: ApiDbStore, options?: { forceRefresh?: 
 /** Pre-warm MotherDuck + Coinbase caches on server startup; never throws. */
 export async function warmPublicTimeline(store: ApiDbStore = getDefaultDuckDbStore()): Promise<boolean> {
   try {
-    await loadPublicTimeline(store);
+    const dataset = datasetWithMeta(await loadPublicTimeline(store));
+    const nowMs = readNowMs();
+    preparedGraphResponse(dataset, 'summary', nowMs);
+    preparedGraphResponse(dataset, 'full', nowMs);
     return true;
   } catch {
     return false;
   }
 }
+
+export { clearPreparedJsonCache };
 
 const V3_STREAM_POLL_MS = 60_000;
 
@@ -486,7 +544,8 @@ function v3ReadFailure(err: unknown, fallback: string): { status: 503 | 500; err
 }
 
 /** Cache policy for successful multi-ticker price responses. */
-export const MARKET_PRICES_CACHE_CONTROL = 'public, max-age=60, stale-while-revalidate=600';
+export const MARKET_PRICES_CACHE_CONTROL =
+  'public, max-age=60, s-maxage=120, stale-while-revalidate=600';
 
 function sendCacheableJson(
   res: http.ServerResponse,
@@ -789,12 +848,20 @@ export function createApiHandler(
       }
       const service = options?.priceService ?? getDefaultPriceService();
       const { tickers, fromMs, toMs, interval } = parsed.query;
+      const priceCacheKey = `prices:${parsedUrl.searchParams.toString()}`;
+      const cachedPrices = readPreparedJson(priceCacheKey, readNowMs());
+      if (cachedPrices) {
+        sendPreparedCachedJson(res, 200, cachedPrices, MARKET_PRICES_CACHE_CONTROL, req);
+        return true;
+      }
       const body = await service.getMany(tickers, fromMs, toMs, interval);
       if (body.series.length === 0) {
         sendJson(res, 502, body, req);
         return true;
       }
-      sendCacheableJson(res, 200, body, MARKET_PRICES_CACHE_CONTROL, req);
+      const preparedPrices = prepareJson(JSON.stringify(body));
+      writePreparedJson(priceCacheKey, preparedPrices, readNowMs(), responseCacheTtl(PRICE_RESPONSE_TTL_MS));
+      sendPreparedCachedJson(res, 200, preparedPrices, MARKET_PRICES_CACHE_CONTROL, req);
       return true;
     }
 
@@ -803,8 +870,13 @@ export function createApiHandler(
       try {
         const dataset = datasetWithMeta(await loadPublicTimeline(dbStore));
         const detail = parsedUrl.searchParams.get('detail') === 'summary' ? 'summary' : 'full';
-        const body = detail === 'summary' ? toSummaryDataset(dataset) : { ...dataset, detail: 'full' as const };
-        sendCachedJson(res, 200, body, GRAPH_CACHE_CONTROL, req, undefined, `${detail}:${datasetRevisionId(dataset)}`);
+        sendPreparedCachedJson(
+          res,
+          200,
+          preparedGraphResponse(dataset, detail, readNowMs()),
+          GRAPH_CACHE_CONTROL,
+          req
+        );
       } catch (err) {
         const status = err instanceof SiteDatasetError ? err.status : 503;
         sendJson(res, status, { error: 'v3 dataset unavailable' }, req);

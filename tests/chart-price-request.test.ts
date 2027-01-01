@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { marketPricesPath } from '../src/lib/chart-price-request.js';
+import { isDefaultLandingWindow, landingHourlyPricesPath } from '../src/lib/landing-price-request.js';
+import { defaultChartWindow } from '../src/lib/chart-default-window.js';
 
 describe('marketPricesPath', () => {
   it('puts every requested ticker on one prices query', () => {
@@ -16,5 +18,18 @@ describe('marketPricesPath', () => {
     assert.match(path, /tickers=BZ%3DF/);
     const url = new URL(path, 'http://chart.local');
     assert.equal(url.searchParams.get('tickers'), 'BZ=F,BTC-USD');
+  });
+
+  it('builds the landing hourly BTC path from the default Eastern window', () => {
+    const nowMs = Date.parse('2027-01-01T15:00:00Z');
+    const window = defaultChartWindow(nowMs);
+    const path = landingHourlyPricesPath(nowMs);
+    const url = new URL(path, 'http://chart.local');
+    assert.equal(url.searchParams.get('tickers'), 'BTC-USD');
+    assert.equal(url.searchParams.get('interval'), '1h');
+    assert.equal(url.searchParams.get('from'), String(window.minMs));
+    assert.equal(url.searchParams.get('to'), String(window.maxMs));
+    assert.equal(isDefaultLandingWindow(window.minMs, window.maxMs, nowMs), true);
+    assert.equal(isDefaultLandingWindow(window.minMs, window.maxMs + 1, nowMs), false);
   });
 });

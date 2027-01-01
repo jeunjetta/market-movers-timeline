@@ -58,6 +58,54 @@
 }
     </script>
     <link rel="preload" href="/api/market/graph?detail=summary" as="fetch" crossorigin />
+    <script>
+      (function () {
+        var DAY = 86400000;
+        var HOUR = 3600000;
+        function parts(ms) {
+          var raw = {};
+          new Intl.DateTimeFormat('en-US', {
+            timeZone: 'America/New_York',
+            year: 'numeric',
+            month: 'numeric',
+            day: 'numeric',
+            hour: 'numeric',
+            minute: 'numeric',
+            hourCycle: 'h23',
+            timeZoneName: 'short'
+          }).formatToParts(new Date(ms)).forEach(function (part) { raw[part.type] = part.value; });
+          return { year: +raw.year, month: +raw.month, day: +raw.day, hour: +raw.hour % 24, minute: +raw.minute };
+        }
+        function offsetMin(ms) {
+          var p = parts(ms);
+          var wall = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute);
+          var instant = Math.floor(ms / 60000) * 60000;
+          return Math.round((wall - instant) / 60000);
+        }
+        function dayStart(ms) {
+          var p = parts(ms);
+          var utcMidnight = Date.UTC(p.year, p.month - 1, p.day);
+          var guess = utcMidnight - offsetMin(ms) * 60000;
+          return utcMidnight - offsetMin(guess) * 60000;
+        }
+        function addDays(ms, days) {
+          var start = dayStart(ms);
+          return dayStart(start + days * DAY + 12 * HOUR);
+        }
+        var now = Date.now();
+        var minMs = addDays(now, -7);
+        var maxMs = addDays(now, 8) - 1;
+        var toMs = Math.max(maxMs, minMs + HOUR);
+        var fromMs = Math.max(minMs, toMs - 180 * DAY);
+        var href = '/api/market/prices?tickers=BTC-USD&from=' + Math.round(fromMs) + '&to=' + Math.round(toMs) + '&interval=1h';
+        var link = document.createElement('link');
+        link.rel = 'preload';
+        link.href = href;
+        link.as = 'fetch';
+        link.crossOrigin = 'anonymous';
+        document.head.appendChild(link);
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link

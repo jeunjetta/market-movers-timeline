@@ -138,7 +138,10 @@ describe('multi-ticker price API', () => {
     const res = await fetch(url);
     assert.equal(res.status, 200);
     assert.equal(res.headers.get('cache-control'), MARKET_PRICES_CACHE_CONTROL);
-    assert.equal(MARKET_PRICES_CACHE_CONTROL, 'public, max-age=60, stale-while-revalidate=600');
+    assert.equal(
+      MARKET_PRICES_CACHE_CONTROL,
+      'public, max-age=60, s-maxage=120, stale-while-revalidate=600'
+    );
     const body = (await res.json()) as MarketPricesResponse;
     assert.equal(body.interval, 'auto');
     assert.deepEqual(body.errors, []);

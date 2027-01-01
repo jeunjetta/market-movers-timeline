@@ -92,7 +92,11 @@ describe('first-load graph cache, summary, and SSE delta (#191)', () => {
     assert.deepEqual(summary.events[0]?.sources, []);
     assert.deepEqual(summary.events[0]?.verificationHistory, []);
     assert.equal(summary.events[0]?.latestVerification ?? null, null);
-    assert.equal(summary.prices.length, full.prices.length);
+    assert.ok(summary.prices.length <= full.prices.length);
+    assert.equal(summary.events[0]?.displayTimeAedt, undefined);
+    assert.match(summaryRes.headers.get('cache-control') ?? '', /s-maxage=60/);
+    const again = await fetch(`${base}/api/market/graph?detail=summary`);
+    assert.equal(again.headers.get('etag'), summaryRes.headers.get('etag'));
   });
 
   it('gzips the graph when the client accepts gzip', async () => {

@@ -56,7 +56,7 @@ import { chartCatalystMove } from '../lib/chart-catalyst';
 import { btcOverlayToggleVisible } from '../lib/chart-event-ticker';
 import { EventSidePanel } from './EventSidePanel';
 import { LedUpToList } from './LedUpToList';
-import { groupChartTickers, groupTickersForChart } from '../lib/chart-group-tickers';
+import { groupChartTickers, groupTickersForChart, tickersForEvents } from '../lib/chart-group-tickers';
 import { windowCoveringEvents } from '../lib/event-panel-list';
 import { storyFlags } from '../lib/chart-story-flags';
 import { storyLinkedMovers, storyReading, type StoryPanelReading } from '../lib/story-reading';
@@ -88,9 +88,13 @@ export interface MarketTimelineProps {
   searchQuery: string;
   onChangeSearchQuery: (q: string) => void;
   selectedEventId: string | null;
+  selectedDate?: string | null;
+  selectedGroupId?: string | null;
   hoveredEventId: string | null;
   compareEventIds: readonly string[];
   onSelectEvent: (id: string) => void;
+  onSelectDate?: (date: string) => void;
+  onSelectGroup?: (groupId: string) => void;
   /** Search may auto-select a match without moving the chart or the landing window. */
   onSearchSelectEvent?: (id: string) => void;
   /** Reset returns the chart and selection to the page-load landing window. */
@@ -154,9 +158,13 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
   searchQuery,
   onChangeSearchQuery,
   selectedEventId,
+  selectedDate = null,
+  selectedGroupId = null,
   hoveredEventId: _hoveredEventId,
   compareEventIds,
   onSelectEvent,
+  onSelectDate,
+  onSelectGroup,
   onSearchSelectEvent,
   onResetLanding,
   onClearSelection,
@@ -208,17 +216,40 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
       }),
     [selectedEventId, groupTickerEvents, events, eventGroups, chartTicker]
   );
-  const groupTickers = useMemo(
-    () =>
-      groupTickersForChart({
-        chartFollowsSelection: groupSeriesEnabled,
-        selectedEventId,
-        events: groupTickerEvents ?? events,
-        eventGroups,
-        primaryTicker: chartTicker,
-      }),
-    [groupSeriesEnabled, selectedEventId, groupTickerEvents, events, eventGroups, chartTicker]
-  );
+  const listPlotIds = useMemo(() => {
+    if (selectedGroupId) {
+      const group = eventGroups.find((item) => item.id === selectedGroupId);
+      return group ? [...group.memberIds] : [];
+    }
+    if (selectedDate) {
+      return (listEvents ?? events)
+        .filter((event) => eventEasternDate(event) === selectedDate)
+        .map((event) => event.id);
+    }
+    return [];
+  }, [selectedGroupId, selectedDate, eventGroups, listEvents, events]);
+  const groupTickers = useMemo(() => {
+    if (listPlotIds.length > 0 && groupSeriesEnabled) {
+      const source = groupTickerEvents ?? events;
+      const picked = source.filter((event) => listPlotIds.includes(event.id));
+      return tickersForEvents(picked, chartTicker);
+    }
+    return groupTickersForChart({
+      chartFollowsSelection: groupSeriesEnabled,
+      selectedEventId,
+      events: groupTickerEvents ?? events,
+      eventGroups,
+      primaryTicker: chartTicker,
+    });
+  }, [
+    listPlotIds,
+    groupSeriesEnabled,
+    selectedEventId,
+    groupTickerEvents,
+    events,
+    eventGroups,
+    chartTicker,
+  ]);
   const storyGroupMemberIds = useMemo(() => {
     if (!selectedEventId) return [];
     const ids = new Set<string>();
@@ -236,8 +267,18 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
         groupMemberIds: storyGroupMemberIds,
         ledUpToIds: ledUpToEvents.map((event) => event.id),
         nowMs: clockMs ?? mountedClockMs,
+        plotEventIds: listPlotIds,
       }),
-    [selectedEventId, groupTickerEvents, events, storyGroupMemberIds, ledUpToEvents, clockMs, mountedClockMs]
+    [
+      selectedEventId,
+      groupTickerEvents,
+      events,
+      storyGroupMemberIds,
+      ledUpToEvents,
+      clockMs,
+      mountedClockMs,
+      listPlotIds,
+    ]
   );
   const chartStoryReadings = useMemo(() => {
     const source = groupTickerEvents ?? events;
@@ -488,8 +529,43 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
 
   const listVisibleEvents = useMemo(() => {
     if (searchQuery.trim()) return [...panelEvents];
-    return panelEvents.filter((event) => event.timestampMs >= minMs && event.timestampMs <= maxMs);
-  }, [panelEvents, searchQuery, minMs, maxMs]);
+    if (selectedGroupId) {
+      const group = eventGroups.find((item) => item.id === selectedGroupId);
+      const memberIds = new Set(group?.memberIds ?? []);
+      return panelEvents.filter((event) => memberIds.has(event.id));
+    }
+    if (selectedDate) {
+      const dayIds = new Set(
+        panelEvents.filter((event) => eventEasternDate(event) === selectedDate).map((event) => event.id)
+      );
+      for (const group of eventGroups) {
+        if (group.memberIds.some((id) => dayIds.has(id))) {
+          for (const id of group.memberIds) dayIds.add(id);
+        }
+      }
+      return panelEvents.filter((event) => dayIds.has(event.id));
+    }
+    const windowed = panelEvents.filter(
+      (event) => event.timestampMs >= minMs && event.timestampMs <= maxMs
+    );
+    if (!selectedEventId) return windowed;
+    const selectedGroup = eventGroups.find(
+      (group) => group.memberIds.includes(selectedEventId) && group.memberIds.length >= 2
+    );
+    if (!selectedGroup) return windowed;
+    const keep = new Set(windowed.map((event) => event.id));
+    for (const id of selectedGroup.memberIds) keep.add(id);
+    return panelEvents.filter((event) => keep.has(event.id));
+  }, [
+    panelEvents,
+    searchQuery,
+    minMs,
+    maxMs,
+    selectedDate,
+    selectedGroupId,
+    selectedEventId,
+    eventGroups,
+  ]);
 
   const eventsByDay = useMemo(() => {
     const map = new Map<string, MarketEventNode[]>();
@@ -723,6 +799,8 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
             events={listVisibleEvents}
             eventGroups={eventGroups}
             selectedEventId={selectedEventId}
+            selectedDay={selectedDate}
+            selectedGroupId={selectedGroupId}
             timezone={timezone}
             searchQuery={searchQuery}
             onChangeSearchQuery={onChangeSearchQuery}
@@ -730,17 +808,19 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
               onSelectEvent(id);
               setFlashEventId(id);
             }}
-            revealEventId={revealEventId}
-            onFocusEvents={(eventIds) => {
+            onSelectDay={(day, eventIds) => {
+              onSelectDate?.(day);
               const picked = listVisibleEvents.filter((event) => eventIds.includes(event.id));
               const next = windowCoveringEvents(picked);
               if (next) setCustomWindow(next);
-              const latest = [...picked].sort((a, b) => b.timestampMs - a.timestampMs)[0];
-              if (latest) {
-                onSelectEvent(latest.id);
-                if (eventIds.length === 1) setFlashEventId(latest.id);
-              }
             }}
+            onSelectGroup={(groupId, eventIds) => {
+              onSelectGroup?.(groupId);
+              const picked = listVisibleEvents.filter((event) => eventIds.includes(event.id));
+              const next = windowCoveringEvents(picked);
+              if (next) setCustomWindow(next);
+            }}
+            revealEventId={revealEventId}
           />
           <div className="relative min-h-[40vh] min-w-0 flex-1 select-none overflow-y-auto min-[640px]:min-h-0">
           <div

@@ -7,6 +7,7 @@ import {
   eventWindowPrices,
   groupChartTickers,
   groupSeriesColour,
+  tickersForEvents,
   groupTickerColour,
   isCryptoTicker,
 } from '../src/lib/chart-group-tickers.js';
@@ -157,6 +158,13 @@ describe('groupSeriesColour', () => {
     assert.equal(groupSeriesColour(0), '#60A5FA');
     assert.notEqual(groupSeriesColour(0), groupSeriesColour(1));
     assert.equal(groupSeriesColour(10), groupSeriesColour(0));
+  });
+});
+
+describe('tickersForEvents', () => {
+  it('plots every ticker named by the selected day, with the chart series first', () => {
+    assert.deepEqual(tickersForEvents([events[3]!, events[4]!], 'BTC-USD'), ['BTC-USD', 'HUBG', 'COIN']);
+    assert.deepEqual(tickersForEvents([events[0]!], 'BTC-USD'), []);
   });
 });
 

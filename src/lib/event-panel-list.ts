@@ -108,6 +108,16 @@ export function buildEventPanelSections(
     .filter((section) => section.items.length > 0);
 }
 
+/** Every event under a day: group members and standalone rows. */
+export function dayPlotEventIds(section: EventPanelDaySection): string[] {
+  const ids: string[] = [];
+  for (const item of section.items) {
+    if (item.kind === 'group') ids.push(...item.memberIds);
+    else ids.push(item.event.id);
+  }
+  return ids;
+}
+
 /** Window that covers every listed event, with a small pad on each side. */
 export function windowCoveringEvents(
   events: readonly Pick<MarketEventNode, 'timestampMs'>[],

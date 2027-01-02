@@ -95,9 +95,8 @@ describe('chrome palette', () => {
 
   it('keeps the selected event-panel row colours at 4.5:1', () => {
     const source = fs.readFileSync(path.join(root, 'src', 'components', 'EventSidePanel.tsx'), 'utf8');
-    assert.match(source, /selected \? 'bg-raised'/);
-    assert.ok(contrastRatio(CHROME_PALETTE.ink, CHROME_PALETTE.raised) >= 4.5);
-    assert.ok(contrastRatio(CHROME_PALETTE.muted, CHROME_PALETTE.raised) >= 4.5);
+    assert.match(source, /selected \? 'bg-brand text-white'/);
+    assert.ok(contrastRatio(CHROME_PALETTE.onBrand, CHROME_PALETTE.brand) >= 4.5);
   });
 
   it('flags known green and teal samples and ignores blue-grey chrome', () => {

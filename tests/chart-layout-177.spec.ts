@@ -260,7 +260,7 @@ test('the event list scrolls and a later row can be selected', async ({ page }) 
   await expect(page).toHaveURL(new RegExp(`[?&]event=${eventId}(?:&|$)`));
 });
 
-test('collapsed event rows stay on one compact line and expand on click', async ({ page }) => {
+test('event rows stay on one compact line and do not open long text', async ({ page }) => {
   await openChart(page);
   const panel = await openEventPanel(page);
   const row = panel.getByTestId('event-panel-row').filter({ hasText: 'Scheduled catalyst in the coming week' });
@@ -268,18 +268,19 @@ test('collapsed event rows stay on one compact line and expand on click', async 
   await expect(row).toHaveAttribute('data-compact', 'true');
   const line = row.getByTestId('event-panel-row-line');
   await expect(line).toBeVisible();
-  const box = await line.boundingBox();
-  expect(box).not.toBeNull();
   const rowBox = await row.boundingBox();
   expect(rowBox).not.toBeNull();
   expect(rowBox!.height).toBeGreaterThanOrEqual(32);
   expect(rowBox!.height).toBeLessThanOrEqual(36);
   await expect(line).toContainText('|');
   await expect(line).toContainText(/(EST|EDT)/);
+  await expect(line).not.toContainText(/2026/);
 
   await row.click();
-  await expect(row).toHaveAttribute('data-compact', 'false');
-  await expect(row.getByTestId('mover-long-text')).toContainText('Expanded fixture body for this mover');
+  await expect(row).toHaveAttribute('data-compact', 'true');
+  await expect(row).toHaveAttribute('aria-selected', 'true');
+  await expect(panel.getByTestId('mover-long-text')).toHaveCount(0);
+  await expect(page).toHaveURL(/[?&]event=/);
 });
 
 test('the event panel resizes from its drag handle', async ({ page }) => {

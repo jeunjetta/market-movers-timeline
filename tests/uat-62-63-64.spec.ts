@@ -173,7 +173,7 @@ test('searching Oracle plots matching markers before a pin is clicked', async ({
   expect(after.some((label) => /CPI print/i.test(label))).toBe(false);
 });
 
-test('opening a compact row wraps the full verbatim short title', async ({ page }) => {
+test('a compact row stays one line and selects without opening long text', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openPage(page);
   const panel = await openEventPanel(page);
@@ -186,21 +186,21 @@ test('opening a compact row wraps the full verbatim short title', async ({ page 
   expect(collapsed!.height).toBeLessThanOrEqual(36);
 
   await row.click();
-  await expect(row).toHaveAttribute('data-compact', 'false');
+  await expect(row).toHaveAttribute('data-compact', 'true');
+  await expect(row).toHaveAttribute('aria-selected', 'true');
   await expect(row.getByTestId('mover-short-text')).toHaveText(LONG_TITLE);
-  const opened = await row.getByTestId('mover-short-text').boundingBox();
-  expect(opened).not.toBeNull();
-  expect(opened!.height).toBeGreaterThan(16);
+  await expect(panel.getByTestId('mover-long-text')).toHaveCount(0);
 });
 
-test('a same-length short title still opens on the compact row', async ({ page }) => {
+test('a same-length short title stays compact when the row is selected', async ({ page }) => {
   await openPage(page);
   const panel = await openEventPanel(page);
   await timelineSection(page).getByRole('textbox', { name: 'Filter chart' }).fill('Oracle');
   const row = panel.getByTestId('event-panel-row').filter({ hasText: 'Oracle license guidance' });
   await expect(row).toBeVisible();
-  await expect(row).toHaveAttribute('aria-expanded', 'false');
+  await expect(row).toHaveAttribute('data-compact', 'true');
   await row.click();
-  await expect(row).toHaveAttribute('aria-expanded', 'true');
+  await expect(row).toHaveAttribute('aria-selected', 'true');
   await expect(row.getByTestId('mover-short-text')).toHaveText('Oracle license guidance');
+  await expect(panel.getByTestId('mover-long-text')).toHaveCount(0);
 });

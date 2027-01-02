@@ -2,8 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ChevronRight, Search, X } from 'lucide-react';
 import type { DisplayTimezone, EventGroupMembership, MarketEventNode } from '../types/market-graph';
 import { formatPct, formatShortDate } from '../lib/graph-analytics';
-import { moverLongText, moverShortText, moverTextCanExpand } from '../lib/mover-text';
-import { moverExpandKeyDown } from './ExpandableMoverText';
+import { moverShortText } from '../lib/mover-text';
 import {
   EVENT_PANEL_DEFAULT_HEIGHT,
   EVENT_PANEL_MAX_HEIGHT,
@@ -14,7 +13,6 @@ import {
   clampEventPanelWidth,
   compactEventRowLabel,
   compactEventRowTime,
-  compactRowCanExpand,
   eventPanelIsNarrow,
   readStoredEventPanelWidth,
   writeStoredEventPanelWidth,
@@ -22,6 +20,7 @@ import {
 import {
   EVENT_PANEL_ROW_PX,
   buildEventPanelSections,
+  dayPlotEventIds,
   eventPanelChangePct,
 } from '../lib/event-panel-list';
 
@@ -29,11 +28,14 @@ export interface EventSidePanelProps {
   events: readonly MarketEventNode[];
   eventGroups?: readonly EventGroupMembership[];
   selectedEventId: string | null;
+  selectedDay?: string | null;
+  selectedGroupId?: string | null;
   timezone: DisplayTimezone;
   searchQuery: string;
   onChangeSearchQuery: (query: string) => void;
   onSelectEvent: (id: string) => void;
-  onFocusEvents?: (eventIds: readonly string[]) => void;
+  onSelectDay?: (day: string, eventIds: readonly string[]) => void;
+  onSelectGroup?: (groupId: string, eventIds: readonly string[]) => void;
   /** When set, the list opens that event's group so a chart flag can scroll to the row. */
   revealEventId?: string | null;
   filtersMenu?: React.ReactNode;
@@ -57,11 +59,14 @@ export const EventSidePanel: React.FC<EventSidePanelProps> = ({
   events,
   eventGroups = [],
   selectedEventId,
+  selectedDay = null,
+  selectedGroupId = null,
   timezone,
   searchQuery,
   onChangeSearchQuery,
   onSelectEvent,
-  onFocusEvents,
+  onSelectDay,
+  onSelectGroup,
   revealEventId = null,
   filtersMenu,
 }) => {
@@ -79,7 +84,6 @@ export const EventSidePanel: React.FC<EventSidePanelProps> = ({
       ? EVENT_PANEL_DEFAULT_HEIGHT
       : clampEventPanelHeight(Math.round(window.innerHeight * 0.55), window.innerHeight)
   );
-  const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set());
   const dragRef = useRef<{ start: number; startSize: number } | null>(null);
   const panelRef = useRef<HTMLElement | null>(null);
   const sizeRef = useRef({ width, height, narrow, viewport });
@@ -114,15 +118,6 @@ export const EventSidePanel: React.FC<EventSidePanelProps> = ({
   const sections = buildEventPanelSections(events, eventGroups);
   const [openGroupIds, setOpenGroupIds] = useState<ReadonlySet<string>>(() => new Set());
   const selectedRowRef = useRef<HTMLButtonElement | null>(null);
-
-  const toggleExpanded = (id: string) => {
-    setExpandedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
 
   const toggleGroup = (groupId: string) => {
     setOpenGroupIds((prev) => {
@@ -236,20 +231,24 @@ export const EventSidePanel: React.FC<EventSidePanelProps> = ({
                 type="button"
                 data-testid="event-panel-day-header"
                 data-day={section.day}
-                onClick={() => {
-                  const ids = section.items.flatMap((item) =>
-                    item.kind === 'group' ? item.memberIds : [item.event.id]
-                  );
-                  onFocusEvents?.(ids);
-                }}
-                className="sticky top-0 z-10 flex h-8 w-full items-center justify-between bg-inset px-2 text-left"
+                aria-selected={selectedDay === section.day}
+                onClick={() => onSelectDay?.(section.day, dayPlotEventIds(section))}
+                className={`sticky top-0 z-10 flex h-8 w-full items-center justify-between px-2 text-left ${
+                  selectedDay === section.day ? 'bg-brand text-white' : 'bg-inset'
+                }`}
               >
-                <span className="font-mono text-[11px] font-semibold tabular-nums text-ink">
+                <span
+                  className={`font-mono text-[11px] font-semibold tabular-nums ${
+                    selectedDay === section.day ? 'text-white' : 'text-ink'
+                  }`}
+                >
                   {formatShortDate(section.day)}
                 </span>
                 <span
                   data-testid="event-panel-day-count"
-                  className="rounded-md bg-raised px-1.5 font-mono text-[10px] tabular-nums text-muted"
+                  className={`rounded-md px-1.5 font-mono text-[10px] tabular-nums ${
+                    selectedDay === section.day ? 'bg-brand-hover text-white' : 'bg-raised text-muted'
+                  }`}
                 >
                   {section.eventCount}
                 </span>
@@ -279,12 +278,27 @@ export const EventSidePanel: React.FC<EventSidePanelProps> = ({
                           <button
                             type="button"
                             data-testid="event-panel-group-header"
-                            onClick={() => onFocusEvents?.(item.memberIds)}
-                            className="flex min-w-0 flex-1 items-center gap-2 pr-2 text-left hover:bg-raised"
+                            aria-selected={selectedGroupId === item.groupId}
+                            onClick={() => onSelectGroup?.(item.groupId, item.memberIds)}
+                            className={`flex min-w-0 flex-1 items-center gap-2 pr-2 text-left ${
+                              selectedGroupId === item.groupId
+                                ? 'bg-brand text-white'
+                                : 'hover:bg-raised'
+                            }`}
                             style={{ height: EVENT_PANEL_ROW_PX }}
                           >
-                            <span className="min-w-0 flex-1 truncate text-[11px] text-ink">{item.label}</span>
-                            <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted">
+                            <span
+                              className={`min-w-0 flex-1 truncate text-[11px] ${
+                                selectedGroupId === item.groupId ? 'text-white' : 'text-ink'
+                              }`}
+                            >
+                              {item.label}
+                            </span>
+                            <span
+                              className={`shrink-0 font-mono text-[10px] tabular-nums ${
+                                selectedGroupId === item.groupId ? 'text-white' : 'text-muted'
+                              }`}
+                            >
                               {item.triggerCount} triggers
                             </span>
                           </button>
@@ -295,16 +309,14 @@ export const EventSidePanel: React.FC<EventSidePanelProps> = ({
                               <EventPanelRow
                                 event={event}
                                 timezone={timezone}
-                                selected={event.id === selectedEventId}
-                                expanded={expandedIds.has(event.id)}
+                                selected={
+                                  !selectedDay && !selectedGroupId && event.id === selectedEventId
+                                }
                                 child
                                 selectedRowRef={
                                   expanded && event.id === selectedEventId ? selectedRowRef : undefined
                                 }
-                                onActivate={() => {
-                                  onSelectEvent(event.id);
-                                  onFocusEvents?.([event.id]);
-                                }}
+                                onActivate={() => onSelectEvent(event.id)}
                               />
                             </li>
                           ))}
@@ -318,13 +330,9 @@ export const EventSidePanel: React.FC<EventSidePanelProps> = ({
                       <EventPanelRow
                         event={event}
                         timezone={timezone}
-                        selected={event.id === selectedEventId}
-                        expanded={expandedIds.has(event.id)}
+                        selected={!selectedDay && !selectedGroupId && event.id === selectedEventId}
                         selectedRowRef={event.id === selectedEventId ? selectedRowRef : undefined}
-                        onActivate={() => {
-                          onSelectEvent(event.id);
-                          if (compactRowCanExpand(event)) toggleExpanded(event.id);
-                        }}
+                        onActivate={() => onSelectEvent(event.id)}
                       />
                     </li>
                   );
@@ -449,7 +457,6 @@ function EventPanelRow({
   event,
   timezone,
   selected,
-  expanded,
   child = false,
   selectedRowRef,
   onActivate,
@@ -457,13 +464,10 @@ function EventPanelRow({
   event: MarketEventNode;
   timezone: DisplayTimezone;
   selected: boolean;
-  expanded: boolean;
   child?: boolean;
   selectedRowRef?: React.RefObject<HTMLButtonElement | null>;
   onActivate: () => void;
 }) {
-  const canExpand = compactRowCanExpand(event);
-  const showLong = moverTextCanExpand(event);
   const timeLabel = compactEventRowTime(event, timezone);
   const change = eventPanelChangePct(event);
   return (
@@ -472,59 +476,39 @@ function EventPanelRow({
       type="button"
       data-testid="event-panel-row"
       data-event-id={event.id}
-      data-compact={expanded ? 'false' : 'true'}
+      data-compact="true"
       data-child={child ? 'true' : 'false'}
-      aria-expanded={canExpand ? expanded : undefined}
-      aria-pressed={selected}
+      aria-selected={selected}
       title={compactEventRowLabel(event, timezone)}
       onClick={onActivate}
-      onKeyDown={(keyEvent) => moverExpandKeyDown(keyEvent, onActivate)}
-      className={`flex w-full min-w-0 flex-col items-stretch px-2 text-left ${
-        child ? 'border-l-2 border-brand-soft pl-4 text-muted' : ''
-      } ${selected ? 'bg-raised' : 'hover:bg-raised'}`}
-      style={expanded ? undefined : { height: EVENT_PANEL_ROW_PX }}
+      className={`flex w-full min-w-0 items-stretch px-2 text-left ${
+        child ? 'border-l-2 border-brand-soft pl-4' : ''
+      } ${selected ? 'bg-brand text-white' : 'hover:bg-raised'}`}
+      style={{ height: EVENT_PANEL_ROW_PX }}
     >
-      {expanded ? (
-        <span className="space-y-1 py-1">
-          <span className="block text-[11px] font-mono tabular-nums text-muted">
-            {timeLabel}
-          </span>
-          <span
-            className="block break-words text-xs font-medium leading-snug text-ink"
-            data-testid="mover-short-text"
-          >
-            {moverShortText(event)}
-          </span>
-          {showLong ? (
-            <span className="block break-words text-xs leading-snug text-muted" data-testid="mover-long-text">
-              {moverLongText(event)}
-            </span>
-          ) : null}
+      <span
+        className={`flex h-full min-w-0 flex-1 items-center gap-2 truncate whitespace-nowrap text-[11px] leading-none ${
+          selected ? 'text-white' : 'text-ink'
+        }`}
+        data-testid="event-panel-row-line"
+      >
+        <span className={`shrink-0 font-mono tabular-nums ${selected ? 'text-white' : 'text-muted'}`}>
+          {timeLabel}
         </span>
-      ) : (
+        <span className={selected ? 'text-white' : 'text-muted'} aria-hidden="true">
+          |
+        </span>
+        <span className="min-w-0 flex-1 truncate" data-testid="mover-short-text">
+          {moverShortText(event)}
+        </span>
         <span
-          className="flex h-full min-w-0 items-center gap-2 truncate whitespace-nowrap text-[11px] leading-none text-ink"
-          data-testid="event-panel-row-line"
+          className={`shrink-0 font-mono tabular-nums ${
+            selected ? 'text-white' : change != null && change < 0 ? 'text-loss' : 'text-muted'
+          }`}
         >
-          <span className="shrink-0 font-mono tabular-nums text-muted">{timeLabel}</span>
-          <span className="text-muted" aria-hidden="true">
-            |
-          </span>
-          <span
-            className={`min-w-0 flex-1 truncate ${child ? 'text-muted' : 'text-ink'}`}
-            data-testid="mover-short-text"
-          >
-            {moverShortText(event)}
-          </span>
-          <span
-            className={`shrink-0 font-mono tabular-nums ${
-              change != null && change < 0 ? 'text-loss' : 'text-muted'
-            }`}
-          >
-            {change == null ? '—' : formatPct(change)}
-          </span>
+          {change == null ? '—' : formatPct(change)}
         </span>
-      )}
+      </span>
     </button>
   );
 }

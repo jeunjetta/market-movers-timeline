@@ -7,6 +7,7 @@ import {
   EVENT_PANEL_WIDTH_KEY,
   clampEventPanelHeight,
   clampEventPanelWidth,
+  compactEventClock,
   compactEventRowLabel,
   compactEventRowTime,
   compactEventTime,
@@ -36,7 +37,7 @@ describe('event side panel', () => {
     assert.equal(eventPanelIsNarrow(720), false);
   });
 
-  it('builds a one-line collapsed row with ET time, ticker, and short text', () => {
+  it('builds a one-line row with the clock and title, and leaves the date on the header', () => {
     const event = {
       title: 'Coinbase (COIN) custody window',
       shortLabel: 'Coinbase (COIN) custody window',
@@ -44,11 +45,12 @@ describe('event side panel', () => {
       timestampMs: Date.UTC(2026, 11, 21, 11, 0, 0),
       priceMoves: [{ ticker: 'COIN' }],
     };
-    const time = compactEventTime(event.timestampMs);
+    const time = compactEventRowTime(event, 'ET');
     assert.match(time, /ET|EST|EDT/);
-    assert.doesNotMatch(time, /2026/);
+    assert.doesNotMatch(time, /2026|Dec|21/);
+    assert.equal(compactEventClock(compactEventTime(event.timestampMs)), time);
     assert.equal(eventPanelTicker(event), 'COIN');
-    assert.equal(compactEventRowLabel(event), `${time} · COIN · Coinbase (COIN) custody window`);
+    assert.equal(compactEventRowLabel(event), `${time} | Coinbase (COIN) custody window`);
     assert.equal(compactEventRowLabel(event).includes('\n'), false);
     assert.equal(compactRowCanExpand(event), true);
   });
@@ -83,11 +85,11 @@ describe('event side panel', () => {
       displayTimeEt: '21 Dec 2026, 06:00 EST',
       priceMoves: [{ ticker: 'COIN' }],
     };
-    assert.equal(compactEventRowTime(event, 'ET'), compactEventTime(event.timestampMs));
-    assert.equal(compactEventRowTime(event, 'UTC'), '21 Dec 2026, 11:00 UTC');
+    assert.equal(compactEventRowTime(event, 'ET'), compactEventClock(compactEventTime(event.timestampMs)));
+    assert.equal(compactEventRowTime(event, 'UTC'), '11:00 UTC');
     assert.equal(
       compactEventRowLabel(event, 'UTC'),
-      '21 Dec 2026, 11:00 UTC · COIN · Coinbase (COIN) custody window'
+      '11:00 UTC | Coinbase (COIN) custody window'
     );
   });
 

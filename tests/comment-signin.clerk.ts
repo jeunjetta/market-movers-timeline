@@ -13,6 +13,7 @@ test('Sign in to continue opens the Clerk sign-in modal', async ({ page }) => {
     page.getByRole('heading', { name: 'Coinbase BTC/USD Trend & Market Movers' })
   ).toBeVisible();
 
+  await page.getByTestId('event-details').getByText('Details', { exact: true }).click();
   const comment = page.locator('form').filter({ has: page.locator('#visitor-comment') });
   await expect(comment.getByText('Comment', { exact: true })).toBeVisible();
   const signIn = comment.getByRole('button', { name: 'Sign in to continue', exact: true });

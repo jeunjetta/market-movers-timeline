@@ -4,11 +4,13 @@
  * - Coinbase Exchange public candles (crypto `*-USD` pairs), 300-candle chunks.
  * - Yahoo Finance chart API (US equities, ETFs, macro indices).
  * - FRED CSV (daily 10-year yield, `DGS10`) as the `^TNX` fallback.
+ * - Hyperliquid public info API (HIP-3 perps such as `xyz:CL`).
  *
  * Every provider returns clean, time-sorted bars: null / NaN / non-finite closes are dropped.
  * Failures surface as `PriceProviderError` with a typed `code`.
  */
 import type { PriceInterval, PriceProviderId } from '../src/types/price-series.js';
+import { canonicalTickerSymbol } from '../src/lib/chart-ticker.js';
 
 export interface PriceBars {
   t: number[];
@@ -388,6 +390,75 @@ export function createFredProvider(options: ProviderOptions = {}): PriceProvider
   };
 }
 
+interface HyperliquidCandle {
+  t?: unknown;
+  c?: unknown;
+  v?: unknown;
+}
+
+const HYPERLIQUID_INFO_URL = 'https://api.hyperliquid.xyz/info';
+
+/**
+ * Hyperliquid public `candleSnapshot` for HIP-3 coins (`xyz:CL`).
+ * `6h` is served by bucketing hourly bars (last close per 6h UTC bucket).
+ */
+export function createHyperliquidProvider(options: ProviderOptions = {}): PriceProvider {
+  const fetchImpl = options.fetchImpl ?? ((url, init) => fetch(url, init));
+  const timeoutMs = options.timeoutMs ?? 8000;
+  return {
+    id: 'hyperliquid',
+    describe: (req) => 'Hyperliquid ' + req.symbol + ' ' + req.interval + ' candles',
+    async fetchBars(req) {
+      const interval = req.interval === '1d' ? '1d' : '1h';
+      const coin = canonicalTickerSymbol(req.symbol);
+      const { text } = await guardedFetch('hyperliquid', fetchImpl, HYPERLIQUID_INFO_URL, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          'User-Agent': 'MarketMoversTimeline/1.0',
+        },
+        body: JSON.stringify({
+          type: 'candleSnapshot',
+          req: {
+            coin,
+            interval,
+            startTime: req.fromMs,
+            endTime: req.toMs,
+          },
+        }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      const payload = parseJson('hyperliquid', text);
+      if (!Array.isArray(payload)) {
+        throw new PriceProviderError(
+          'hyperliquid',
+          'invalid_response',
+          'Hyperliquid candles payload is not an array'
+        );
+      }
+      const t: unknown[] = [];
+      const c: unknown[] = [];
+      const v: unknown[] = [];
+      let sawVolume = false;
+      for (const entry of payload as unknown[]) {
+        if (!entry || typeof entry !== 'object') continue;
+        const candle = entry as HyperliquidCandle;
+        t.push(candle.t);
+        c.push(candle.c);
+        if (candle.v !== undefined && candle.v !== null) {
+          sawVolume = true;
+          v.push(candle.v);
+        } else {
+          v.push(undefined);
+        }
+      }
+      const bars = cleanBars(t, c, sawVolume ? v : undefined);
+      return req.interval === '6h' ? downsampleToBuckets(bars, INTERVAL_MS['6h']) : bars;
+    },
+  };
+}
+
 export function createDefaultProviders(
   options: ProviderOptions = {}
 ): Record<PriceProviderId, PriceProvider> {
@@ -395,5 +466,6 @@ export function createDefaultProviders(
     coinbase: createCoinbaseProvider(options),
     yahoo: createYahooProvider(options),
     fred: createFredProvider(options),
+    hyperliquid: createHyperliquidProvider(options),
   };
 }

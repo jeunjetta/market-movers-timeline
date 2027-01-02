@@ -8,6 +8,24 @@
 export const DEFAULT_CHART_TICKER = 'BTC-USD';
 export const DEFAULT_ASSET_FILTER = 'BTC/USD';
 
+/** HIP-3 coins are `dex:COIN` with a lowercase dex prefix (`xyz:CL`). */
+const HIP3_TICKER_RE = /^([A-Za-z0-9]{1,16}):([A-Za-z0-9]{1,16})$/;
+
+/**
+ * Canonical price-feed ticker. HIP-3 names keep a lowercase dex prefix and an
+ * uppercase coin (`XYZ:CL` → `xyz:CL`); every other symbol is uppercased.
+ */
+export function canonicalTickerSymbol(ticker: string): string {
+  const trimmed = ticker.trim();
+  const hip3 = HIP3_TICKER_RE.exec(trimmed);
+  if (hip3) return hip3[1]!.toLowerCase() + ':' + hip3[2]!.toUpperCase();
+  return trimmed.toUpperCase();
+}
+
+export function isHip3Ticker(ticker: string): boolean {
+  return HIP3_TICKER_RE.test(ticker.trim());
+}
+
 export interface ChartTickerInfo {
   ticker: string;
   label: string;
@@ -32,6 +50,7 @@ export const CHART_TICKERS: readonly ChartTickerInfo[] = Object.freeze([
   { ticker: '^VIX', label: 'CBOE Volatility Index' },
   { ticker: 'BZ=F', label: 'Brent crude futures' },
   { ticker: 'CL=F', label: 'WTI crude futures' },
+  { ticker: 'xyz:CL', label: 'WTI perpetual (xyz:CL)' },
 ]);
 
 const BY_TICKER = new Map(CHART_TICKERS.map((item) => [item.ticker, item]));
@@ -54,19 +73,22 @@ export function chartTickerInfo(ticker: string): ChartTickerInfo {
 export function chartTickerFromAssetFilter(asset: string): string {
   const raw = asset.trim();
   if (!raw) return DEFAULT_CHART_TICKER;
-  const upper = raw.toUpperCase();
-  if (upper === 'BTC/USD' || upper === 'BTC-USD' || upper === 'BTC') return DEFAULT_CHART_TICKER;
-  const alias = SEARCH_ALIASES[upper];
+  const canonical = canonicalTickerSymbol(raw);
+  if (canonical === 'BTC/USD' || canonical === 'BTC-USD' || canonical === 'BTC') {
+    return DEFAULT_CHART_TICKER;
+  }
+  const alias = SEARCH_ALIASES[canonical];
   if (alias) return alias;
-  return BY_TICKER.has(upper) ? upper : raw;
+  if (BY_TICKER.has(canonical) || isHip3Ticker(canonical)) return canonical;
+  return raw;
 }
 
 function allowedSearchTickers(assetTickers: readonly string[] = []): Set<string> {
   const allowed = new Set<string>(BY_TICKER.keys());
   for (const ticker of assetTickers) {
-    const upper = ticker.trim().toUpperCase();
-    if (!upper) continue;
-    allowed.add(upper === 'BTC/USD' ? DEFAULT_CHART_TICKER : upper);
+    const canonical = canonicalTickerSymbol(ticker);
+    if (!canonical) continue;
+    allowed.add(canonical === 'BTC/USD' ? DEFAULT_CHART_TICKER : canonical);
   }
   return allowed;
 }
@@ -83,11 +105,11 @@ export function tickerFromSearchQuery(
 ): string | null {
   const raw = query.trim();
   if (!raw) return null;
-  const upper = raw.toUpperCase();
-  const alias = SEARCH_ALIASES[upper];
+  const canonical = canonicalTickerSymbol(raw);
+  const alias = SEARCH_ALIASES[canonical];
   if (alias) return alias;
-  if (upper === 'BTC/USD') return DEFAULT_CHART_TICKER;
-  return allowedSearchTickers(assetTickers).has(upper) ? upper : null;
+  if (canonical === 'BTC/USD') return DEFAULT_CHART_TICKER;
+  return allowedSearchTickers(assetTickers).has(canonical) ? canonical : null;
 }
 
 /** True while the reader is typing a query that is not yet a chart ticker. */

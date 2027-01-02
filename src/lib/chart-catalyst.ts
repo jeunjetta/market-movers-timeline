@@ -5,7 +5,7 @@
  */
 
 import type { EventPriceMove, MarketGraphEdge } from '../types/market-graph';
-import { DEFAULT_CHART_TICKER, chartTickerInfo } from './chart-ticker';
+import { DEFAULT_CHART_TICKER, canonicalTickerSymbol, chartTickerInfo } from './chart-ticker';
 
 export interface ChartCatalystEvent {
   id: string;
@@ -26,11 +26,11 @@ export interface ChartCatalystMove {
 const BTC_ALIASES = ['BTC', 'BTC-USD', 'BTC/USD', 'BITCOIN'];
 
 export function normalizeChartTicker(ticker: string): string {
-  const upper = ticker.trim().toUpperCase();
-  if (upper === 'BTC' || upper === 'BTC/USD' || upper === 'BTC-USD') return DEFAULT_CHART_TICKER;
-  if (upper === 'ETH' || upper === 'ETH/USD') return 'ETH-USD';
-  if (upper === 'SOL' || upper === 'SOL/USD') return 'SOL-USD';
-  return upper;
+  const canonical = canonicalTickerSymbol(ticker);
+  if (canonical === 'BTC' || canonical === 'BTC/USD' || canonical === 'BTC-USD') return DEFAULT_CHART_TICKER;
+  if (canonical === 'ETH' || canonical === 'ETH/USD') return 'ETH-USD';
+  if (canonical === 'SOL' || canonical === 'SOL/USD') return 'SOL-USD';
+  return canonical;
 }
 
 function escapeRegExp(value: string): string {

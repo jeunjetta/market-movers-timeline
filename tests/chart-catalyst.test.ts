@@ -100,5 +100,7 @@ describe('chart catalyst price pills', () => {
     assert.equal(normalizeChartTicker('ETH'), 'ETH-USD');
     assert.equal(normalizeChartTicker('sol/usd'), 'SOL-USD');
     assert.equal(normalizeChartTicker('NVDA'), 'NVDA');
+    assert.equal(normalizeChartTicker('xyz:CL'), 'xyz:CL');
+    assert.equal(normalizeChartTicker('XYZ:CL'), 'xyz:CL');
   });
 });

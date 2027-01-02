@@ -76,6 +76,7 @@ import {
   type MultiTickerPriceService,
 } from './multi-ticker-price-service.js';
 import { handlePublicSeoRequest, latestPublicLastmod } from './seo-routes.js';
+import { canonicalTickerSymbol } from '../src/lib/chart-ticker.js';
 import { listTickers } from './ticker-registry.js';
 import {
   DuckDbStore,
@@ -832,7 +833,7 @@ export function createApiHandler(
         } else {
           try {
             for (const move of await siteStore.getPublicPriceMoves()) {
-              const ticker = move.ticker?.trim().toUpperCase();
+              const ticker = move.ticker?.trim() ? canonicalTickerSymbol(move.ticker) : '';
               if (ticker) eventTickers.add(ticker);
             }
             eventTickerMemo = { at: now, tickers: new Set(eventTickers) };

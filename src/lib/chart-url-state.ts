@@ -31,7 +31,7 @@ export interface ChartUrlState {
   range: ChartRangeFilter | null;
 }
 
-const TICKER_PARAM = /^[A-Za-z0-9.^/=-]{1,24}$/;
+const TICKER_PARAM = /^[A-Za-z0-9.^/=:-]{1,24}$/;
 
 const INDICATOR_SET = new Set<string>(CHART_INDICATOR_KEYS);
 

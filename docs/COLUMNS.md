@@ -229,7 +229,7 @@ Machine-loaded closed candles. Not editorial, not in the sheet, no staging, no a
 | `ts_ms` | Bar open time, Unix milliseconds. | Integer | Yes |
 | `close` | Close price. | Number | Yes |
 | `volume` | Candle volume when the upstream feed included it. `reset:v3` keeps this value across a sheet reload. | Number, or blank | No |
-| `source` | Where the bar came from. | e.g. `coinbase`, `yahoo`, `fred`, `sheet` | Yes |
+| `source` | Where the bar came from. | e.g. `coinbase`, `yahoo`, `fred`, `hyperliquid`, `sheet` | Yes |
 | `fetched_at` | When the bar was fetched, Unix milliseconds. | Integer | Yes |
 
 Primary key: (`ticker`, `interval`, `ts_ms`).

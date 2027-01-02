@@ -20,7 +20,7 @@ const { MultiTickerPriceService } = await import('../server/multi-ticker-price-s
 const H = 3_600_000;
 
 function mockProvider(
-  id: 'coinbase' | 'yahoo' | 'fred',
+  id: 'coinbase' | 'yahoo' | 'fred' | 'hyperliquid',
   impl: (req: PriceFetchRequest) => Promise<PriceBars>
 ): PriceProvider & { calls: PriceFetchRequest[] } {
   const calls: PriceFetchRequest[] = [];
@@ -58,6 +58,7 @@ describe('multi-ticker price API', () => {
   const fred = mockProvider('fred', async () => {
     throw new PriceProviderError('fred', 'upstream_error', 'fred HTTP 503', 503);
   });
+  const hyperliquid = mockProvider('hyperliquid', hourly);
 
   before(async () => {
     v3 = await openMinimalV3Store();
@@ -71,7 +72,9 @@ describe('multi-ticker price API', () => {
         hasApiKey: false,
       },
       dbStore: v3.store,
-      priceService: new MultiTickerPriceService({ providers: { coinbase, yahoo, fred } }),
+      priceService: new MultiTickerPriceService({
+        providers: { coinbase, yahoo, fred, hyperliquid },
+      }),
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const address = server.address();
@@ -95,13 +98,17 @@ describe('multi-ticker price API', () => {
     assert.equal(res.status, 200);
     assert.match(res.headers.get('cache-control') ?? '', /public/);
     const body = (await res.json()) as { tickers: TickerInfo[] };
-    assert.equal(body.tickers.length, 17);
+    assert.equal(body.tickers.length, 18);
     const vix = body.tickers.find((t) => t.ticker === '^VIX');
     assert.equal(vix?.axis, 'secondary');
     const brent = body.tickers.find((t) => t.ticker === 'BZ=F');
     assert.equal(brent?.label, 'Brent crude futures');
     assert.equal(brent?.provider, 'yahoo');
     assert.equal(brent?.session, 'futures-24x5');
+    const wtiPerp = body.tickers.find((t) => t.ticker === 'xyz:CL');
+    assert.equal(wtiPerp?.label, 'WTI perpetual (xyz:CL)');
+    assert.equal(wtiPerp?.provider, 'hyperliquid');
+    assert.equal(wtiPerp?.session, '24x7');
   });
 
   it('GET /api/market/prices accepts BZ=F, including a percent-encoded query', async () => {
@@ -123,6 +130,40 @@ describe('multi-ticker price API', () => {
       rawBody.series.map((s) => s.ticker),
       ['BZ=F']
     );
+  });
+
+  it('GET /api/market/prices accepts xyz:CL, including a percent-encoded query', async () => {
+    const encoded = await fetch(base + '/api/market/prices?tickers=xyz%3ACL&interval=1d');
+    assert.equal(encoded.status, 200);
+    const encodedBody = (await encoded.json()) as MarketPricesResponse;
+    assert.deepEqual(encodedBody.errors, []);
+    assert.deepEqual(
+      encodedBody.series.map((s) => s.ticker),
+      ['xyz:CL']
+    );
+    assert.equal(encodedBody.series[0]!.session, '24x7');
+    assert.equal(hyperliquid.calls.at(-1)?.symbol, 'xyz:CL');
+
+    const raw = await fetch(base + '/api/market/prices?tickers=xyz:CL&interval=1h');
+    assert.equal(raw.status, 200);
+    const rawBody = (await raw.json()) as MarketPricesResponse;
+    assert.deepEqual(
+      rawBody.series.map((s) => s.ticker),
+      ['xyz:CL']
+    );
+    assert.equal(hyperliquid.calls.at(-1)?.interval, '1h');
+  });
+
+  it('GET /api/market/prices accepts prod uppercase XYZ:CL and fetches Hyperliquid as xyz:CL', async () => {
+    const res = await fetch(base + '/api/market/prices?tickers=XYZ:CL&interval=1d');
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as MarketPricesResponse;
+    assert.deepEqual(body.errors, []);
+    assert.deepEqual(
+      body.series.map((s) => s.ticker),
+      ['xyz:CL']
+    );
+    assert.equal(hyperliquid.calls.at(-1)?.symbol, 'xyz:CL');
   });
 
   it('GET /api/market/prices returns columnar series with cache headers', async () => {
@@ -164,6 +205,7 @@ describe('multi-ticker price API', () => {
   it('rejects unknown tickers, empty lists and invalid ranges with HTTP 400', async () => {
     for (const q of [
       'tickers=AAPL',
+      'tickers=xyz:GOLD',
       'tickers=BTC-USD,DOGE-USD',
       'tickers=',
       'tickers=SPY&from=2026-12-10&to=2026-12-01',

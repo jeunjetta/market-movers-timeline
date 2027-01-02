@@ -20,6 +20,13 @@ describe('marketPricesPath', () => {
     assert.equal(url.searchParams.get('tickers'), 'BZ=F,BTC-USD');
   });
 
+  it('percent-encodes HIP-3 tickers that contain :', () => {
+    const path = marketPricesPath(['xyz:CL', 'BTC-USD'], '1h', 1_000, 2_000);
+    assert.match(path, /tickers=xyz%3ACL/);
+    const url = new URL(path, 'http://chart.local');
+    assert.equal(url.searchParams.get('tickers'), 'xyz:CL,BTC-USD');
+  });
+
   it('builds the landing hourly BTC path from the default Eastern window', () => {
     const nowMs = Date.parse('2027-01-01T15:00:00Z');
     const window = defaultChartWindow(nowMs);

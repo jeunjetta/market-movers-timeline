@@ -16,7 +16,7 @@ export type TickerSession = '24x7' | 'us-equity' | 'fx-24x5' | 'futures-24x5';
 export type TickerUnit = 'usd' | 'pct_yield' | 'index';
 
 /** Upstream candle sources. */
-export type PriceProviderId = 'coinbase' | 'yahoo' | 'fred';
+export type PriceProviderId = 'coinbase' | 'yahoo' | 'fred' | 'hyperliquid';
 
 export type AssetClass = 'crypto' | 'equity' | 'etf' | 'macro';
 

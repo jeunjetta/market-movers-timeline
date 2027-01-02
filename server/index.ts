@@ -548,6 +548,9 @@ function v3ReadFailure(err: unknown, fallback: string): { status: 503 | 500; err
 export const MARKET_PRICES_CACHE_CONTROL =
   'public, max-age=60, s-maxage=120, stale-while-revalidate=600';
 
+/** Successful event-ticker reads stay in memory this long. Tests re-read every request. */
+const EVENT_TICKER_MEMO_TTL_MS = process.env.NODE_ENV === 'test' ? 0 : 60_000;
+
 function sendCacheableJson(
   res: http.ServerResponse,
   statusCode: number,
@@ -828,7 +831,7 @@ export function createApiHandler(
       const siteStore = asV3SiteStore(dbStore);
       if (siteStore) {
         const now = Date.now();
-        if (eventTickerMemo && now - eventTickerMemo.at < 60_000) {
+        if (eventTickerMemo && now - eventTickerMemo.at < EVENT_TICKER_MEMO_TTL_MS) {
           for (const ticker of eventTickerMemo.tickers) eventTickers.add(ticker);
         } else {
           try {
@@ -838,7 +841,8 @@ export function createApiHandler(
             }
             eventTickerMemo = { at: now, tickers: new Set(eventTickers) };
           } catch {
-            // A dataset read failure leaves the curated allowlist in charge.
+            sendJson(res, 503, { error: 'event tickers unavailable' }, req);
+            return true;
           }
         }
       }
@@ -857,8 +861,8 @@ export function createApiHandler(
       }
       const fetched = await service.getMany(tickers, fromMs, toMs, interval);
       const body = { ...fetched, skipped };
-      if (body.series.length === 0) {
-        sendJson(res, 502, body, req);
+      if (body.errors.length > 0 || body.series.length === 0) {
+        sendJson(res, 503, body, req);
         return true;
       }
       const preparedPrices = prepareJson(JSON.stringify(body));

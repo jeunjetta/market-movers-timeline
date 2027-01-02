@@ -254,6 +254,9 @@ async function fetchTickersBars(
   if (requested.length === 0 || !(toMs > fromMs)) return { bars: empty, skipped: unsourced };
   const res = await fetch(marketPricesPath(requested, interval, fromMs, toMs));
   if (!res.ok) return { bars: empty, skipped: unsourced };
+  if (res.headers.get('cache-control')?.includes('no-store')) {
+    return { bars: empty, skipped: unsourced };
+  }
   const body = (await res.json()) as MarketPricesResponse;
   const out = { ...empty };
   for (const series of body.series) {
@@ -279,6 +282,7 @@ async function fetchTickerBars(
 async function fetchPricesPath(path: string, ticker: string): Promise<ChartBar[]> {
   const res = await fetch(path);
   if (!res.ok) return [];
+  if (res.headers.get('cache-control')?.includes('no-store')) return [];
   const body = (await res.json()) as MarketPricesResponse;
   const series = body.series.find((item) => item.ticker === ticker);
   if (!series) return [];

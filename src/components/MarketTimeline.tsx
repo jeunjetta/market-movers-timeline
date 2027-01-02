@@ -59,6 +59,7 @@ import { LedUpToList } from './LedUpToList';
 import { groupChartTickers, groupTickersForChart } from '../lib/chart-group-tickers';
 import { windowCoveringEvents } from '../lib/event-panel-list';
 import { storyFlags } from '../lib/chart-story-flags';
+import { storyLinkedMovers, storyReading, type StoryPanelReading } from '../lib/story-reading';
 import type { EventGroupMembership } from '../types/market-graph';
 
 export type TimelineOrientation = 'horizontal' | 'vertical';
@@ -238,6 +239,47 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
       }),
     [selectedEventId, groupTickerEvents, events, storyGroupMemberIds, ledUpToEvents, clockMs, mountedClockMs]
   );
+  const chartStoryReadings = useMemo(() => {
+    const source = groupTickerEvents ?? events;
+    const byId = new Map(source.map((event) => [event.id, event]));
+    const nowMs = clockMs ?? mountedClockMs;
+    const readings: Record<string, StoryPanelReading> = {};
+    for (const flag of chartStoryFlags) {
+      const event = byId.get(flag.eventId);
+      if (!event) continue;
+      const linked = storyLinkedMovers(
+        flag.eventId,
+        flag.eventId === selectedEventId
+          ? ledUpToEvents
+          : chartStoryFlags
+              .filter((other) => other.timeMs < flag.timeMs)
+              .map((other) => byId.get(other.eventId))
+              .filter((item): item is MarketEventNode => Boolean(item)),
+        eventGroups
+      );
+      const reading = storyReading({ event, linked, nowMs });
+      readings[flag.eventId] = {
+        ...reading,
+        eventId: flag.eventId,
+        classLabel: flag.classLabel,
+        timeMs: flag.timeMs,
+        expected: flag.expected,
+        createdByName: event.createdByName ?? null,
+        verifierName: event.latestVerification?.verifierName ?? null,
+        verifiedAtEt: event.latestVerification?.displayTimeEt ?? null,
+      };
+    }
+    return readings;
+  }, [
+    chartStoryFlags,
+    clockMs,
+    events,
+    groupTickerEvents,
+    eventGroups,
+    ledUpToEvents,
+    mountedClockMs,
+    selectedEventId,
+  ]);
   const selectedEventWindow = useMemo(() => {
     const selected = events.find((event) => event.id === selectedEventId);
     if (!selected) return null;
@@ -827,6 +869,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
             nowMs={pageClockMs}
             resetSignal={homeResetCount}
             storyFlags={showKeyCallouts ? chartStoryFlags : []}
+            storyReadings={showKeyCallouts ? chartStoryReadings : undefined}
             flashEventId={flashEventId}
             onResetView={resetChartView}
           />

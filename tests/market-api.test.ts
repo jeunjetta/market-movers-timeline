@@ -7,6 +7,7 @@ import { after, before, describe, it } from 'node:test';
 import type { MarketGraphDataset, MarketGraphMeta } from '../src/types/market-graph.js';
 import { encodeTestAuthToken } from '../server/auth.js';
 import type { researchMarketEventOnline } from '../server/market-research.js';
+import { clearSiteDatasetCache } from '../server/site-dataset.js';
 import { openMinimalV3Store } from './v3-memory-store.js';
 
 function authHeaders(role: 'visitor' | 'operator' = 'visitor'): Record<string, string> {
@@ -246,6 +247,7 @@ describe('market HTTP API', () => {
       await conn.run(`DELETE FROM movers WHERE id = 'm-sse'`);
       conn.closeSync();
       await new Promise<void>((resolve) => pollServer.close(() => resolve()));
+      clearSiteDatasetCache(v3!.store);
     }
   });
 

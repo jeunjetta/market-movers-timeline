@@ -77,8 +77,15 @@ test('a grouped price story shows numbered flags and a colour legend, and tap op
   await coinFlag.click();
   const story = page.getByTestId('price-chart-story');
   await expect(story).toBeVisible();
+  await expect(story).toContainText('What happened');
   await expect(story).toContainText('Coinbase pair print');
+  await expect(story).toContainText('Why the price moved');
+  await expect(story).toContainText('COIN +2.40%');
+  await expect(story).toContainText('What it means');
   await expect(story).toContainText('Checked and not supported');
+  await expect(story).not.toContainText('confidence');
+  await expect(page.getByTestId('price-chart-line-caption')).toContainText('Dashed lines mark each numbered story');
+  await story.getByText('Details', { exact: true }).click();
   await expect(story).toContainText(/E[SD]T/);
   await expect(page).toHaveURL(/[?&]event=m-pair-coin(?:&|$)/);
   await expect(page.getByTestId('event-panel-row').filter({ hasText: 'Coinbase pair print' })).toBeVisible();

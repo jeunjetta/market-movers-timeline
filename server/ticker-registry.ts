@@ -139,7 +139,7 @@ export const TICKER_REGISTRY: readonly TickerDefinition[] = Object.freeze([
   hyperliquidHip3('xyz:CL', 'WTI perpetual (xyz:CL)'),
 ]);
 
-const BY_TICKER = new Map(TICKER_REGISTRY.map((d) => [d.ticker, d]));
+const BY_TICKER = new Map(TICKER_REGISTRY.map((d) => [canonicalTickerSymbol(d.ticker), d]));
 
 /** Look up a curated ticker (case-insensitive, surrounding whitespace ignored). */
 export function getTickerDefinition(ticker: string): TickerDefinition | undefined {

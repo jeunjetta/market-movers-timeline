@@ -634,6 +634,8 @@ export const MAX_TICKERS_PER_REQUEST = 15;
 
 export interface PricesQuery {
   tickers: TickerDefinition[];
+  /** Requested symbols with no price source. Omitted from the fetch, listed on the response. */
+  skipped: string[];
   fromMs: number;
   toMs: number;
   interval: RequestedPriceInterval;
@@ -681,13 +683,13 @@ export function parsePricesQuery(
   eventTickers: ReadonlySet<string> = new Set()
 ): ParsePricesQueryResult {
   const { tickers, unknown } = resolveRequestedTickers(params.get('tickers'), eventTickers);
-  if (unknown.length > 0) {
-    return {
-      ok: false,
-      error: 'Unknown ticker(s): ' + unknown.join(', ') + '. See GET /api/market/tickers.',
-    };
-  }
   if (tickers.length === 0) {
+    if (unknown.length > 0) {
+      return {
+        ok: false,
+        error: 'Unknown ticker(s): ' + unknown.join(', ') + '. See GET /api/market/tickers.',
+      };
+    }
     return { ok: false, error: 'Provide at least one ticker, e.g. ?tickers=BTC-USD,SPY.' };
   }
   if (tickers.length > MAX_TICKERS_PER_REQUEST) {
@@ -733,5 +735,5 @@ export function parsePricesQuery(
       };
     }
   }
-  return { ok: true, query: { tickers, fromMs, toMs, interval } };
+  return { ok: true, query: { tickers, skipped: unknown, fromMs, toMs, interval } };
 }

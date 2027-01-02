@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { marketPricesPath } from '../src/lib/chart-price-request.js';
+import { marketPricesPath, tickersAfterPriceSkip } from '../src/lib/chart-price-request.js';
+import { tickersWithPriceSource } from '../src/lib/chart-ticker.js';
 import { isDefaultLandingWindow, landingHourlyPricesPath } from '../src/lib/landing-price-request.js';
 import { defaultChartWindow } from '../src/lib/chart-default-window.js';
 
@@ -11,6 +12,23 @@ describe('marketPricesPath', () => {
     assert.equal(url.pathname, '/api/market/prices');
     assert.equal(url.searchParams.get('tickers'), 'BTC-USD,ETH-USD,SOL-USD');
     assert.equal(url.searchParams.get('interval'), '1h');
+  });
+
+  it('drops skipped tickers and keeps the rest in request order', () => {
+    assert.deepEqual(tickersAfterPriceSkip(['BTC-USD', 'XYZ:CL', 'ETH-USD'], ['xyz:CL']), [
+      'BTC-USD',
+      'ETH-USD',
+    ]);
+    assert.deepEqual(tickersAfterPriceSkip(['FCX', 'BTC-USD'], undefined), ['FCX', 'BTC-USD']);
+  });
+
+  it('keeps tickers the price feed can serve and drops the rest', () => {
+    assert.deepEqual(tickersWithPriceSource(['ETH-USD', 'XYZ:CL', 'FCX']), [
+      'ETH-USD',
+      'XYZ:CL',
+      'FCX',
+    ]);
+    assert.deepEqual(tickersWithPriceSource(['ETH-USD', 'not a ticker', 'FCX']), ['ETH-USD', 'FCX']);
   });
 
   it('percent-encodes futures tickers that contain =', () => {

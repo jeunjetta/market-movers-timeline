@@ -13,7 +13,10 @@ import {
   isUnresolvedChartSearch,
   knownChartTicker,
   resolveChartTicker,
+  canonicalTickerSymbol,
   tickerFromSearchQuery,
+  tickerHasPriceSource,
+  tickersWithPriceSource,
 } from '../src/lib/chart-ticker.js';
 
 describe('chart ticker resolution', () => {
@@ -134,5 +137,29 @@ describe('chart ticker resolution', () => {
     assert.equal(chartFeedCaption('NVDA', 10), 'Real NVDA prices');
     assert.match(chartHoverHint('BTC-USD'), /Coinbase BTC curve/);
     assert.match(chartHoverHint('NVDA'), /NVDA series/);
+  });
+
+  it('matches HIP-3 tickers case-insensitively and skips symbols with no price source', () => {
+    assert.equal(canonicalTickerSymbol('XYZ:CL'), 'xyz:CL');
+    assert.equal(canonicalTickerSymbol('xyz:cl'), 'xyz:CL');
+    assert.equal(canonicalTickerSymbol(' btc-usd '), 'BTC-USD');
+    assert.equal(tickerHasPriceSource('BTC-USD'), true);
+    assert.equal(tickerHasPriceSource('FCX'), true);
+    assert.equal(tickerHasPriceSource('NEAR-USD'), true);
+    assert.equal(tickerHasPriceSource('CL=F'), true);
+    assert.equal(tickerHasPriceSource('xyz:CL'), true);
+    assert.equal(tickerHasPriceSource('XYZ:CL'), true);
+    assert.equal(tickerHasPriceSource('DOGE-USD'), true);
+    assert.equal(tickerHasPriceSource('not a ticker'), false);
+    assert.equal(tickerHasPriceSource(''), false);
+    assert.deepEqual(tickersWithPriceSource(['BTC-USD', 'XYZ:CL', 'ETH-USD']), [
+      'BTC-USD',
+      'XYZ:CL',
+      'ETH-USD',
+    ]);
+    assert.deepEqual(tickersWithPriceSource(['BTC-USD', 'not a ticker', 'ETH-USD']), [
+      'BTC-USD',
+      'ETH-USD',
+    ]);
   });
 });

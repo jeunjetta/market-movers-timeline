@@ -231,7 +231,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     if (listPlotIds.length > 0 && groupSeriesEnabled) {
       const source = groupTickerEvents ?? events;
       const picked = source.filter((event) => listPlotIds.includes(event.id));
-      return tickersForEvents(picked, chartTicker);
+      return tickersForEvents(picked);
     }
     return groupTickersForChart({
       chartFollowsSelection: groupSeriesEnabled,

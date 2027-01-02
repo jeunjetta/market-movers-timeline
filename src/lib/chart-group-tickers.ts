@@ -4,7 +4,7 @@
  * grouped event is selected.
  */
 
-import { DEFAULT_CHART_TICKER } from './chart-ticker.js';
+import { DEFAULT_CHART_TICKER, tickerHasPriceSource } from './chart-ticker.js';
 import { normalizeChartTicker } from './chart-catalyst.js';
 import type { EventGroupMembership, EventPriceMove } from '../types/market-graph.js';
 
@@ -105,16 +105,27 @@ export function groupTickersForChart(input: {
 }
 
 /**
+ * Tickers named by a set of events, in event order.
+ * A date or group selection rebuilds the series from these tickers only.
+ * The previous chart ticker stays off the list unless that selection names it.
+ */
+export function selectionTickers(events: readonly GroupTickerEvent[]): string[] {
+  return uniqueTickers(events.flatMap((event) => eventTickers(event)))
+    .filter((ticker) => tickerHasPriceSource(ticker))
+    .slice(0, GROUP_TICKER_CAP);
+}
+
+/** First sourced ticker of a date or group selection. Null when none can be served. */
+export function primaryTickerForEvents(events: readonly GroupTickerEvent[]): string | null {
+  return selectionTickers(events)[0] ?? null;
+}
+
+/**
  * Tickers named by a set of events, primary series first.
  * Used when the list selects a day or a group. Empty when only one ticker remains.
  */
-export function tickersForEvents(
-  events: readonly GroupTickerEvent[],
-  primaryTicker: string
-): string[] {
-  const members = uniqueTickers(events.flatMap((event) => eventTickers(event)));
-  const primary = normalizeChartTicker(primaryTicker || DEFAULT_CHART_TICKER);
-  const tickers = uniqueTickers([primary, ...members]).slice(0, GROUP_TICKER_CAP);
+export function tickersForEvents(events: readonly GroupTickerEvent[]): string[] {
+  const tickers = selectionTickers(events);
   return tickers.length >= 2 ? tickers : [];
 }
 

@@ -68,6 +68,7 @@ import {
 } from './public-json-cache.js';
 import { datasetRevisionId, toSummaryDataset } from '../src/lib/graph-summary.js';
 import { defaultChartWindow } from '../src/lib/chart-default-window.js';
+import { canonicalTickerSymbol } from '../src/lib/chart-ticker.js';
 import { readNowMs } from './now.js';
 import type { MarketGraphDataset } from '../src/types/market-graph.js';
 import {
@@ -76,7 +77,6 @@ import {
   type MultiTickerPriceService,
 } from './multi-ticker-price-service.js';
 import { handlePublicSeoRequest, latestPublicLastmod } from './seo-routes.js';
-import { canonicalTickerSymbol } from '../src/lib/chart-ticker.js';
 import { listTickers } from './ticker-registry.js';
 import {
   DuckDbStore,
@@ -548,6 +548,9 @@ function v3ReadFailure(err: unknown, fallback: string): { status: 503 | 500; err
 export const MARKET_PRICES_CACHE_CONTROL =
   'public, max-age=60, s-maxage=120, stale-while-revalidate=600';
 
+/** Successful event-ticker reads stay in memory this long. Tests re-read every request. */
+const EVENT_TICKER_MEMO_TTL_MS = process.env.NODE_ENV === 'test' ? 0 : 60_000;
+
 function sendCacheableJson(
   res: http.ServerResponse,
   statusCode: number,
@@ -828,7 +831,7 @@ export function createApiHandler(
       const siteStore = asV3SiteStore(dbStore);
       if (siteStore) {
         const now = Date.now();
-        if (eventTickerMemo && now - eventTickerMemo.at < 60_000) {
+        if (eventTickerMemo && now - eventTickerMemo.at < EVENT_TICKER_MEMO_TTL_MS) {
           for (const ticker of eventTickerMemo.tickers) eventTickers.add(ticker);
         } else {
           try {
@@ -838,7 +841,8 @@ export function createApiHandler(
             }
             eventTickerMemo = { at: now, tickers: new Set(eventTickers) };
           } catch {
-            // A dataset read failure leaves the curated allowlist in charge.
+            sendJson(res, 503, { error: 'event tickers unavailable' }, req);
+            return true;
           }
         }
       }
@@ -848,16 +852,17 @@ export function createApiHandler(
         return true;
       }
       const service = options?.priceService ?? getDefaultPriceService();
-      const { tickers, fromMs, toMs, interval } = parsed.query;
+      const { tickers, skipped, fromMs, toMs, interval } = parsed.query;
       const priceCacheKey = `prices:${parsedUrl.searchParams.toString()}`;
       const cachedPrices = readPreparedJson(priceCacheKey, readNowMs());
       if (cachedPrices) {
         sendPreparedCachedJson(res, 200, cachedPrices, MARKET_PRICES_CACHE_CONTROL, req);
         return true;
       }
-      const body = await service.getMany(tickers, fromMs, toMs, interval);
-      if (body.series.length === 0) {
-        sendJson(res, 502, body, req);
+      const fetched = await service.getMany(tickers, fromMs, toMs, interval);
+      const body = { ...fetched, skipped };
+      if (body.errors.length > 0 || body.series.length === 0) {
+        sendJson(res, 503, body, req);
         return true;
       }
       const preparedPrices = prepareJson(JSON.stringify(body));

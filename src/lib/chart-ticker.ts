@@ -53,7 +53,29 @@ export const CHART_TICKERS: readonly ChartTickerInfo[] = Object.freeze([
   { ticker: 'xyz:CL', label: 'WTI perpetual (xyz:CL)' },
 ]);
 
-const BY_TICKER = new Map(CHART_TICKERS.map((item) => [item.ticker, item]));
+const BY_TICKER = new Map(CHART_TICKERS.map((item) => [canonicalTickerSymbol(item.ticker), item]));
+
+/**
+ * Public-event symbols the current price feed can serve. Same charset as the
+ * server allowlist. A later registry row can add a symbol this pattern misses.
+ */
+const PUBLIC_EVENT_TICKER_RE = /^(?:\^[A-Z0-9]{1,10}|[A-Z0-9]{1,10}=F|[A-Z0-9][A-Z0-9.-]{0,14})$/;
+/** HIP-3 builder-deployed perps (`xyz:CL`) after canonicalisation. */
+const HIP3_EVENT_TICKER_RE = /^[a-z0-9]{1,16}:[A-Z0-9]{1,16}$/;
+
+/** True when the current price feed can serve this symbol. */
+export function tickerHasPriceSource(ticker: string): boolean {
+  const symbol = canonicalTickerSymbol(ticker);
+  if (!symbol) return false;
+  if (BY_TICKER.has(symbol)) return true;
+  if (isHip3Ticker(symbol) && HIP3_EVENT_TICKER_RE.test(symbol)) return true;
+  return PUBLIC_EVENT_TICKER_RE.test(symbol);
+}
+
+/** Keep tickers the current price feed can serve, in request order. */
+export function tickersWithPriceSource(tickers: readonly string[]): string[] {
+  return tickers.filter((ticker) => tickerHasPriceSource(ticker));
+}
 
 const SEARCH_ALIASES: Readonly<Record<string, string>> = Object.freeze({
   BTC: 'BTC-USD',

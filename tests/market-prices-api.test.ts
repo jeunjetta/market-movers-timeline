@@ -15,6 +15,7 @@ process.env.MARKET_GRAPH_DATA_FILE = path.join(tempDir, 'market_graph.json');
 process.env.BTC_CANDLES_CACHE_FILE = path.join(tempDir, 'btc.json');
 
 const { createAskHttpServer, MARKET_PRICES_CACHE_CONTROL } = await import('../server/index.js');
+const { clearPreparedJsonCache, preparedJsonCacheSize } = await import('../server/public-json-cache.js');
 const { MultiTickerPriceService } = await import('../server/multi-ticker-price-service.js');
 
 const H = 3_600_000;
@@ -59,9 +60,31 @@ describe('multi-ticker price API', () => {
     throw new PriceProviderError('fred', 'upstream_error', 'fred HTTP 503', 503);
   });
   const hyperliquid = mockProvider('hyperliquid', hourly);
+  let eventReadFails = false;
 
   before(async () => {
     v3 = await openMinimalV3Store();
+    const seed = await v3.instance.connect();
+    try {
+      await seed.run(
+        `INSERT INTO price_move (id, ticker, start_at, price_delta_pct, bounce_back, created_by)
+         VALUES ('pm-near', 'NEAR-USD', '2026-12-02T12:00:00Z', -1.5, 'no', 'Market Hound')`
+      );
+    } finally {
+      seed.closeSync();
+    }
+    const store = new Proxy(v3.store, {
+      get(target, prop, receiver) {
+        if (prop === 'getPublicPriceMoves') {
+          return async () => {
+            if (eventReadFails) throw new Error('event ticker read failed');
+            return target.getPublicPriceMoves();
+          };
+        }
+        const value = Reflect.get(target, prop, receiver);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
     server = createAskHttpServer({
       config: {
         port: 0,
@@ -71,7 +94,7 @@ describe('multi-ticker price API', () => {
         apiKey: null,
         hasApiKey: false,
       },
-      dbStore: v3.store,
+      dbStore: store,
       priceService: new MultiTickerPriceService({
         providers: { coinbase, yahoo, fred, hyperliquid },
       }),
@@ -202,11 +225,55 @@ describe('multi-ticker price API', () => {
     assert.equal(body.series[1]!.normalize, 'percent');
   });
 
+  it('skips tickers with no price source and still returns the rest', async () => {
+    const res = await fetch(base + '/api/market/prices?tickers=BTC-USD,XYZ:CL,DOGE-USD&interval=1d');
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as MarketPricesResponse & { skipped?: string[] };
+    assert.deepEqual(
+      body.series.map((series) => series.ticker),
+      ['BTC-USD', 'xyz:CL']
+    );
+    assert.deepEqual(body.skipped, ['DOGE-USD']);
+    assert.deepEqual(body.errors, []);
+    assert.equal(hyperliquid.calls.at(-1)?.symbol, 'xyz:CL');
+  });
+
+  it('returns 503 and does not cache when the event ticker read fails', async () => {
+    const url = base + '/api/market/prices?tickers=BTC-USD,NEAR-USD&interval=1d';
+    clearPreparedJsonCache();
+    const cacheBefore = preparedJsonCacheSize();
+    eventReadFails = true;
+    try {
+      const failed = await fetch(url);
+      assert.equal(failed.status, 503);
+      assert.equal(failed.headers.get('cache-control'), 'no-store');
+      assert.equal(preparedJsonCacheSize(), cacheBefore);
+    } finally {
+      eventReadFails = false;
+    }
+    const recovered = await fetch(url);
+    assert.equal(recovered.status, 200);
+    assert.equal(recovered.headers.get('cache-control'), MARKET_PRICES_CACHE_CONTROL);
+    const body = (await recovered.json()) as MarketPricesResponse & { skipped?: string[] };
+    assert.deepEqual(
+      body.series.map((series) => series.ticker),
+      ['BTC-USD', 'NEAR-USD']
+    );
+    assert.deepEqual(body.skipped ?? [], []);
+    const cached = await fetch(url);
+    assert.equal(cached.status, 200);
+    const cachedBody = (await cached.json()) as MarketPricesResponse & { skipped?: string[] };
+    assert.deepEqual(
+      cachedBody.series.map((series) => series.ticker),
+      ['BTC-USD', 'NEAR-USD']
+    );
+  });
+
   it('rejects unknown tickers, empty lists and invalid ranges with HTTP 400', async () => {
     for (const q of [
       'tickers=AAPL',
       'tickers=xyz:GOLD',
-      'tickers=BTC-USD,DOGE-USD',
+      'tickers=DOGE-USD',
       'tickers=',
       'tickers=SPY&from=2026-12-10&to=2026-12-01',
       'tickers=SPY&from=not-a-date',
@@ -220,11 +287,16 @@ describe('multi-ticker price API', () => {
     }
   });
 
-  it('reports per-ticker errors and returns 502 when every ticker fails', async () => {
+  it('returns 503 and does not cache when a ticker read fails upstream', async () => {
+    const mixedUrl = base + '/api/market/prices?tickers=ETH-USD,GLD&interval=1d';
+    const allUrl = base + '/api/market/prices?tickers=^TNX&interval=1d';
+    clearPreparedJsonCache();
+    const cacheBefore = preparedJsonCacheSize();
     yahooFails = true;
     try {
-      const mixed = await fetch(base + '/api/market/prices?tickers=ETH-USD,GLD&interval=1d');
-      assert.equal(mixed.status, 200);
+      const mixed = await fetch(mixedUrl);
+      assert.equal(mixed.status, 503);
+      assert.equal(mixed.headers.get('cache-control'), 'no-store');
       const body = (await mixed.json()) as MarketPricesResponse;
       assert.deepEqual(
         body.series.map((s) => s.ticker),
@@ -235,13 +307,23 @@ describe('multi-ticker price API', () => {
         [['GLD', 'rate_limited']]
       );
 
-      const all = await fetch(base + '/api/market/prices?tickers=^TNX&interval=1d');
-      assert.equal(all.status, 502);
+      const all = await fetch(allUrl);
+      assert.equal(all.status, 503);
+      assert.equal(all.headers.get('cache-control'), 'no-store');
       const failed = (await all.json()) as MarketPricesResponse;
       assert.equal(failed.errors[0]!.code, 'rate_limited');
+      assert.equal(preparedJsonCacheSize(), cacheBefore);
     } finally {
       yahooFails = false;
     }
+    const recovered = await fetch(mixedUrl);
+    assert.equal(recovered.status, 200);
+    const recoveredBody = (await recovered.json()) as MarketPricesResponse;
+    assert.deepEqual(
+      recoveredBody.series.map((s) => s.ticker),
+      ['ETH-USD', 'GLD']
+    );
+    assert.deepEqual(recoveredBody.errors, []);
   });
 
   it('leaves /api/market/graph unchanged', async () => {

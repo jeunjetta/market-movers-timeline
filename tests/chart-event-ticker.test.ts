@@ -31,6 +31,7 @@ describe('event ticker for the landing chart', () => {
     assert.equal(heldChartTicker(true, null, 'HUBG'), 'HUBG');
     assert.equal(heldChartTicker(true, 'NVDA', 'HUBG'), 'NVDA');
     assert.equal(heldChartTicker(false, null, 'HUBG'), null);
+    assert.equal(heldChartTicker(true, null, 'FCX', true), null);
   });
 
   it('charts BTC for a Bitcoin event and does not overlay a second BTC line', () => {
@@ -43,6 +44,19 @@ describe('event ticker for the landing chart', () => {
       tickerFromEvent({ priceMoves: [{ ticker: 'BTC-USD' }, { ticker: 'NVDA' }] }),
       'NVDA'
     );
+  });
+
+  it('follows xyz:CL once the price feed can serve it, and skips a ticker with no source', () => {
+    assert.equal(
+      tickerFromEvent({ priceMoves: [{ ticker: 'XYZ:CL' }, { ticker: 'ETH-USD' }] }),
+      'xyz:CL'
+    );
+    assert.equal(tickerFromEvent({ priceMoves: [{ ticker: 'xyz:CL' }] }), 'xyz:CL');
+    assert.equal(
+      tickerFromEvent({ priceMoves: [{ ticker: 'not a ticker' }, { ticker: 'ETH-USD' }] }),
+      'ETH-USD'
+    );
+    assert.equal(tickerFromEvent({ priceMoves: [{ ticker: 'not a ticker' }] }), null);
   });
 
   it('shows the BTC overlay toggle only off Bitcoin and defaults it on for a non-BTC event', () => {

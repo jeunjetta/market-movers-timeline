@@ -2280,7 +2280,12 @@ export const PriceChart: React.FC<PriceChartProps> = ({
               {reading?.verifierName ? (
                 <p className="mt-1 text-muted">
                   Checked by {reading.verifierName}
-                  {reading.verifiedAtEt ? ` · ${reading.verifiedAtEt}` : ''}
+                  {reading.verifiedAtEt ? (
+                    <>
+                      {' · '}
+                      <span className="tabular-nums">{reading.verifiedAtEt}</span>
+                    </>
+                  ) : null}
                 </p>
               ) : null}
             </details>

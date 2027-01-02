@@ -95,6 +95,95 @@ describe('storyReading', () => {
     assert.equal(reading.takeaway, 'Checked and confirmed. The check is very sure.');
   });
 
+  it('keeps a sentence that starts with an abbreviation or a clock time', () => {
+    const warren = storyReading({
+      event: {
+        ...dip,
+        id: 'mov-20261125-sens-warren-van-hollen',
+        title: 'Sens. Warren and Van Hollen urge SEC to scrap \'Regulation Crypto\'',
+        shortLabel: '',
+        summary:
+          "Sens. Warren and Van Hollen lead a push for the SEC to scrap its proposed 'Regulation Crypto' offering rules and tokenized-stock innovation exemption. Meanwhile the CLARITY market-structure bill is seen as unlikely before 2027.",
+      },
+      linked: [],
+      nowMs: Date.UTC(2026, 11, 22, 17),
+    });
+    assert.equal(
+      warren.happened,
+      "Sens. Warren and Van Hollen lead a push for the SEC to scrap its proposed 'Regulation Crypto' offering rules and tokenized-stock innovation exemption."
+    );
+    assert.notEqual(warren.happened, 'Sens.');
+
+    const lummis = storyReading({
+      event: {
+        ...dip,
+        id: 'mov-20261209-sen-cynthia-lummis-introduce',
+        title: 'Sen. Lummis introduces HOLD Act on crypto ETPs and forks',
+        shortLabel: '',
+        summary:
+          'Sen. Cynthia Lummis introduces the HOLD Act (Hard Fork Oversight and Limited Disposition Act): single-asset spot crypto ETPs (exchange-traded products) would have to disclose in advance how they pick a chain in a fork and keep any forked coins for shareholders for 180 days, instead of selling or abandoning them. Prompted by talk of a quantum-resistant Bitcoin upgrade possibly splitting the network. Introduced bill only, not law.',
+      },
+      linked: [],
+      nowMs: Date.UTC(2026, 11, 22, 17),
+    });
+    assert.equal(
+      lummis.happened,
+      'Sen. Cynthia Lummis introduces the HOLD Act (Hard Fork Oversight and Limited Disposition Act): single-asset spot crypto ETPs (exchange-traded products) would have to disclose in advance how they pick a chain in a fork and keep any forked coins for shareholders for 180 days, instead of selling or abandoning them.'
+    );
+    assert.notEqual(lummis.happened, 'Sen.');
+
+    const cuba = storyReading({
+      event: {
+        ...dip,
+        id: 'mov-20261228-btc-slides-47646-cuba-strike-chip-bill',
+        title: 'Bitcoin slides 5% to $47,646 after chip-bill reversal and US strike on Cuba',
+        shortLabel: '',
+        summary:
+          'The bitcoin price fell to a low of $47,646.46 at 2:45 a.m. ET on Monday, surrendering a Christmas Day climb above $50,000, as traders weighed a U.S. strike on Cuba and President Donald Trump\'s decision to let a bill tightening U.S. chip export limits on China become law. The slide started Sunday afternoon, when bitcoin price dropped below $50,000 at 3:43 p.m. ET, and the price fell to near $48,300 by midnight.',
+      },
+      linked: [],
+      nowMs: Date.UTC(2026, 11, 22, 17),
+    });
+    assert.equal(
+      cuba.happened,
+      'The bitcoin price fell to a low of $47,646.46 at 2:45 a.m. ET on Monday, surrendering a Christmas Day climb above $50,000, as traders weighed a U.S. strike on Cuba and President Donald Trump\'s decision to let a bill tightening U.S. chip export limits on China become law.'
+    );
+    assert.equal(cuba.happened.includes('2:45 a.m. ET'), true);
+    assert.equal(cuba.happened.endsWith('a.m.'), false);
+  });
+
+  it('does not split titles, initials, decimals, tickers, or month dates', () => {
+    const reading = storyReading({
+      event: {
+        ...dip,
+        title: 'Desk note',
+        shortLabel: '',
+        summary:
+          'Rep. Lee and Gov. Chen met Dr. A. Smith of Acme Inc. on Jan. 2 after BTC-USD rose 3.5% vs. the U.K. close, e.g. No. 4. The next session was quiet.',
+      },
+      linked: [],
+      nowMs: Date.UTC(2026, 11, 22, 17),
+    });
+    assert.equal(
+      reading.happened,
+      'Rep. Lee and Gov. Chen met Dr. A. Smith of Acme Inc. on Jan. 2 after BTC-USD rose 3.5% vs. the U.K. close, e.g. No. 4.'
+    );
+  });
+
+  it('falls back to the short text when the split is only a short fragment', () => {
+    const reading = storyReading({
+      event: {
+        ...dip,
+        title: 'Sens. Warren and Van Hollen urge SEC to scrap \'Regulation Crypto\'',
+        shortLabel: '',
+        summary: 'Hi. Sens. Warren asked the SEC for a longer review of the proposal.',
+      },
+      linked: [],
+      nowMs: Date.UTC(2026, 11, 22, 17),
+    });
+    assert.equal(reading.happened, 'Sens. Warren and Van Hollen urge SEC to scrap \'Regulation Crypto\'');
+  });
+
   it('uses the short text when there is no longer sentence', () => {
     const reading = storyReading({
       event: { ...dip, summary: '', status: 'unverified', latestVerification: null, priceMoves: [] },

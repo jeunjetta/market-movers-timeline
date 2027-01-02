@@ -57,13 +57,81 @@ export function storyHappened(event: StoryReadingEvent): string {
     summary: event.summary ?? '',
   });
   if (!long || long === short) return short;
-  return firstSentence(long) || short;
+  const sentence = firstSentence(long);
+  if (!sentence || sentence.length < 20) return short;
+  return sentence;
 }
 
+const TITLE_ABBREVIATIONS = new Set(['sen', 'sens', 'rep', 'reps', 'gov', 'dr', 'mr', 'mrs', 'ms', 'st']);
+const TIME_ABBREVIATIONS = new Set(['am', 'pm']);
+const MONTH_ABBREVIATIONS = new Set([
+  'jan',
+  'feb',
+  'mar',
+  'apr',
+  'may',
+  'jun',
+  'jul',
+  'aug',
+  'sep',
+  'sept',
+  'oct',
+  'nov',
+  'dec',
+]);
+const OTHER_ABBREVIATIONS = new Set(['us', 'uk', 'inc', 'corp', 'co', 'ltd', 'vs', 'eg', 'ie', 'no']);
+const CONTINUE_ABBREVIATIONS = new Set(['vs', 'eg', 'ie', 'no']);
+
+/** First sentence, keeping abbreviations, initials, decimals, and clock times intact. */
 function firstSentence(text: string): string {
   const trimmed = text.trim();
-  const match = trimmed.match(/^[\s\S]*?[.!?](?=\s+[A-Z“"]|$)/);
-  return (match?.[0] ?? trimmed).trim();
+  if (!trimmed) return '';
+  const segmenter = new Intl.Segmenter('en', { granularity: 'sentence' });
+  const parts = [...segmenter.segment(trimmed)].map((part) => part.segment);
+  let sentence = '';
+  for (let index = 0; index < parts.length; index += 1) {
+    sentence += parts[index];
+    const next = parts[index + 1];
+    if (!next || !continuesPastAbbreviation(sentence, next)) break;
+  }
+  return sentence.trim();
+}
+
+function continuesPastAbbreviation(current: string, next: string): boolean {
+  const abbreviation = trailingAbbreviation(current);
+  if (!abbreviation) return false;
+  if (abbreviation === 'initial' || TITLE_ABBREVIATIONS.has(abbreviation) || CONTINUE_ABBREVIATIONS.has(abbreviation)) {
+    return true;
+  }
+  if (MONTH_ABBREVIATIONS.has(abbreviation) && /^\d/.test(next.trim())) return true;
+  if (TIME_ABBREVIATIONS.has(abbreviation) && /^(ET|EST|EDT|UTC|GMT)\b/.test(next.trim())) return true;
+  return !startsNewSentence(next);
+}
+
+function startsNewSentence(next: string): boolean {
+  const trimmed = next.trim();
+  if (!trimmed) return false;
+  const firstWord = trimmed.split(/\s+/, 1)[0] ?? '';
+  if (trailingAbbreviation(firstWord)) return false;
+  return /^[A-Z][a-z]/.test(trimmed);
+}
+
+function trailingAbbreviation(text: string): string | null {
+  const trimmed = text.trim();
+  if (!trimmed.endsWith('.')) return null;
+  if (/(?:^|[^A-Za-z])[A-Z]\.$/.test(trimmed)) return 'initial';
+  const match = /([A-Za-z](?:\.?[A-Za-z])*)\.$/.exec(trimmed);
+  if (!match?.[1]) return null;
+  const key = match[1].replace(/\./g, '').toLowerCase();
+  if (
+    TITLE_ABBREVIATIONS.has(key) ||
+    TIME_ABBREVIATIONS.has(key) ||
+    MONTH_ABBREVIATIONS.has(key) ||
+    OTHER_ABBREVIATIONS.has(key)
+  ) {
+    return key;
+  }
+  return null;
 }
 
 function movePhrase(moves: readonly StoryReadingMove[] | undefined): string {

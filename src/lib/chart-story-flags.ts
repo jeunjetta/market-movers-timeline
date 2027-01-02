@@ -148,8 +148,18 @@ export function storyFlagEvents(input: {
   events: readonly StoryFlagSource[];
   groupMemberIds: readonly string[];
   ledUpToIds: readonly string[];
+  plotEventIds?: readonly string[];
 }): StoryFlagSource[] {
-  if (!input.selectedEventId) return [];
+  if (!input.selectedEventId) {
+    const plotIds = input.plotEventIds ?? [];
+    if (plotIds.length === 0) return [];
+    const byId = new Map(input.events.map((event) => [event.id, event]));
+    const picked = plotIds
+      .map((id) => byId.get(id))
+      .filter((event): event is StoryFlagSource => event != null)
+      .sort((a, b) => a.timestampMs - b.timestampMs || a.id.localeCompare(b.id));
+    return picked.slice(0, STORY_FLAG_CAP);
+  }
   const byId = new Map(input.events.map((event) => [event.id, event]));
   const selected = byId.get(input.selectedEventId);
   if (!selected) return [];
@@ -211,6 +221,7 @@ export function storyFlags(input: {
   groupMemberIds: readonly string[];
   ledUpToIds: readonly string[];
   nowMs: number;
+  plotEventIds?: readonly string[];
 }): StoryFlag[] {
   return storyFlagEvents(input)
     .map((event, index) => flagFrom(event, index + 1, input.nowMs))

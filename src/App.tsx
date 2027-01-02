@@ -13,6 +13,7 @@ import {
 } from './types/market-graph';
 import {
   discoverPotentialRelationships,
+  eventEasternDate,
   isEventMatchingSignal,
   isHiddenByCommentaryFilter,
   matchesEventSearch,
@@ -197,6 +198,7 @@ export default function App() {
   });
   const [selectedEntityName, setSelectedEntityName] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [hoveredEventId, setHoveredEventId] = useState<string | null>(null);
   const [compareEventIds, setCompareEventIds] = useState<string[]>([]);
 
@@ -312,6 +314,7 @@ export default function App() {
       setChartFollowsSelection(true);
       setSelectedEntityName(null);
       setSelectedDate(null);
+      setSelectedGroupId(null);
       const timestampMs = dataset?.events.find((event) => event.id === id)?.timestampMs;
       if (timestampMs != null && Number.isFinite(timestampMs)) setWindowAnchorMs(timestampMs);
     },
@@ -331,6 +334,7 @@ export default function App() {
     setSelectedEventId(id);
     setSelectedEntityName(null);
     setSelectedDate(null);
+    setSelectedGroupId(null);
   }, []);
 
   const handleSearchQuery = useCallback((query: string) => {
@@ -384,6 +388,7 @@ export default function App() {
     setGroupViewOpen(false);
     setSelectedEntityName(null);
     setSelectedDate(null);
+    setSelectedGroupId(null);
     const timestampMs = id ? dataset.events.find((event) => event.id === id)?.timestampMs : null;
     setWindowAnchorMs(timestampMs != null && Number.isFinite(timestampMs) ? timestampMs : null);
   }, [dataset, pickDefaultEventId]);
@@ -417,6 +422,8 @@ export default function App() {
     setSelectedEventId(null);
     setChartFollowsSelection(false);
     setGroupViewOpen(false);
+    setSelectedDate(null);
+    setSelectedGroupId(null);
   }, []);
 
   const handleSelectEntity = useCallback((name: string) => {
@@ -424,10 +431,42 @@ export default function App() {
     setSelectedDate(null);
   }, []);
 
-  const handleSelectDate = useCallback((date: string) => {
-    setSelectedDate(date);
-    setSelectedEntityName(null);
-  }, []);
+  const handleSelectDate = useCallback(
+    (date: string) => {
+      historyPushRef.current = true;
+      selectionClearedRef.current = true;
+      landingSelectionPendingRef.current = false;
+      setSelectedDate(date);
+      setSelectedGroupId(null);
+      setSelectedEventId(null);
+      setSelectedEntityName(null);
+      setChartFollowsSelection(true);
+      setGroupViewOpen(true);
+      const dayEvents = (dataset?.events ?? []).filter((event) => eventEasternDate(event) === date);
+      const latest = [...dayEvents].sort((a, b) => b.timestampMs - a.timestampMs)[0];
+      if (latest && Number.isFinite(latest.timestampMs)) setWindowAnchorMs(latest.timestampMs);
+    },
+    [dataset]
+  );
+
+  const handleSelectGroup = useCallback(
+    (groupId: string) => {
+      historyPushRef.current = true;
+      selectionClearedRef.current = true;
+      landingSelectionPendingRef.current = false;
+      setSelectedGroupId(groupId);
+      setSelectedDate(null);
+      setSelectedEventId(null);
+      setSelectedEntityName(null);
+      setChartFollowsSelection(true);
+      setGroupViewOpen(true);
+      const group = dataset?.eventGroups?.find((item) => item.id === groupId);
+      const members = (dataset?.events ?? []).filter((event) => group?.memberIds.includes(event.id));
+      const latest = [...members].sort((a, b) => b.timestampMs - a.timestampMs)[0];
+      if (latest && Number.isFinite(latest.timestampMs)) setWindowAnchorMs(latest.timestampMs);
+    },
+    [dataset]
+  );
 
   const handleToggleCompare = useCallback((id: string) => {
     setCompareEventIds((prev) =>
@@ -523,6 +562,14 @@ export default function App() {
     [landingWindow, selectionTimestampMs]
   );
   const networkEvents = useMemo(() => {
+    if (selectedGroupId) {
+      const group = dataset?.eventGroups?.find((item) => item.id === selectedGroupId);
+      const memberIds = new Set(group?.memberIds ?? []);
+      return filteredEvents.filter((event) => memberIds.has(event.id));
+    }
+    if (selectedDate) {
+      return filteredEvents.filter((event) => eventEasternDate(event) === selectedDate);
+    }
     const windowed = eventsInChartWindow(filteredEvents, networkWindow);
     return includeSelectedWindowEvent(
       windowed,
@@ -530,7 +577,7 @@ export default function App() {
       selectedEventId,
       networkWindow
     );
-  }, [filteredEvents, networkWindow, dataset, selectedEventId]);
+  }, [filteredEvents, networkWindow, dataset, selectedEventId, selectedDate, selectedGroupId]);
   const networkEventIdSet = useMemo(
     () => new Set(networkEvents.map((event) => event.id)),
     [networkEvents]
@@ -667,6 +714,8 @@ export default function App() {
       landingSelectionPendingRef.current = false;
       setChartV2(isChartV2Search(window.location.search));
       setSelectedEventId(url.eventId);
+      setSelectedGroupId(null);
+      setSelectedDate(null);
       setDeepLinkEventId(url.eventId);
       setRestoredTicker(safeTicker);
       setChartIndicators(url.indicators);
@@ -716,6 +765,7 @@ export default function App() {
     setOverlayPref(next.overlayPref);
     setSelectedEntityName(next.selectedEntityName);
     setSelectedDate(next.selectedDate);
+    setSelectedGroupId(null);
     setHoveredEventId(next.hoveredEventId);
     setCompareEventIds(next.compareEventIds);
     setActionNotice(null);
@@ -1138,9 +1188,13 @@ export default function App() {
                       searchQuery={searchQuery}
                       onChangeSearchQuery={handleSearchQuery}
                       selectedEventId={selectedEventId}
+                      selectedDate={selectedDate}
+                      selectedGroupId={selectedGroupId}
                       hoveredEventId={hoveredEventId}
                       compareEventIds={compareEventIds}
                       onSelectEvent={handleSelectEvent}
+                      onSelectDate={handleSelectDate}
+                      onSelectGroup={handleSelectGroup}
                       onSearchSelectEvent={handleSearchSelectEvent}
                       onResetLanding={handleResetLanding}
                       onClearSelection={handleClearSelection}
@@ -1181,6 +1235,7 @@ export default function App() {
                     eventGroups={dataset.eventGroups ?? []}
                     selectedEntityName={selectedEntityName}
                     selectedDate={selectedDate}
+                    selectedGroupId={selectedGroupId}
                     allEvents={dataset.events}
                     edges={dataset.edges}
                     entityProfiles={dataset.entityProfiles}
@@ -1229,9 +1284,13 @@ export default function App() {
                       searchQuery={searchQuery}
                       onChangeSearchQuery={handleSearchQuery}
                       selectedEventId={selectedEventId}
+                      selectedDate={selectedDate}
+                      selectedGroupId={selectedGroupId}
                       hoveredEventId={hoveredEventId}
                       compareEventIds={compareEventIds}
                       onSelectEvent={handleSelectEvent}
+                      onSelectDate={handleSelectDate}
+                      onSelectGroup={handleSelectGroup}
                       onSearchSelectEvent={handleSearchSelectEvent}
                       onResetLanding={handleResetLanding}
                       onClearSelection={handleClearSelection}
@@ -1270,6 +1329,7 @@ export default function App() {
                     eventGroups={dataset.eventGroups ?? []}
                     selectedEntityName={selectedEntityName}
                     selectedDate={selectedDate}
+                    selectedGroupId={selectedGroupId}
                     allEvents={dataset.events}
                     edges={dataset.edges}
                     entityProfiles={dataset.entityProfiles}
@@ -1327,6 +1387,7 @@ export default function App() {
                     eventGroups={dataset.eventGroups ?? []}
                     selectedEntityName={selectedEntityName}
                     selectedDate={selectedDate}
+                    selectedGroupId={selectedGroupId}
                     allEvents={dataset.events}
                     edges={dataset.edges}
                     entityProfiles={dataset.entityProfiles}
@@ -1381,6 +1442,7 @@ export default function App() {
                     eventGroups={dataset.eventGroups ?? []}
                     selectedEntityName={selectedEntityName}
                     selectedDate={selectedDate}
+                    selectedGroupId={selectedGroupId}
                     allEvents={dataset.events}
                     edges={dataset.edges}
                     entityProfiles={dataset.entityProfiles}

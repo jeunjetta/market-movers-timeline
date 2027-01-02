@@ -86,30 +86,39 @@ export function compactEventTime(timestampMs: number): string {
   return full.replace(/, \d{4}/, '');
 }
 
+/** Clock and zone only. The date stays on the sticky day header. */
+export function compactEventClock(label: string): string {
+  if (!label || label === '—') return label || '—';
+  const match = /(\d{1,2}:\d{2}(?::\d{2})?\s*(?:[AP]M\s+)?\S+)\s*$/.exec(label);
+  return match?.[1] ?? label;
+}
+
 export function eventPanelTicker(event: EventPanelRowSource): string {
   return tickerFromEvent(event) ?? '—';
 }
 
-/** Clock shown on a compact row. Eastern rows keep the short ET clock; other zones use the display clock. */
+/** Clock shown on a compact row. The sticky day header already names the date. */
 export function compactEventRowTime(event: EventPanelRowSource, timezone: DisplayTimezone): string {
-  if (timezone === 'ET') return compactEventTime(event.timestampMs);
-  return formatEventTime(
-    {
-      timestampMs: event.timestampMs,
-      displayTimeUtc: event.displayTimeUtc ?? '',
-      displayTimeAedt: event.displayTimeAedt ?? '',
-      displayTimeEt: event.displayTimeEt ?? '',
-    },
-    timezone
+  if (timezone === 'ET') return compactEventClock(formatEasternClock(event.timestampMs));
+  return compactEventClock(
+    formatEventTime(
+      {
+        timestampMs: event.timestampMs,
+        displayTimeUtc: event.displayTimeUtc ?? '',
+        displayTimeAedt: event.displayTimeAedt ?? '',
+        displayTimeEt: event.displayTimeEt ?? '',
+      },
+      timezone
+    )
   );
 }
 
-/** Collapsed one-line label: time · ticker · short text. */
+/** Collapsed one-line label: time | title. */
 export function compactEventRowLabel(
   event: EventPanelRowSource,
   timezone: DisplayTimezone = 'ET'
 ): string {
-  return `${compactEventRowTime(event, timezone)} · ${eventPanelTicker(event)} · ${moverShortText(event)}`;
+  return `${compactEventRowTime(event, timezone)} | ${moverShortText(event)}`;
 }
 
 /**

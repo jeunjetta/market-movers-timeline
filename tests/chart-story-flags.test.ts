@@ -112,6 +112,21 @@ describe('storyFlags', () => {
     );
   });
 
+  it('plots the selected day or group when no single event is selected', () => {
+    const flags = storyFlags({
+      selectedEventId: null,
+      events,
+      groupMemberIds: [],
+      ledUpToIds: [],
+      nowMs,
+      plotEventIds: ['m-later', 'm-early'],
+    });
+    assert.deepEqual(
+      flags.map((flag) => flag.eventId),
+      ['m-early', 'm-later']
+    );
+  });
+
   it('lists each classification once for the legend', () => {
     const flags = storyFlags({
       selectedEventId: 'm-later',

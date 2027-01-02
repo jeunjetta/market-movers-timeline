@@ -46,6 +46,7 @@ export interface EventDetailPanelProps {
   selectedEvent: MarketEventNode | null;
   selectedEntityName: string | null;
   selectedDate: string | null;
+  selectedGroupId?: string | null;
   allEvents: readonly MarketEventNode[];
   edges: readonly MarketGraphEdge[];
   entityProfiles: readonly EntityProfile[];
@@ -84,7 +85,7 @@ export interface EventDetailPanelProps {
   /** Earlier causes of the selected event (#176). */
   ledUpToEvents?: readonly MarketEventNode[];
   /** Live groups, used to keep the story why-line on the smallest group. */
-  eventGroups?: readonly { memberIds: readonly string[] }[];
+  eventGroups?: readonly { id?: string; shortText?: string; memberIds: readonly string[] }[];
 }
 
 function formatVerificationTime(check: EventVerificationCheck, timezone: DisplayTimezone): string {
@@ -190,6 +191,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
   selectedEvent,
   selectedEntityName,
   selectedDate,
+  selectedGroupId = null,
   allEvents,
   edges,
   entityProfiles,
@@ -581,7 +583,42 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
     );
   }
 
-  // 3. DATE NODE INSPECTOR
+  // 3. GROUP INSPECTOR — short titles only. Long text stays on a child story.
+  if (selectedGroupId && !selectedDate) {
+    const group = eventGroups.find((item) => 'id' in item && item.id === selectedGroupId);
+    const memberIds = new Set(group && 'memberIds' in group ? group.memberIds : []);
+    const members = allEvents
+      .filter((event) => memberIds.has(event.id))
+      .sort((a, b) => a.timestampMs - b.timestampMs);
+    const label =
+      group && 'shortText' in group && typeof group.shortText === 'string' && group.shortText
+        ? group.shortText
+        : 'Selected group';
+    return (
+      <aside className="bg-surface border border-line rounded-xl overflow-hidden flex flex-col">
+        <div className="px-4 py-3.5 border-b border-line bg-inset">
+          <h2 className="text-base font-bold text-ink">{label}</h2>
+          <p className="text-xs text-muted">
+            {members.length} {members.length === 1 ? 'event' : 'events'} in this group
+          </p>
+        </div>
+        <div className="p-4 space-y-2 overflow-y-auto max-h-[680px]">
+          {members.map((event) => (
+            <button
+              key={event.id}
+              type="button"
+              onClick={() => onSelectEvent(event.id)}
+              className="w-full text-left px-3 py-2 rounded-lg border border-line hover:border-brand-border bg-surface"
+            >
+              <span className="block text-xs text-ink">{moverShortText(event)}</span>
+            </button>
+          ))}
+        </div>
+      </aside>
+    );
+  }
+
+  // 4. DATE NODE INSPECTOR
   if (selectedDate) {
     const dayEvents = allEvents
       .filter((e) => eventEasternDate(e) === selectedDate)

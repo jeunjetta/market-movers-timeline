@@ -105,6 +105,20 @@ export function groupTickersForChart(input: {
 }
 
 /**
+ * Tickers named by a set of events, primary series first.
+ * Used when the list selects a day or a group. Empty when only one ticker remains.
+ */
+export function tickersForEvents(
+  events: readonly GroupTickerEvent[],
+  primaryTicker: string
+): string[] {
+  const members = uniqueTickers(events.flatMap((event) => eventTickers(event)));
+  const primary = normalizeChartTicker(primaryTicker || DEFAULT_CHART_TICKER);
+  const tickers = uniqueTickers([primary, ...members]).slice(0, GROUP_TICKER_CAP);
+  return tickers.length >= 2 ? tickers : [];
+}
+
+/**
  * Tickers to plot for the selected event's group.
  * Member `price_move` tickers come first. A group that already has a public
  * `-USD` member ticker then fills from other public `-USD` tickers already on

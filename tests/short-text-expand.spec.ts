@@ -50,7 +50,7 @@ test.beforeEach(async ({ page }) => {
   await page.clock.install({ time: SHORT_TEXT_CLOCK_MS });
 });
 
-test('chart and graph stay on short text while a catalyst row expands', async ({ page }) => {
+test('the left list keeps a catalyst row on one line and leaves long text to the story', async ({ page }) => {
   await page.goto('/');
   const timeline = timelineSection(page);
   await expect(timeline.getByRole('heading', { name: 'Coinbase BTC/USD Trend & Market Movers' })).toBeVisible();
@@ -76,24 +76,23 @@ test('chart and graph stay on short text while a catalyst row expands', async ({
     .allTextContents();
   expect(graphTips.some((text) => text.includes(E2E_EXPAND_PHRASE))).toBe(false);
 
-  await openEventPanel(page);
+  const panel = await openEventPanel(page);
   const row = catalystRow(page);
   await expect(row).toBeVisible();
-  await expect(row).toHaveAttribute('aria-expanded', 'false');
+  await expect(row).toHaveAttribute('data-compact', 'true');
   await expect(row).not.toContainText(E2E_EXPAND_PHRASE);
   await expect(row.getByTestId('mover-short-text')).toHaveText('Scheduled catalyst in the coming week');
 
   await row.click();
-  await expect(row).toHaveAttribute('aria-expanded', 'true');
-  await expect(row.getByTestId('mover-long-text')).toContainText(E2E_EXPAND_PHRASE);
+  await expect(row).toHaveAttribute('aria-selected', 'true');
+  await expect(row).not.toContainText(E2E_EXPAND_PHRASE);
+  await expect(panel.getByTestId('mover-long-text')).toHaveCount(0);
 
   await row.press('Enter');
-  await expect(row).toHaveAttribute('aria-expanded', 'false');
-  await expect(row).not.toContainText(E2E_EXPAND_PHRASE);
-
+  await expect(row).toHaveAttribute('aria-selected', 'true');
   await row.press(' ');
-  await expect(row).toHaveAttribute('aria-expanded', 'true');
-  await expect(row.getByTestId('mover-long-text')).toContainText(E2E_EXPAND_PHRASE);
+  await expect(row).toHaveAttribute('aria-selected', 'true');
+  await expect(panel.getByTestId('mover-long-text')).toHaveCount(0);
 });
 
 test('event feed cards expand and collapse from the keyboard', async ({ page }) => {

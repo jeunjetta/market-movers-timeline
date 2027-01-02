@@ -1,7 +1,7 @@
 /**
  * Multi-ticker price service behind `GET /api/market/prices`.
  *
- * - Routes each curated ticker to its `PriceProvider` (Coinbase / Yahoo, FRED fallback for `^TNX`).
+ * - Routes each curated ticker to its `PriceProvider` (Coinbase / Yahoo / Hyperliquid, FRED fallback for `^TNX`).
  * - In-memory cache keyed by `ticker|interval|fromBucket|toBucket` with single-flight de-duplication.
  * - TTL: 5 min crypto; 15 min intraday equities during US market hours; 6 h otherwise and for daily bars.
  * - Stale-on-error: if every upstream fails, a cached copy up to 24 h old is served with `stale: true`.
@@ -24,6 +24,7 @@ import {
   type PriceBars,
   type PriceProvider,
 } from './price-providers.js';
+import { canonicalTickerSymbol } from '../src/lib/chart-ticker.js';
 import {
   definitionForPublicEventTicker,
   parseTickerList,
@@ -659,7 +660,7 @@ function resolveRequestedTickers(
   const unknown: string[] = [];
   const seen = new Set(tickers.map((item) => item.ticker));
   for (const symbol of parsed.unknown) {
-    const def = eventTickers.has(symbol.trim().toUpperCase())
+    const def = eventTickers.has(canonicalTickerSymbol(symbol))
       ? definitionForPublicEventTicker(symbol)
       : undefined;
     if (!def) {

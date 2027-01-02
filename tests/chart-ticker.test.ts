@@ -42,6 +42,8 @@ describe('chart ticker resolution', () => {
     assert.equal(tickerFromSearchQuery('BZ=F'), 'BZ=F');
     assert.equal(tickerFromSearchQuery(' bz=f '), 'BZ=F');
     assert.equal(tickerFromSearchQuery('CL=F'), 'CL=F');
+    assert.equal(tickerFromSearchQuery('xyz:CL'), 'xyz:CL');
+    assert.equal(tickerFromSearchQuery(' XYZ:CL '), 'xyz:CL');
   });
 
   it('charts a Filters Asset-list ticker such as COIN from the whole search query', () => {

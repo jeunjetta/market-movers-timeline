@@ -6,6 +6,7 @@ import {
   createCoinbaseProvider,
   createDefaultProviders,
   createFredProvider,
+  createHyperliquidProvider,
   createYahooProvider,
   downsampleToBuckets,
   parseFredCsv,
@@ -75,7 +76,7 @@ function recordingFetch(handler: (url: URL) => Response | Promise<Response>) {
 class MockProvider implements PriceProvider {
   calls: PriceFetchRequest[] = [];
   constructor(
-    readonly id: 'coinbase' | 'yahoo' | 'fred',
+    readonly id: 'coinbase' | 'yahoo' | 'fred' | 'hyperliquid',
     public impl: (req: PriceFetchRequest) => Promise<PriceBars>
   ) {}
   describe(req: PriceFetchRequest) {
@@ -91,7 +92,7 @@ const NOW = Date.parse('2026-12-12T18:00:00Z');
 
 describe('ticker registry', () => {
   it('lists the curated starter tickers with expected metadata', () => {
-    assert.equal(TICKER_REGISTRY.length, 17);
+    assert.equal(TICKER_REGISTRY.length, 18);
     const tickers = listTickers();
     assert.deepEqual(
       tickers.map((t) => t.ticker),
@@ -113,6 +114,7 @@ describe('ticker registry', () => {
         '^VIX',
         'BZ=F',
         'CL=F',
+        'xyz:CL',
       ]
     );
     const tnx = tickers.find((t) => t.ticker === '^TNX')!;
@@ -137,6 +139,14 @@ describe('ticker registry', () => {
     assert.equal(wti.provider, 'yahoo');
     assert.equal(wti.session, 'futures-24x5');
     assert.equal(def('CL=F').providerSymbol, 'CL=F');
+    const wtiPerp = tickers.find((t) => t.ticker === 'xyz:CL')!;
+    assert.equal(wtiPerp.label, 'WTI perpetual (xyz:CL)');
+    assert.equal(wtiPerp.provider, 'hyperliquid');
+    assert.equal(wtiPerp.session, '24x7');
+    assert.equal(wtiPerp.unit, 'usd');
+    assert.equal(def('xyz:CL').providerSymbol, 'xyz:CL');
+    assert.equal(def('XYZ:CL').ticker, 'xyz:CL');
+    assert.equal(def(' xyz:cl ').ticker, 'xyz:CL');
   });
 
   it('parses ticker lists against the allowlist', () => {
@@ -153,6 +163,12 @@ describe('ticker registry', () => {
       ['BZ=F', 'CL=F']
     );
     assert.deepEqual(futures.unknown, []);
+    const hip3 = parseTickerList(' xyz:CL, XYZ:CL, xyz:GOLD ');
+    assert.deepEqual(
+      hip3.tickers.map((t) => t.ticker),
+      ['xyz:CL']
+    );
+    assert.deepEqual(hip3.unknown, ['xyz:GOLD']);
   });
 
   it('accepts Yahoo futures symbols on public events and rejects unsafe = tickers', () => {
@@ -173,6 +189,29 @@ describe('ticker registry', () => {
       'BZ==F',
       '../BZ=F',
       'BZ=F%00',
+    ]) {
+      assert.equal(definitionForPublicEventTicker(bad), undefined, bad);
+    }
+  });
+
+  it('accepts HIP-3 dex:COIN symbols on public events and rejects unsafe colon tickers', () => {
+    const gold = definitionForPublicEventTicker(' XYZ:GOLD ');
+    assert.ok(gold);
+    assert.equal(gold.ticker, 'xyz:GOLD');
+    assert.equal(gold.provider, 'hyperliquid');
+    assert.equal(gold.providerSymbol, 'xyz:GOLD');
+    assert.equal(gold.session, '24x7');
+    assert.equal(definitionForPublicEventTicker('xyz:CL')?.label, 'WTI perpetual (xyz:CL)');
+    for (const bad of [
+      'xyz:CL;DROP',
+      'xyz:',
+      ':CL',
+      'xyz:CL/../SPY',
+      'xyz:CL?x=1',
+      'xyz::CL',
+      '../xyz:CL',
+      'xyz:CL%00',
+      'xyz:CL:EXTRA',
     ]) {
       assert.equal(definitionForPublicEventTicker(bad), undefined, bad);
     }
@@ -405,7 +444,149 @@ describe('price providers', () => {
   });
 
   it('creates default providers for every provider id', () => {
-    assert.deepEqual(Object.keys(createDefaultProviders()).sort(), ['coinbase', 'fred', 'yahoo']);
+    assert.deepEqual(Object.keys(createDefaultProviders()).sort(), [
+      'coinbase',
+      'fred',
+      'hyperliquid',
+      'yahoo',
+    ]);
+  });
+
+  it('Hyperliquid: POSTs candleSnapshot for xyz:CL and maps close plus volume', async () => {
+    const bodies: unknown[] = [];
+    const fetchImpl: FetchLike = async (url, init) => {
+      assert.equal(url, 'https://api.hyperliquid.xyz/info');
+      assert.equal(init?.method, 'POST');
+      assert.equal((init?.headers as Record<string, string>)['Content-Type'], 'application/json');
+      bodies.push(JSON.parse(String(init?.body)));
+      return json([
+        {
+          t: 200_000,
+          T: 286_399_999,
+          s: 'xyz:CL',
+          i: '1d',
+          o: '78.5',
+          c: '77.3',
+          h: '78.7',
+          l: '76.2',
+          v: '627568.39',
+          n: 12,
+        },
+        {
+          t: 100_000,
+          T: 186_399_999,
+          s: 'xyz:CL',
+          i: '1d',
+          o: '77.0',
+          c: '78.5',
+          h: '79.0',
+          l: '76.8',
+          v: '1000',
+          n: 8,
+        },
+        { t: 150_000, c: null, v: '1' },
+        { t: 160_000, c: 'NaN' },
+        'garbage',
+      ]);
+    };
+    const p = createHyperliquidProvider({ fetchImpl });
+    const bars = await p.fetchBars({
+      symbol: 'xyz:CL',
+      fromMs: 50_000,
+      toMs: 250_000,
+      interval: '1d',
+    });
+    assert.deepEqual(bodies, [
+      {
+        type: 'candleSnapshot',
+        req: { coin: 'xyz:CL', interval: '1d', startTime: 50_000, endTime: 250_000 },
+      },
+    ]);
+    assert.deepEqual(bars, { t: [100_000, 200_000], c: [78.5, 77.3], v: [1000, 627568.39] });
+    assert.equal(
+      p.describe({ symbol: 'xyz:CL', fromMs: 0, toMs: 1, interval: '1h' }),
+      'Hyperliquid xyz:CL 1h candles'
+    );
+  });
+
+  it('Hyperliquid: uppercase XYZ:CL still posts the coin as xyz:CL', async () => {
+    const fetchImpl: FetchLike = async (_url, init) => {
+      const body = JSON.parse(String(init?.body)) as { req: { coin: string } };
+      assert.equal(body.req.coin, 'xyz:CL');
+      return json([{ t: 100_000, c: '80.1', v: '12' }]);
+    };
+    const bars = await createHyperliquidProvider({ fetchImpl }).fetchBars({
+      symbol: 'XYZ:CL',
+      fromMs: 0,
+      toMs: 200_000,
+      interval: '1d',
+    });
+    assert.deepEqual(bars, { t: [100_000], c: [80.1], v: [12] });
+  });
+
+  it('Hyperliquid: hourly requests use interval 1h and omit volume when absent', async () => {
+    const fetchImpl: FetchLike = async (_url, init) => {
+      const body = JSON.parse(String(init?.body)) as { req: { interval: string; coin: string } };
+      assert.equal(body.req.interval, '1h');
+      assert.equal(body.req.coin, 'xyz:CL');
+      return json([{ t: 3_600_000, c: '80.1' }]);
+    };
+    const bars = await createHyperliquidProvider({ fetchImpl }).fetchBars({
+      symbol: 'xyz:CL',
+      fromMs: 0,
+      toMs: 7_200_000,
+      interval: '1h',
+    });
+    assert.deepEqual(bars, { t: [3_600_000], c: [80.1] });
+  });
+
+  it('Hyperliquid: 6h requests fetch 1h bars and bucket them', async () => {
+    const fetchImpl: FetchLike = async (_url, init) => {
+      const body = JSON.parse(String(init?.body)) as { req: { interval: string } };
+      assert.equal(body.req.interval, '1h');
+      return json([
+        { t: 0, c: '1', v: '10' },
+        { t: H, c: '2', v: '15' },
+        { t: 7 * H, c: '3', v: '7' },
+      ]);
+    };
+    const bars = await createHyperliquidProvider({ fetchImpl }).fetchBars({
+      symbol: 'xyz:CL',
+      fromMs: 0,
+      toMs: D,
+      interval: '6h',
+    });
+    assert.deepEqual(bars, { t: [H, 7 * H], c: [2, 3], v: [25, 7] });
+  });
+
+  it('Hyperliquid: maps 429, 5xx, HTML, bad JSON, null body and network failures to typed errors', async () => {
+    const req = { symbol: 'xyz:CL', fromMs: 0, toMs: D, interval: '1h' as const };
+    const cases: [() => Response | Promise<Response>, string][] = [
+      [() => new Response('slow down', { status: 429 }), 'rate_limited'],
+      [() => new Response('null', { status: 500 }), 'upstream_error'],
+      [() => new Response('oops', { status: 503 }), 'upstream_error'],
+      [
+        () =>
+          new Response('<!doctype html><html>blocked</html>', {
+            status: 200,
+            headers: { 'content-type': 'text/html' },
+          }),
+        'html_challenge',
+      ],
+      [() => new Response('{not json', { status: 200 }), 'invalid_response'],
+      [() => json(null), 'invalid_response'],
+      [() => json({ error: 'bad' }), 'invalid_response'],
+      [() => Promise.reject(new Error('ECONNRESET')), 'network_error'],
+    ];
+    for (const [respond, code] of cases) {
+      const p = createHyperliquidProvider({ fetchImpl: async () => respond() });
+      await assert.rejects(p.fetchBars(req), (err: unknown) => {
+        assert.ok(err instanceof PriceProviderError);
+        assert.equal(err.code, code);
+        assert.equal(err.provider, 'hyperliquid');
+        return true;
+      });
+    }
   });
 });
 
@@ -650,10 +831,29 @@ describe('interval, TTL and query helpers', () => {
     const gold = parsePricesQuery(new URLSearchParams('tickers=GC=F'), NOW, new Set(['GC=F']));
     assert.ok(gold.ok);
     assert.equal(gold.query.tickers[0]?.session, 'futures-24x5');
+    const wtiPerp = q('tickers=xyz:CL');
+    assert.ok(wtiPerp.ok);
+    assert.equal(wtiPerp.query.tickers[0]?.ticker, 'xyz:CL');
+    assert.equal(wtiPerp.query.tickers[0]?.provider, 'hyperliquid');
+    const encodedHip3 = parsePricesQuery(new URLSearchParams('tickers=xyz%3ACL'), NOW);
+    assert.ok(encodedHip3.ok);
+    assert.equal(encodedHip3.query.tickers[0]?.ticker, 'xyz:CL');
+    const mixedHip3 = q('tickers=XYZ:CL');
+    assert.ok(mixedHip3.ok);
+    assert.equal(mixedHip3.query.tickers[0]?.ticker, 'xyz:CL');
+    const eventGold = parsePricesQuery(
+      new URLSearchParams('tickers=xyz:GOLD'),
+      NOW,
+      new Set(['xyz:GOLD'])
+    );
+    assert.ok(eventGold.ok);
+    assert.equal(eventGold.query.tickers[0]?.provider, 'hyperliquid');
     for (const bad of [
       'tickers=AAPL',
       'tickers=BZ=FF',
       'tickers=BZ=F;DROP',
+      'tickers=xyz:GOLD',
+      'tickers=xyz:CL;DROP',
       'tickers=',
       '',
       'tickers=SPY&interval=5m',

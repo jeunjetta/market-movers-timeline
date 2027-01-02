@@ -22,7 +22,7 @@ const def = (ticker: string) => {
 };
 
 function provider(
-  id: 'coinbase' | 'yahoo' | 'fred',
+  id: 'coinbase' | 'yahoo' | 'fred' | 'hyperliquid',
   impl: (req: PriceFetchRequest) => Promise<PriceBars>
 ): PriceProvider & { calls: PriceFetchRequest[] } {
   const calls: PriceFetchRequest[] = [];
@@ -107,6 +107,7 @@ describe('storeCoversWindow', () => {
     assert.equal(storeGapToleranceMs(btc, '1h'), 3 * H);
     assert.equal(storeGapToleranceMs(spy, '1h'), 5 * D);
     assert.equal(storeGapToleranceMs(def('BZ=F'), '1h'), 5 * D);
+    assert.equal(storeGapToleranceMs(def('xyz:CL'), '1h'), 3 * H);
   });
 });
 

@@ -123,7 +123,7 @@ CREATE TABLE IF NOT EXISTS price_bars (
   ts_ms         BIGINT NOT NULL,        -- Bar open timestamp (Unix ms)
   close         DOUBLE NOT NULL,
   volume        DOUBLE,                 -- Optional candle volume; null when the feed omitted it
-  source        VARCHAR NOT NULL,       -- 'coinbase', 'yahoo', 'fred', 'sheet'
+  source        VARCHAR NOT NULL,       -- 'coinbase', 'yahoo', 'fred', 'hyperliquid', 'sheet'
   fetched_at    BIGINT NOT NULL,        -- When the bar was fetched (Unix ms)
   PRIMARY KEY (ticker, "interval", ts_ms)
 );

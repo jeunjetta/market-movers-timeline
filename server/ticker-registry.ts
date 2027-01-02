@@ -13,6 +13,7 @@ import type {
   TickerSession,
   TickerUnit,
 } from '../src/types/price-series.js';
+import { canonicalTickerSymbol, isHip3Ticker } from '../src/lib/chart-ticker.js';
 
 export interface TickerDefinition {
   ticker: string;
@@ -71,6 +72,20 @@ function yahooFutures(ticker: string, label: string): TickerDefinition {
   };
 }
 
+function hyperliquidHip3(ticker: string, label: string): TickerDefinition {
+  return {
+    ticker,
+    label,
+    assetClass: 'macro',
+    provider: 'hyperliquid',
+    providerSymbol: ticker,
+    session: '24x7',
+    unit: 'usd',
+    normalize: 'percent',
+    axis: 'primary',
+  };
+}
+
 export const TICKER_REGISTRY: readonly TickerDefinition[] = Object.freeze([
   crypto('BTC-USD', 'Bitcoin'),
   crypto('ETH-USD', 'Ethereum'),
@@ -121,27 +136,34 @@ export const TICKER_REGISTRY: readonly TickerDefinition[] = Object.freeze([
   },
   yahooFutures('BZ=F', 'Brent crude futures'),
   yahooFutures('CL=F', 'WTI crude futures'),
+  hyperliquidHip3('xyz:CL', 'WTI perpetual (xyz:CL)'),
 ]);
 
 const BY_TICKER = new Map(TICKER_REGISTRY.map((d) => [d.ticker, d]));
 
 /** Look up a curated ticker (case-insensitive, surrounding whitespace ignored). */
 export function getTickerDefinition(ticker: string): TickerDefinition | undefined {
-  return BY_TICKER.get(ticker.trim().toUpperCase());
+  return BY_TICKER.get(canonicalTickerSymbol(ticker));
 }
 
 /** Yahoo continuous futures (`BZ=F`) plus the existing cash / index / pair charset. */
 const EVENT_TICKER_RE = /^(?:\^[A-Z0-9]{1,10}|[A-Z0-9]{1,10}=F|[A-Z0-9][A-Z0-9.-]{0,14})$/;
+/** HIP-3 builder-deployed perps (`xyz:CL`) after canonicalisation. */
+const HIP3_EVENT_TICKER_RE = /^[a-z0-9]{1,16}:[A-Z0-9]{1,16}$/;
 
 /**
  * Price definition for a ticker that already appears on a public event.
  * Curated symbols keep their registry row. Other public event tickers use
- * Yahoo, or Coinbase when the symbol is a `-USD` pair.
+ * Yahoo, Coinbase when the symbol is a `-USD` pair, or Hyperliquid for HIP-3
+ * `dex:COIN` names.
  */
 export function definitionForPublicEventTicker(ticker: string): TickerDefinition | undefined {
-  const symbol = ticker.trim().toUpperCase();
+  const symbol = canonicalTickerSymbol(ticker);
   const known = BY_TICKER.get(symbol);
   if (known) return known;
+  if (isHip3Ticker(symbol) && HIP3_EVENT_TICKER_RE.test(symbol)) {
+    return hyperliquidHip3(symbol, symbol);
+  }
   if (!EVENT_TICKER_RE.test(symbol)) return undefined;
   if (symbol.endsWith('-USD')) return crypto(symbol, symbol);
   if (symbol.endsWith('=F')) return yahooFutures(symbol, symbol);

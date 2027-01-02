@@ -62,8 +62,44 @@ export function storyHappened(event: StoryReadingEvent): string {
   return sentence;
 }
 
-const TITLE_ABBREVIATIONS = new Set(['sen', 'sens', 'rep', 'reps', 'gov', 'dr', 'mr', 'mrs', 'ms', 'st']);
-const TIME_ABBREVIATIONS = new Set(['am', 'pm']);
+const SENTENCE_ABBREVIATIONS = new Set([
+  'sen',
+  'sens',
+  'rep',
+  'reps',
+  'gov',
+  'dr',
+  'mr',
+  'mrs',
+  'ms',
+  'st',
+  'am',
+  'pm',
+  'jan',
+  'feb',
+  'mar',
+  'apr',
+  'may',
+  'jun',
+  'jul',
+  'aug',
+  'sep',
+  'sept',
+  'oct',
+  'nov',
+  'dec',
+  'us',
+  'uk',
+  'inc',
+  'corp',
+  'co',
+  'ltd',
+  'vs',
+  'eg',
+  'ie',
+  'no',
+  'est',
+]);
 const MONTH_ABBREVIATIONS = new Set([
   'jan',
   'feb',
@@ -79,59 +115,74 @@ const MONTH_ABBREVIATIONS = new Set([
   'nov',
   'dec',
 ]);
-const OTHER_ABBREVIATIONS = new Set(['us', 'uk', 'inc', 'corp', 'co', 'ltd', 'vs', 'eg', 'ie', 'no']);
-const CONTINUE_ABBREVIATIONS = new Set(['vs', 'eg', 'ie', 'no']);
 
-/** First sentence, keeping abbreviations, initials, decimals, and clock times intact. */
+/**
+ * First sentence. A period ends the sentence only outside (), [], and quotes,
+ * when the next word starts with an uppercase letter or a digit, brackets are
+ * balanced, and the token before the period is not a known abbreviation.
+ * With no safe split, the full text is returned.
+ */
 function firstSentence(text: string): string {
   const trimmed = text.trim();
   if (!trimmed) return '';
-  const segmenter = new Intl.Segmenter('en', { granularity: 'sentence' });
-  const parts = [...segmenter.segment(trimmed)].map((part) => part.segment);
-  let sentence = '';
-  for (let index = 0; index < parts.length; index += 1) {
-    sentence += parts[index];
-    const next = parts[index + 1];
-    if (!next || !continuesPastAbbreviation(sentence, next)) break;
+  let paren = 0;
+  let square = 0;
+  let quote: '"' | "'" | '“' | '‘' | null = null;
+  for (let index = 0; index < trimmed.length; index += 1) {
+    const char = trimmed[index] ?? '';
+    const next = trimmed[index + 1] ?? '';
+    const prev = index > 0 ? (trimmed[index - 1] ?? '') : '';
+    if (quote) {
+      if (closesQuote(quote, char, next)) quote = null;
+      continue;
+    }
+    const opened = opensQuote(char, prev);
+    if (opened) {
+      quote = opened;
+      continue;
+    }
+    if (char === '(') paren += 1;
+    else if (char === ')' && paren > 0) paren -= 1;
+    else if (char === '[') square += 1;
+    else if (char === ']' && square > 0) square -= 1;
+    if (char !== '.' && char !== '!' && char !== '?') continue;
+    if (paren !== 0 || square !== 0) continue;
+    const rest = trimmed.slice(index + 1);
+    if (char === '.' && continuesPastAbbreviation(trimmed.slice(0, index + 1), rest)) continue;
+    if (rest.length === 0) return trimmed;
+    if (/^\s+[A-Z0-9]/.test(rest)) return trimmed.slice(0, index + 1).trim();
   }
-  return sentence.trim();
+  return trimmed;
 }
 
-function continuesPastAbbreviation(current: string, next: string): boolean {
+function opensQuote(char: string, prev: string): '"' | "'" | '“' | '‘' | null {
+  if (char === '"' || char === '“' || char === '‘') return char;
+  if (char === "'" && (prev === '' || /\s/.test(prev) || prev === '(' || prev === '[')) return "'";
+  return null;
+}
+
+function closesQuote(quote: '"' | "'" | '“' | '‘', char: string, next: string): boolean {
+  if (quote === '"') return char === '"';
+  if (quote === '“') return char === '”' || char === '"';
+  if (quote === '‘') return char === '’' || char === "'";
+  return char === "'" && (next === '' || /[\s).,;:!?]/.test(next));
+}
+
+function continuesPastAbbreviation(current: string, rest: string): boolean {
   const abbreviation = trailingAbbreviation(current);
   if (!abbreviation) return false;
-  if (abbreviation === 'initial' || TITLE_ABBREVIATIONS.has(abbreviation) || CONTINUE_ABBREVIATIONS.has(abbreviation)) {
-    return true;
-  }
-  if (MONTH_ABBREVIATIONS.has(abbreviation) && /^\d/.test(next.trim())) return true;
-  if (TIME_ABBREVIATIONS.has(abbreviation) && /^(ET|EST|EDT|UTC|GMT)\b/.test(next.trim())) return true;
-  return !startsNewSentence(next);
-}
-
-function startsNewSentence(next: string): boolean {
-  const trimmed = next.trim();
-  if (!trimmed) return false;
-  const firstWord = trimmed.split(/\s+/, 1)[0] ?? '';
-  if (trailingAbbreviation(firstWord)) return false;
-  return /^[A-Z][a-z]/.test(trimmed);
+  if (MONTH_ABBREVIATIONS.has(abbreviation) && /^\s+[A-Z]/.test(rest)) return false;
+  return true;
 }
 
 function trailingAbbreviation(text: string): string | null {
   const trimmed = text.trim();
   if (!trimmed.endsWith('.')) return null;
-  if (/(?:^|[^A-Za-z])[A-Z]\.$/.test(trimmed)) return 'initial';
+  if (/(?:^|[^A-Za-z0-9])[A-Za-z]\.$/.test(trimmed)) return 'initial';
   const match = /([A-Za-z](?:\.?[A-Za-z])*)\.$/.exec(trimmed);
   if (!match?.[1]) return null;
   const key = match[1].replace(/\./g, '').toLowerCase();
-  if (
-    TITLE_ABBREVIATIONS.has(key) ||
-    TIME_ABBREVIATIONS.has(key) ||
-    MONTH_ABBREVIATIONS.has(key) ||
-    OTHER_ABBREVIATIONS.has(key)
-  ) {
-    return key;
-  }
-  return null;
+  return SENTENCE_ABBREVIATIONS.has(key) ? key : null;
 }
 
 function movePhrase(moves: readonly StoryReadingMove[] | undefined): string {

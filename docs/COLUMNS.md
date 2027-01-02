@@ -83,6 +83,21 @@ One catalyst, claim, or market-moving event. Timeline events come from this tabl
 
 Plus staging and the six audit columns.
 
+### Event title rule (Karin, 2 Jan 2027)
+
+The event title is `movers.short_text`. For a past forecast (`is_forecast` true and `start_at` already passed), the site shows the latest live `verified.short_text` instead, so the rule applies to that field too.
+
+Write the title as a plain, specific sentence: **source + who did what (plain words) + what moved**. Name the real trigger, such as the report, post, speech or filing.
+
+- No headline shorthand, for example "weighs", "eyes", "mulls", "hawkish", "slams", "soars on", "green light", "rout", "wipeout", "blowout" or "blockbuster".
+- Bad: "Trump weighs Iran strikes, oil jumps"
+- OK: "Trump considering Iran strikes, oil jumps and Bitcoin slides"
+- Best: "New York Post reports Trump considering Iran strikes, oil jumps and Bitcoin slides"
+- Bad: "Fed hawkish, yields up"
+- Best: "Powell says at Fed press conference rates stay high longer, Treasury yields rise and Nasdaq falls"
+
+Only name a source that the row's `long_text` or its sources support. Keep the title within 80 characters; if the best form does not fit, drop filler words but keep the source, who did what, and what moved. This rule takes precedence over keeping `short_text` near-verbatim to the source. When rewriting an existing title, append the old title to `staging_note`.
+
 ---
 
 ## `price_move`

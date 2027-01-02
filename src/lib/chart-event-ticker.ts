@@ -3,7 +3,7 @@
  * Events with no ticker leave the current chart alone.
  */
 
-import { DEFAULT_CHART_TICKER } from './chart-ticker';
+import { DEFAULT_CHART_TICKER, tickerHasPriceSource } from './chart-ticker';
 import { normalizeChartTicker } from './chart-catalyst';
 
 export interface ChartEventTickerSource {
@@ -19,8 +19,9 @@ export function tickerFromEvent(event: ChartEventTickerSource | null | undefined
     const ticker = normalizeChartTicker(raw);
     if (!tickers.includes(ticker)) tickers.push(ticker);
   }
-  if (tickers.length === 0) return null;
-  return tickers.find((ticker) => ticker !== DEFAULT_CHART_TICKER) ?? tickers[0] ?? null;
+  const sourced = tickers.filter((ticker) => tickerHasPriceSource(ticker));
+  if (sourced.length === 0) return null;
+  return sourced.find((ticker) => ticker !== DEFAULT_CHART_TICKER) ?? sourced[0] ?? null;
 }
 
 /** Overlay BTC when the followed event is priced in another asset. */
@@ -56,8 +57,9 @@ export function btcOverlayDefaultOn(
 export function heldChartTicker(
   followsSelection: boolean,
   eventTicker: string | null,
-  previousTicker: string | null
+  previousTicker: string | null,
+  clearHeld = false
 ): string | null {
-  if (!followsSelection) return null;
+  if (!followsSelection || clearHeld) return null;
   return eventTicker ?? previousTicker;
 }

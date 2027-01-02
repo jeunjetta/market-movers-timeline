@@ -62,6 +62,7 @@ import {
   resolveChartTicker,
 } from './lib/chart-ticker';
 import { btcOverlayDefaultOn, btcOverlayToggleVisible, heldChartTicker, tickerFromEvent } from './lib/chart-event-ticker';
+import { primaryTickerForEvents } from './lib/chart-group-tickers';
 import { ledUpToEvents as linkedCausesOf } from './lib/chart-led-up-to';
 import { chartEventsForPlot } from './lib/chart-plotted-events';
 import {
@@ -601,19 +602,32 @@ export default function App() {
     return [...tickers];
   }, [dataset]);
   const selectedEventTicker = useMemo(() => {
-    if (!chartFollowsSelection || !selectedEventId || !dataset) return null;
+    if (!chartFollowsSelection || !dataset) return null;
+    if (selectedGroupId) {
+      const group = dataset.eventGroups?.find((item) => item.id === selectedGroupId);
+      const members = new Set(group?.memberIds ?? []);
+      return primaryTickerForEvents(dataset.events.filter((event) => members.has(event.id)));
+    }
+    if (selectedDate) {
+      return primaryTickerForEvents(
+        dataset.events.filter((event) => eventEasternDate(event) === selectedDate)
+      );
+    }
+    if (!selectedEventId) return null;
     return tickerFromEvent(dataset.events.find((event) => event.id === selectedEventId));
-  }, [chartFollowsSelection, selectedEventId, dataset]);
+  }, [chartFollowsSelection, selectedEventId, selectedDate, selectedGroupId, dataset]);
   const [heldEventTicker, setHeldEventTicker] = useState<string | null>(null);
+  const clearHeldTicker = Boolean((selectedDate || selectedGroupId) && !selectedEventTicker);
   useEffect(() => {
     setHeldEventTicker((previous) =>
-      heldChartTicker(chartFollowsSelection, selectedEventTicker, previous)
+      heldChartTicker(chartFollowsSelection, selectedEventTicker, previous, clearHeldTicker)
     );
-  }, [chartFollowsSelection, selectedEventTicker]);
+  }, [chartFollowsSelection, selectedEventTicker, clearHeldTicker]);
   const followedEventTicker = heldChartTicker(
     chartFollowsSelection,
     selectedEventTicker,
-    heldEventTicker
+    heldEventTicker,
+    clearHeldTicker
   );
   const chartTicker = useMemo(
     () =>

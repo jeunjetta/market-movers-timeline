@@ -202,11 +202,24 @@ describe('multi-ticker price API', () => {
     assert.equal(body.series[1]!.normalize, 'percent');
   });
 
+  it('skips tickers with no price source and still returns the rest', async () => {
+    const res = await fetch(base + '/api/market/prices?tickers=BTC-USD,XYZ:CL,DOGE-USD&interval=1d');
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as MarketPricesResponse & { skipped?: string[] };
+    assert.deepEqual(
+      body.series.map((series) => series.ticker),
+      ['BTC-USD', 'xyz:CL']
+    );
+    assert.deepEqual(body.skipped, ['DOGE-USD']);
+    assert.deepEqual(body.errors, []);
+    assert.equal(hyperliquid.calls.at(-1)?.symbol, 'xyz:CL');
+  });
+
   it('rejects unknown tickers, empty lists and invalid ranges with HTTP 400', async () => {
     for (const q of [
       'tickers=AAPL',
       'tickers=xyz:GOLD',
-      'tickers=BTC-USD,DOGE-USD',
+      'tickers=DOGE-USD',
       'tickers=',
       'tickers=SPY&from=2026-12-10&to=2026-12-01',
       'tickers=SPY&from=not-a-date',

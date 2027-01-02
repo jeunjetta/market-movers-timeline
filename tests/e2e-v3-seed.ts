@@ -181,6 +181,27 @@ function fixtureMovers(): FixtureMover[] {
       bar: true,
     },
     {
+      id: 'm-fcx',
+      start: hoursFromClockIso(-84),
+      title: 'Freeport copper print',
+      impact: 'high',
+      bar: true,
+    },
+    {
+      id: 'm-geo-eth',
+      start: hoursFromClockIso(-72),
+      title: 'Ether geopolitics print',
+      impact: 'high',
+      bar: true,
+    },
+    {
+      id: 'm-geo-oil',
+      start: hoursFromClockIso(-60),
+      title: 'Tanker ban oil print',
+      impact: 'high',
+      bar: true,
+    },
+    {
       id: 'm-mu',
       start: hoursFromClockIso(-48),
       title: 'Micron (MU) fiscal print',
@@ -442,10 +463,16 @@ export function e2eFixtureTabs(): Record<string, string> {
       `g-edge,Left edge flag group,Story flag beside left-edge cluster markers,correlation,${hoursFromClockIso(-556)},${hoursFromClockIso(-388)},Market Hound,,`,
       `g-memory,Micron and SanDisk memory moves,Two fixture memory tickers,correlation,${hoursFromClockIso(-408)},${hoursFromClockIso(-405)},Market Hound,,`,
       `g-chips,Chip stocks,Larger fixture group that also holds the Micron print,correlation,${hoursFromClockIso(-700)},${hoursFromClockIso(-405)},Market Hound,,`,
+      `g-geo,Politics & Geopolitics,Fixture group with xyz:CL and a ticker that has no price source,correlation,${hoursFromClockIso(-72)},${hoursFromClockIso(-60)},Market Hound,,`,
     ].join('\n'),
     price_move: [
       'id,ticker,start_at,end_at,price_delta_pct,bounce_back,created_by,staging,staging_note',
       `pm-hubg,HUBG,${hoursFromClockIso(-96)},${hoursFromClockIso(-96)},-11.59,no,Market Hound,,`,
+      `pm-fcx,FCX,${hoursFromClockIso(-84)},${hoursFromClockIso(-84)},-4.10,no,Market Hound,,`,
+      `pm-geo-eth,ETH-USD,${hoursFromClockIso(-72)},${hoursFromClockIso(-72)},-2.40,no,Market Hound,,`,
+      `pm-geo-oil-eth,ETH-USD,${hoursFromClockIso(-60)},${hoursFromClockIso(-60)},-1.80,no,Market Hound,,`,
+      `pm-geo-oil-xyz,xyz:CL,${hoursFromClockIso(-60)},${hoursFromClockIso(-60)},1.20,no,Market Hound,,`,
+      `pm-geo-oil-nosource,NO SOURCE,${hoursFromClockIso(-60)},${hoursFromClockIso(-60)},0.40,no,Market Hound,,`,
       `pm-mu,MU,${hoursFromClockIso(-48)},${hoursFromClockIso(-48)},-6.22,no,Market Hound,,`,
       `pm-coin,COIN,${hoursFromClockIso(-30)},${hoursFromClockIso(-30)},4.20,no,Market Hound,,`,
       `pm-pair-hubg,HUBG,${hoursFromClockIso(-408)},${hoursFromClockIso(-408)},-3.10,no,Market Hound,,`,
@@ -475,6 +502,13 @@ export function e2eFixtureTabs(): Record<string, string> {
     links: [
       'id,from_id,from_type,to_id,to_type,type,skew,created_by,staging,staging_note',
       'e-hubg,pm-hubg,price_move,m-hubg,mover,triggered_by,,Market Hound,,',
+      'e-fcx,pm-fcx,price_move,m-fcx,mover,triggered_by,,Market Hound,,',
+      'e-geo-eth-move,pm-geo-eth,price_move,m-geo-eth,mover,triggered_by,,Market Hound,,',
+      'e-geo-oil-eth,pm-geo-oil-eth,price_move,m-geo-oil,mover,triggered_by,,Market Hound,,',
+      'e-geo-oil-xyz,pm-geo-oil-xyz,price_move,m-geo-oil,mover,triggered_by,,Market Hound,,',
+      'e-geo-oil-nosource,pm-geo-oil-nosource,price_move,m-geo-oil,mover,triggered_by,,Market Hound,,',
+      'e-geo-eth,m-geo-eth,mover,g-geo,event_group,member_of,,Market Hound,,',
+      'e-geo-oil,m-geo-oil,mover,g-geo,event_group,member_of,,Market Hound,,',
       'e-mu,pm-mu,price_move,m-mu,mover,triggered_by,,Market Hound,,',
       'e-coin,pm-coin,price_move,m-coin,mover,triggered_by,,Market Hound,,',
       'e-now-move,pm-now,price_move,m-now,mover,triggered_by,,Market Hound,,',
@@ -616,6 +650,8 @@ export async function seedE2eDatabase(file: string): Promise<void> {
     let coinClose = 240;
     let netClose = 90;
     let solClose = 180;
+    let fcxClose = 42;
+    let xyzClose = 71;
     for (let ts = nowMs - 7 * 24 * hourMs; ts <= hourlyEndMs; ts += hourMs) {
       nvdaClose += 0.15;
       ethClose += 2;
@@ -624,9 +660,21 @@ export async function seedE2eDatabase(file: string): Promise<void> {
       // A real percent path, not a flat line next to BTC's dollar scale.
       hubgClose += hubgClose * 0.004 * (Math.sin(ts / hourMs) >= 0 ? 1 : -1);
       coinClose += 0.35;
+      fcxClose += 0.05;
+      xyzClose += 0.08;
       await setup.run(
         `INSERT INTO price_bars (ticker, "interval", ts_ms, close, volume, source, fetched_at)
          VALUES ('NVDA', '1h', ${ts}, ${nvdaClose}, ${200 + (ts / hourMs) % 20}, 'fixture', ${ts})
+         ON CONFLICT DO NOTHING`
+      );
+      await setup.run(
+        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, volume, source, fetched_at)
+         VALUES ('FCX', '1h', ${ts}, ${fcxClose}, ${30 + (ts / hourMs) % 10}, 'fixture', ${ts})
+         ON CONFLICT DO NOTHING`
+      );
+      await setup.run(
+        `INSERT INTO price_bars (ticker, "interval", ts_ms, close, volume, source, fetched_at)
+         VALUES ('xyz:CL', '1h', ${ts}, ${xyzClose}, ${20 + (ts / hourMs) % 10}, 'fixture', ${ts})
          ON CONFLICT DO NOTHING`
       );
       await setup.run(

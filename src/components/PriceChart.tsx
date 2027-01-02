@@ -39,8 +39,10 @@ import { CHROME_PALETTE } from '../lib/chrome-palette';
 import { pushEscapeLayer } from '../lib/escape-layers';
 import {
   DEFAULT_CHART_TICKER,
+  canonicalTickerSymbol,
   chartAriaLabel,
   chartSeriesTitle,
+  tickersWithPriceSource,
 } from '../lib/chart-ticker';
 import { simpleMovingAverage, SMA_200_PERIOD, SMA_50_PERIOD } from '../lib/chart-sma';
 import {
@@ -59,7 +61,7 @@ import {
   eventWindowPrices,
   groupTickerColour,
 } from '../lib/chart-group-tickers';
-import { marketPricesPath } from '../lib/chart-price-request';
+import { marketPricesPath, tickersAfterPriceSkip } from '../lib/chart-price-request';
 import { isDefaultLandingWindow, landingHourlyPricesPath } from '../lib/landing-price-request';
 import type { LightweightPriceLineApi } from '../lib/lightweight-charts-loader';
 
@@ -244,19 +246,24 @@ async function fetchTickersBars(
   interval: '1h' | '1d',
   fromMs: number,
   toMs: number
-): Promise<Record<string, ChartBar[]>> {
+): Promise<{ bars: Record<string, ChartBar[]>; skipped: string[] }> {
   const empty: Record<string, ChartBar[]> = {};
   for (const ticker of tickers) empty[ticker] = [];
-  if (tickers.length === 0 || !(toMs > fromMs)) return empty;
-  const res = await fetch(marketPricesPath(tickers, interval, fromMs, toMs));
-  if (!res.ok) return empty;
+  const requested = tickersWithPriceSource(tickers);
+  const unsourced = tickers.filter((ticker) => !requested.includes(ticker));
+  if (requested.length === 0 || !(toMs > fromMs)) return { bars: empty, skipped: unsourced };
+  const res = await fetch(marketPricesPath(requested, interval, fromMs, toMs));
+  if (!res.ok) return { bars: empty, skipped: unsourced };
   const body = (await res.json()) as MarketPricesResponse;
   const out = { ...empty };
   for (const series of body.series) {
-    if (!tickers.includes(series.ticker)) continue;
-    out[series.ticker] = barsFromColumnar(series.t, series.c, series.v);
+    const match = requested.find(
+      (ticker) => canonicalTickerSymbol(ticker) === canonicalTickerSymbol(series.ticker)
+    );
+    if (!match) continue;
+    out[match] = barsFromColumnar(series.t, series.c, series.v);
   }
-  return out;
+  return { bars: out, skipped: [...unsourced, ...(body.skipped ?? [])] };
 }
 
 async function fetchTickerBars(
@@ -265,8 +272,8 @@ async function fetchTickerBars(
   fromMs: number,
   toMs: number
 ): Promise<ChartBar[]> {
-  const bars = await fetchTickersBars([ticker], interval, fromMs, toMs);
-  return bars[ticker] ?? [];
+  const fetched = await fetchTickersBars([ticker], interval, fromMs, toMs);
+  return fetched.bars[ticker] ?? [];
 }
 
 async function fetchPricesPath(path: string, ticker: string): Promise<ChartBar[]> {
@@ -317,6 +324,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   const volumeSeriesRef = useRef<LightweightSeriesApi | null>(null);
   const carrySeriesRef = useRef<LightweightSeriesApi | null>(null);
   const overlaySeriesRef = useRef<LightweightSeriesApi[]>([]);
+  const seriesKeyRef = useRef('');
   const priceLinesRef = useRef<LightweightPriceLineApi[]>([]);
   const markersRef = useRef<LightweightMarkersApi | null>(null);
   const markerPayloadRef = useRef<readonly Record<string, unknown>[]>([]);
@@ -343,6 +351,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   const [btcDaily, setBtcDaily] = useState<ChartBar[] | null>(null);
   const [groupHourly, setGroupHourly] = useState<Record<string, ChartBar[] | null>>({});
   const [groupDaily, setGroupDaily] = useState<Record<string, ChartBar[] | null>>({});
+  const [skippedTickers, setSkippedTickers] = useState<string[]>([]);
   const [hiddenTickers, setHiddenTickers] = useState<ReadonlySet<string>>(new Set());
   const [tapReadout, setTapReadout] = useState<{
     time: string;
@@ -452,6 +461,9 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     hostRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [focusTimestampMs]);
 
+  const seriesKey = `${ticker}|${groupTickers.join('|')}`;
+  seriesKeyRef.current = seriesKey;
+
   useEffect(() => {
     let cancelled = false;
     setHourly(null);
@@ -485,11 +497,20 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     };
   }, [ticker, windowMinMs, windowMaxMs, nowMs]);
 
-  const groupMode = groupTickers.length >= 2;
-  const extraGroupTickers = useMemo(
-    () => groupTickers.filter((item) => item !== ticker),
-    [groupTickers, ticker]
+  const plottedGroupTickers = useMemo(
+    () => tickersAfterPriceSkip(tickersWithPriceSource(groupTickers), skippedTickers),
+    [groupTickers, skippedTickers]
   );
+  const groupMode = plottedGroupTickers.length >= 2;
+  const extraGroupTickers = useMemo(
+    () => plottedGroupTickers.filter((item) => item !== ticker),
+    [plottedGroupTickers, ticker]
+  );
+  useEffect(() => {
+    setSkippedTickers([]);
+    setGroupHourly({});
+    setGroupDaily({});
+  }, [ticker, groupTickers.join('|')]);
   const overlayWanted = !groupMode && overlayBtc && ticker !== DEFAULT_CHART_TICKER;
   useEffect(() => {
     if (!overlayWanted) {
@@ -555,6 +576,8 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     // Primary hourly and daily finish before any extra ticker is requested.
     if (hourly === null || daily === null) return;
     let cancelled = false;
+    const requestKey = seriesKey;
+    const stillCurrent = () => !cancelled && seriesKeyRef.current === requestKey;
     const pendingHourly: Record<string, ChartBar[] | null> = {};
     const pendingDaily: Record<string, ChartBar[] | null> = {};
     for (const item of extraGroupTickers) {
@@ -567,24 +590,35 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     const hourlyFrom = Math.max(windowMinMs, toMs - MAX_HOURLY_SPAN_MS);
     const dailyFrom = Math.min(windowMinMs - DAY_MS, toMs - SMA_LOOKBACK_MS);
     void fetchTickersBars(extraGroupTickers, '1h', hourlyFrom, toMs)
-      .then(async (groupBars) => {
-        if (cancelled) return;
+      .then(async (groupFetch) => {
+        if (!stillCurrent()) return;
+        if (groupFetch.skipped.length > 0) {
+          setSkippedTickers((previous) => [...new Set([...previous, ...groupFetch.skipped])]);
+        }
+        const groupBars = groupFetch.bars;
         setGroupHourly(groupBars);
-        const missing = extraGroupTickers.filter((item) => (groupBars[item] ?? []).length === 0);
+        const missing = tickersAfterPriceSkip(
+          extraGroupTickers.filter((item) => (groupBars[item] ?? []).length === 0),
+          groupFetch.skipped
+        );
         if (missing.length === 0) {
           const settled: Record<string, ChartBar[]> = {};
           for (const item of extraGroupTickers) settled[item] = [];
           setGroupDaily(settled);
           return;
         }
-        const dailyBars = await fetchTickersBars(missing, '1d', dailyFrom, toMs);
-        if (cancelled) return;
+        const dailyFetch = await fetchTickersBars(missing, '1d', dailyFrom, toMs);
+        if (!stillCurrent()) return;
+        if (dailyFetch.skipped.length > 0) {
+          setSkippedTickers((previous) => [...new Set([...previous, ...dailyFetch.skipped])]);
+        }
+        const dailyBars = dailyFetch.bars;
         const settled: Record<string, ChartBar[]> = {};
         for (const item of extraGroupTickers) settled[item] = dailyBars[item] ?? [];
         setGroupDaily(settled);
       })
       .catch(() => {
-        if (cancelled) return;
+        if (!stillCurrent()) return;
         const empty: Record<string, ChartBar[]> = {};
         for (const item of extraGroupTickers) empty[item] = [];
         setGroupHourly(empty);
@@ -593,7 +627,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [extraGroupTickers.join('|'), windowMinMs, windowMaxMs, hourly, daily]);
+  }, [extraGroupTickers.join('|'), seriesKey, windowMinMs, windowMaxMs, hourly, daily]);
   const showLoading = loadState === 'loading';
   const showEmpty = loadState === 'empty';
   const btcOverlayBars = useMemo(() => {
@@ -1567,7 +1601,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
         data-index-mode={indexed ? 'percent' : dualAxis ? 'dual' : 'price'}
         data-scale-mode={scaleMode}
         data-series-count={String(seriesCount)}
-        data-group-tickers={groupMode ? groupTickers.join(',') : ''}
+        data-group-tickers={groupMode ? plottedGroupTickers.join(',') : ''}
         data-series-colours={
           groupMode
             ? [
@@ -2158,7 +2192,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           role="group"
           aria-label="Chart series"
         >
-          {groupTickers.map((itemTicker) => {
+          {plottedGroupTickers.map((itemTicker) => {
             const hidden = hiddenTickers.has(itemTicker);
             const pending = groupTickerPending(itemTicker);
             const empty = groupTickerEmpty(itemTicker);

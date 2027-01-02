@@ -68,6 +68,7 @@ import {
 } from './public-json-cache.js';
 import { datasetRevisionId, toSummaryDataset } from '../src/lib/graph-summary.js';
 import { defaultChartWindow } from '../src/lib/chart-default-window.js';
+import { canonicalTickerSymbol } from '../src/lib/chart-ticker.js';
 import { readNowMs } from './now.js';
 import type { MarketGraphDataset } from '../src/types/market-graph.js';
 import {
@@ -76,7 +77,6 @@ import {
   type MultiTickerPriceService,
 } from './multi-ticker-price-service.js';
 import { handlePublicSeoRequest, latestPublicLastmod } from './seo-routes.js';
-import { canonicalTickerSymbol } from '../src/lib/chart-ticker.js';
 import { listTickers } from './ticker-registry.js';
 import {
   DuckDbStore,
@@ -848,14 +848,15 @@ export function createApiHandler(
         return true;
       }
       const service = options?.priceService ?? getDefaultPriceService();
-      const { tickers, fromMs, toMs, interval } = parsed.query;
+      const { tickers, skipped, fromMs, toMs, interval } = parsed.query;
       const priceCacheKey = `prices:${parsedUrl.searchParams.toString()}`;
       const cachedPrices = readPreparedJson(priceCacheKey, readNowMs());
       if (cachedPrices) {
         sendPreparedCachedJson(res, 200, cachedPrices, MARKET_PRICES_CACHE_CONTROL, req);
         return true;
       }
-      const body = await service.getMany(tickers, fromMs, toMs, interval);
+      const fetched = await service.getMany(tickers, fromMs, toMs, interval);
+      const body = { ...fetched, skipped };
       if (body.series.length === 0) {
         sendJson(res, 502, body, req);
         return true;

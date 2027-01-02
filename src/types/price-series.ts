@@ -74,4 +74,6 @@ export interface MarketPricesResponse {
   to: string;
   series: PriceSeries[];
   errors: PriceSeriesError[];
+  /** Requested tickers with no price source. The rest of the batch still returns. */
+  skipped?: string[];
 }

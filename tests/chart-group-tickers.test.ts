@@ -162,9 +162,10 @@ describe('groupSeriesColour', () => {
 });
 
 describe('tickersForEvents', () => {
-  it('plots every ticker named by the selected day, with the chart series first', () => {
-    assert.deepEqual(tickersForEvents([events[3]!, events[4]!], 'BTC-USD'), ['BTC-USD', 'HUBG', 'COIN']);
-    assert.deepEqual(tickersForEvents([events[0]!], 'BTC-USD'), []);
+  it('plots only the tickers named by the selected day or group', () => {
+    assert.deepEqual(tickersForEvents([events[3]!, events[4]!]), ['HUBG', 'COIN']);
+    assert.deepEqual(tickersForEvents([events[1]!, events[2]!]), ['ETH-USD', 'SOL-USD']);
+    assert.deepEqual(tickersForEvents([events[0]!]), []);
   });
 });
 

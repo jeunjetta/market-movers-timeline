@@ -828,6 +828,30 @@ describe('interval, TTL and query helpers', () => {
     const wti = q('tickers=cl=f');
     assert.ok(wti.ok);
     assert.equal(wti.query.tickers[0]?.ticker, 'CL=F');
+    const mixed = parsePricesQuery(
+      new URLSearchParams('tickers=BTC-USD,XYZ:CL,DOGE-USD'),
+      NOW,
+      new Set(['xyz:CL'])
+    );
+    assert.ok(mixed.ok);
+    assert.deepEqual(
+      mixed.query.tickers.map((item) => item.ticker),
+      ['BTC-USD', 'xyz:CL']
+    );
+    assert.deepEqual(mixed.query.skipped, ['DOGE-USD']);
+    const mixedLower = parsePricesQuery(
+      new URLSearchParams('tickers=BTC-USD,xyz:CL,doge-usd'),
+      NOW,
+      new Set(['XYZ:CL'])
+    );
+    assert.ok(mixedLower.ok);
+    assert.deepEqual(
+      mixedLower.query.tickers.map((item) => item.ticker),
+      ['BTC-USD', 'xyz:CL']
+    );
+    assert.deepEqual(mixedLower.query.skipped, ['doge-usd']);
+    const onlyUnknown = q('tickers=DOGE-USD');
+    assert.equal(onlyUnknown.ok, false);
     const gold = parsePricesQuery(new URLSearchParams('tickers=GC=F'), NOW, new Set(['GC=F']));
     assert.ok(gold.ok);
     assert.equal(gold.query.tickers[0]?.session, 'futures-24x5');

@@ -27,6 +27,7 @@ import {
   storyLegend,
   type StoryFlag,
 } from '../lib/chart-story-flags';
+import { chartLineCaption, storyFlagPhrase, type StoryPanelReading } from '../lib/story-reading';
 import { ET_ZONE, zoneLabelForRange } from '../lib/et-ticks';
 import {
   loadLightweightCharts,
@@ -166,6 +167,8 @@ export interface PriceChartProps {
   eventWindow?: { startMs: number; endMs?: number | null } | null;
   /** Numbered story flags for the selected price event. Empty hides the flags and legend. */
   storyFlags?: readonly StoryFlag[];
+  /** Plain-language reading for each story flag, keyed by event id. */
+  storyReadings?: Readonly<Record<string, StoryPanelReading>>;
   /** Event whose dot and flag flash after a list click. */
   flashEventId?: string | null;
   /** Double-click or double-tap on the plot returns to the landing window. */
@@ -175,6 +178,8 @@ export interface PriceChartProps {
 }
 
 const NO_STORY_FLAGS: readonly StoryFlag[] = [];
+
+const NO_STORY_READINGS: Readonly<Record<string, StoryPanelReading>> = {};
 
 const NO_GROUP_TICKERS: readonly string[] = [];
 
@@ -297,6 +302,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   groupTickers = NO_GROUP_TICKERS,
   eventWindow = null,
   storyFlags = NO_STORY_FLAGS,
+  storyReadings = NO_STORY_READINGS,
   flashEventId = null,
   onResetView,
   onStoryFlagSelect,
@@ -1960,7 +1966,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
                           data-event-id={flag.eventId}
                           data-story-number={flag.number}
                           data-story-class={flag.classKey}
-                          aria-label={`${flag.number}. ${flag.label}${flag.expected ? ', Expected' : ''}. ${flag.classLabel}`}
+                          aria-label={`${flag.number}. ${storyFlagPhrase(flag.label)}${flag.expected ? ', Expected' : ''}. ${flag.classLabel}`}
                           onClick={() => openStoryFlag(flag.eventId, marker.timeMs)}
                           className={`pointer-events-auto absolute z-30 flex h-11 w-11 items-start justify-center ${
                             flashEventId === flag.eventId ? 'story-flash' : ''
@@ -2020,14 +2026,14 @@ export const PriceChart: React.FC<PriceChartProps> = ({
                                 data-event-id={flag.eventId}
                                 data-story-number={flag.number}
                                 data-story-class={flag.classKey}
-                                aria-label={`${flag.number}. ${flag.label}${flag.expected ? ', Expected' : ''}. ${flag.classLabel}`}
+                                aria-label={`${flag.number}. ${storyFlagPhrase(flag.label)}${flag.expected ? ', Expected' : ''}. ${flag.classLabel}`}
                                 className="flex min-h-11 w-full items-start rounded px-2 py-1 text-left text-[11px] text-ink"
                                 onClick={() => openStoryFlag(flag.eventId, marker.timeMs)}
                               >
                                 <span className="mr-1 font-semibold tabular-nums" style={{ color: flag.colour }}>
                                   {flag.number}
                                 </span>
-                                {flag.label}
+                                {storyFlagPhrase(flag.label)}
                               </button>
                             ))}
                           </div>
@@ -2079,7 +2085,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
                   <span className="font-semibold tabular-nums" style={{ color: flag.colour }}>
                     {flag.number}
                   </span>{' '}
-                  {flag.label}
+                  {storyFlagPhrase(flag.label)}
                 </button>
               );
             })
@@ -2230,6 +2236,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           storyFlags.find((flag) => flag.eventId === openStoryId) ??
           (openedStoryRef.current?.eventId === openStoryId ? openedStoryRef.current : null);
         if (!openStory) return null;
+        const reading = storyReadings[openStory.eventId];
         return (
           <div
             role="dialog"
@@ -2241,15 +2248,42 @@ export const PriceChart: React.FC<PriceChartProps> = ({
               <span className="tabular-nums" style={{ color: openStory.colour }}>
                 {openStory.number}
               </span>{' '}
-              {openStory.label}
+              {storyFlagPhrase(openStory.label)}
             </p>
-            {openStory.expected ? (
-              <p className="mt-1">
-                <ExpectedBadge />
-              </p>
+            <p className="mt-2 text-[11px] font-semibold text-ink">What happened</p>
+            <p className="mt-0.5 leading-snug">{reading?.happened || openStory.label}</p>
+            {reading?.why ? (
+              <>
+                <p className="mt-2 text-[11px] font-semibold text-ink">Why the price moved</p>
+                <p className="mt-0.5 whitespace-pre-line leading-snug">{reading.why}</p>
+              </>
             ) : null}
-            <p className="mt-1 text-muted">{openStory.classLabel}</p>
-            <p className="mt-1 font-mono tabular-nums text-muted">{formatEasternClock(openStory.timeMs)}</p>
+            {reading?.takeaway ? (
+              <>
+                <p className="mt-2 text-[11px] font-semibold text-ink">What it means</p>
+                <p className="mt-0.5 leading-snug">{reading.takeaway}</p>
+              </>
+            ) : null}
+            <details className="mt-2">
+              <summary className="min-h-11 cursor-pointer text-[11px] font-medium text-ink">Details</summary>
+              {openStory.expected ? (
+                <p className="mt-1">
+                  <ExpectedBadge />
+                </p>
+              ) : null}
+              <p className="mt-1 text-muted">{openStory.classLabel}</p>
+              <p className="mt-1 font-mono tabular-nums text-muted">{formatEasternClock(openStory.timeMs)}</p>
+              <p className="mt-1 font-mono text-muted">{openStory.eventId}</p>
+              {reading?.createdByName ? (
+                <p className="mt-1 text-muted">Created by {reading.createdByName}</p>
+              ) : null}
+              {reading?.verifierName ? (
+                <p className="mt-1 text-muted">
+                  Checked by {reading.verifierName}
+                  {reading.verifiedAtEt ? ` · ${reading.verifiedAtEt}` : ''}
+                </p>
+              ) : null}
+            </details>
             <button
               type="button"
               className="mt-2 min-h-11 rounded-md border border-line bg-raised px-3 text-[11px] text-ink"
@@ -2279,6 +2313,18 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       ) : groupMode ? (
         <p className="px-4 pt-2 text-[11px] text-muted" data-testid="price-chart-tap-hint">
           Tap the chart to read each series at that time.
+        </p>
+      ) : null}
+
+      {chartLineCaption({
+        flags: storyFlags.length > 0,
+        windowLines: Boolean(eventWindow && Number.isFinite(eventWindow.startMs)),
+      }) ? (
+        <p className="px-4 pt-2 text-[11px] text-muted" data-testid="price-chart-line-caption">
+          {chartLineCaption({
+            flags: storyFlags.length > 0,
+            windowLines: Boolean(eventWindow && Number.isFinite(eventWindow.startMs)),
+          })}
         </p>
       ) : null}
 

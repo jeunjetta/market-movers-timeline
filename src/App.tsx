@@ -1178,6 +1178,7 @@ export default function App() {
                     clockMs={clockMs}
                     chartTicker={chartTicker}
                     ledUpToEvents={ledUpTo}
+                    eventGroups={dataset.eventGroups ?? []}
                     selectedEntityName={selectedEntityName}
                     selectedDate={selectedDate}
                     allEvents={dataset.events}
@@ -1266,6 +1267,7 @@ export default function App() {
                     clockMs={clockMs}
                     chartTicker={chartTicker}
                     ledUpToEvents={ledUpTo}
+                    eventGroups={dataset.eventGroups ?? []}
                     selectedEntityName={selectedEntityName}
                     selectedDate={selectedDate}
                     allEvents={dataset.events}
@@ -1322,6 +1324,7 @@ export default function App() {
                     clockMs={clockMs}
                     chartTicker={chartTicker}
                     ledUpToEvents={ledUpTo}
+                    eventGroups={dataset.eventGroups ?? []}
                     selectedEntityName={selectedEntityName}
                     selectedDate={selectedDate}
                     allEvents={dataset.events}
@@ -1375,6 +1378,7 @@ export default function App() {
                     clockMs={clockMs}
                     chartTicker={chartTicker}
                     ledUpToEvents={ledUpTo}
+                    eventGroups={dataset.eventGroups ?? []}
                     selectedEntityName={selectedEntityName}
                     selectedDate={selectedDate}
                     allEvents={dataset.events}

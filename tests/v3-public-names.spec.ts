@@ -142,15 +142,18 @@ test('v3 UI shows public names and never emails or ids', async ({ page }) => {
 
     await page.goto(`${base}/?event=m-human`);
     await expect(page.getByRole('heading', { name: 'Human headline' })).toBeVisible();
+    await page.getByTestId('event-details').locator('summary').click();
     await expect(page.getByTestId('event-created-by')).toContainText('Karin');
 
     await page.getByRole('button', { name: 'Ledger' }).click();
     await page.getByText('Bot headline').first().click();
     const panel = page.locator('aside').filter({ has: page.getByRole('heading', { name: 'Bot headline' }) });
+    await panel.getByTestId('event-details').getByText('Details', { exact: true }).click();
     await expect(panel.getByTestId('event-created-by')).toContainText('Market Hound');
     await expect(panel.getByTestId('event-latest-verification')).toContainText('Karin');
-    await expect(panel.getByTestId('event-latest-verification')).toContainText('confirmed');
-    await expect(panel.getByTestId('event-latest-verification')).toContainText('confidence 90');
+    await expect(panel.getByTestId('event-latest-verification')).toContainText('Checked and confirmed');
+    await expect(panel.getByTestId('event-latest-verification')).toContainText('very sure');
+    await expect(panel.getByTestId('event-latest-verification')).not.toContainText('confidence 90');
     await expect(panel.getByTestId('event-latest-verification')).toContainText(/(?:EST|EDT)/);
 
     await expect(panel.getByTestId('event-verification-history')).toBeHidden();
@@ -159,17 +162,19 @@ test('v3 UI shows public names and never emails or ids', async ({ page }) => {
     await page.keyboard.press('Enter');
     await expect(panel.getByTestId('event-verification-history')).toBeVisible();
     await expect(panel.getByTestId('event-verification-history')).toContainText('Market Hound');
-    await expect(panel.getByTestId('event-verification-history')).toContainText('pending');
-    await expect(panel.getByTestId('event-verification-history')).toContainText('confidence 40');
-    await expect(panel.getByTestId('event-verification-history')).not.toContainText('confidence 90');
+    await expect(panel.getByTestId('event-verification-history')).toContainText('Check still open');
+    await expect(panel.getByTestId('event-verification-history')).toContainText('not very sure');
+    await expect(panel.getByTestId('event-verification-history')).not.toContainText('Checked and confirmed');
 
     await page.getByText('Human headline').first().click();
     const human = page.locator('aside').filter({ has: page.getByRole('heading', { name: 'Human headline' }) });
+    await human.getByTestId('event-details').getByText('Details', { exact: true }).click();
     await expect(human.getByTestId('event-created-by')).toContainText('Karin');
     await expect(human.getByTestId('event-latest-verification')).toContainText('Karin');
 
     await page.getByText('Mail headline').first().click();
     const mail = page.locator('aside').filter({ has: page.getByRole('heading', { name: 'Mail headline' }) });
+    await mail.getByTestId('event-details').getByText('Details', { exact: true }).click();
     await expect(mail.getByTestId('event-created-by')).toContainText('Unknown');
     await expect(mail.getByTestId('event-latest-verification')).toContainText('Unknown');
 

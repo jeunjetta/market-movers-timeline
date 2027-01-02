@@ -132,6 +132,7 @@ test('public API and page payloads strip emails and keep display names', async (
 
     await page.goto(`${base}/?event=m-human`);
     await expect(page.getByRole('heading', { name: 'Human headline' })).toBeVisible();
+    await page.getByTestId('event-details').locator('summary').click();
     await expect(page.getByTestId('event-created-by')).toContainText('Karin');
     const html = await page.content();
     expect(containsPublicEmail(html)).toBe(false);

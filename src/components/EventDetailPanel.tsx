@@ -34,6 +34,7 @@ import {
 } from '../lib/graph-analytics';
 import { formatSydneyClock } from '../lib/time-format';
 import { moverLongText, moverShortText, moverShortTooltip } from '../lib/mover-text';
+import { confidenceWords, storyLinkedMovers, storyReading } from '../lib/story-reading';
 import { showsExpectedBadge } from '../lib/v3-dataset-map';
 import { chartCatalystMove } from '../lib/chart-catalyst';
 import { LedUpToList } from './LedUpToList';
@@ -82,12 +83,28 @@ export interface EventDetailPanelProps {
   chartTicker?: string;
   /** Earlier causes of the selected event (#176). */
   ledUpToEvents?: readonly MarketEventNode[];
+  /** Live groups, used to keep the story why-line on the smallest group. */
+  eventGroups?: readonly { memberIds: readonly string[] }[];
 }
 
 function formatVerificationTime(check: EventVerificationCheck, timezone: DisplayTimezone): string {
   if (timezone === 'AEDT') return formatSydneyClock(check.verifiedAtMs);
   if (timezone === 'UTC') return check.verifiedAt;
   return check.displayTimeEt;
+}
+
+function storyClassWords(conclusion: EventVerificationCheck['conclusion']): string {
+  if (conclusion === 'confirmed') return 'Checked and confirmed';
+  if (conclusion === 'refuted') return 'Checked and not supported';
+  if (conclusion === 'inconclusive') return 'Checked, still unclear';
+  if (conclusion === 'pending') return 'Check still open';
+  return 'Not checked yet';
+}
+
+function bounceWords(bounce: 'yes' | 'partial' | 'no'): string {
+  if (bounce === 'yes') return 'price came back';
+  if (bounce === 'partial') return 'price partly came back';
+  return 'price did not come back';
 }
 
 function VerificationCheckLine({
@@ -101,9 +118,13 @@ function VerificationCheckLine({
     <p className="text-xs text-ink leading-relaxed">
       <span className="font-semibold text-ink">{check.verifierName}</span>
       {', '}
-      <span className="capitalize">{check.conclusion}</span>
-      {', '}
-      <span className="font-mono tabular-nums">confidence {check.confidence}</span>
+      <span>{storyClassWords(check.conclusion)}</span>
+      {confidenceWords(check.confidence) ? (
+        <>
+          {', '}
+          <span>{confidenceWords(check.confidence)}</span>
+        </>
+      ) : null}
       {', '}
       <span className="font-mono tabular-nums text-muted">{formatVerificationTime(check, timezone)}</span>
       {check.shortText ? (
@@ -192,6 +213,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
   clockMs,
   chartTicker = 'BTC-USD',
   ledUpToEvents = [],
+  eventGroups = [],
 }) => {
   const [mountedClockMs] = useState(() => Date.now());
   const pageClockMs = clockMs ?? mountedClockMs;
@@ -328,7 +350,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
                   })()}
                   <div>
                     <span className="block text-[10px] text-muted mb-1">
-                      ±4d Coinbase BTC trajectory
+                      BTC price, 4 days before and after
                     </span>
                     <MiniWindowSparkline
                       prices={prices}
@@ -641,6 +663,11 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
   const selectedMove = chartCatalystMove(selectedEvent, chartTicker, edges, allEvents);
   const openedTitle = moverShortText(selectedEvent);
   const openedLong = moverLongText(selectedEvent);
+  const reading = storyReading({
+    event: selectedEvent,
+    linked: storyLinkedMovers(selectedEvent.id, ledUpToEvents, eventGroups),
+    nowMs: pageClockMs ?? selectedEvent.timestampMs,
+  });
   const isCompared = compareEventIds.includes(selectedEvent.id);
   const incoming = edges.filter((e) => e.target === selectedEvent.id && eventMap.has(e.source));
   const outgoing = edges.filter((e) => e.source === selectedEvent.id && eventMap.has(e.target));
@@ -673,30 +700,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
     <aside className="bg-surface border border-line rounded-xl overflow-hidden flex flex-col">
       {/* Event Header */}
       <div className="px-4 py-3.5 border-b border-line bg-inset">
-        <div className="flex items-center justify-between gap-2 text-[11px] text-muted mb-1.5">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span
-              className="w-2 h-2 rounded-full shrink-0"
-              style={{ backgroundColor: cat.color }}
-            />
-            <span className="font-semibold text-ink">
-              {cat.label}
-            </span>
-            <span aria-hidden="true">·</span>
-            <span className="capitalize">{selectedEvent.confidence}</span>
-            {selectedEvent.status !== 'occurred' && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono uppercase text-[10px] font-semibold text-link">
-                  {selectedEvent.status}
-                </span>
-              </>
-            )}
-            {selectedEvent.isCommentary && <CommentaryBadge />}
-            {showsExpectedBadge(selectedEvent.isForecast, selectedEvent.timestampMs, pageClockMs) && (
-              <ExpectedBadge />
-            )}
-          </div>
+        <div className="flex items-center justify-end gap-2 text-[11px] text-muted mb-1.5">
           <button
             type="button"
             onClick={() => onToggleCompare(selectedEvent.id)}
@@ -727,6 +731,22 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
       </div>
 
       <div className="p-4 space-y-4 overflow-y-auto max-h-[680px]">
+        <div data-testid="event-story-reading">
+          <h3 className="text-[11px] font-semibold text-ink">What happened</h3>
+          <p className="mt-0.5 text-xs text-ink leading-relaxed">{reading.happened}</p>
+          {reading.why ? (
+            <>
+              <h3 className="mt-2 text-[11px] font-semibold text-ink">Why the price moved</h3>
+              <p className="mt-0.5 whitespace-pre-line text-xs text-ink leading-relaxed">{reading.why}</p>
+            </>
+          ) : null}
+          {reading.takeaway ? (
+            <>
+              <h3 className="mt-2 text-[11px] font-semibold text-ink">What it means</h3>
+              <p className="mt-0.5 text-xs text-ink leading-relaxed">{reading.takeaway}</p>
+            </>
+          ) : null}
+        </div>
         <LedUpToList events={ledUpToEvents} timezone={timezone} onSelectEvent={onSelectEvent} />
         {/* Market Reaction Snapshot: price and 24h change only for the charted asset. */}
         {selectedMove ? (
@@ -784,10 +804,10 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
         <div className="flex items-center justify-between gap-2 px-1">
           <div>
             <span className="block text-[11px] font-semibold text-ink">
-              ±4d BTC Reaction Curve
+              BTC price, 4 days before and after
             </span>
             <span className="block text-[10.5px] text-muted">
-              Coinbase spot centered at event
+              Coinbase BTC spot around this event
             </span>
           </div>
           <MiniWindowSparkline
@@ -798,12 +818,12 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
         </div>
 
         {/* Full Spreadsheet Description */}
-        {(openedLong !== openedTitle || selectedEvent.confidenceNote) && (
+        {((openedLong !== openedTitle && reading.happened !== openedLong) || selectedEvent.confidenceNote) && (
         <div>
           <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted mb-1">
             Event Details
           </h3>
-          {openedLong !== openedTitle && (
+          {openedLong !== openedTitle && reading.happened !== openedLong && (
             <p className="text-xs text-ink leading-relaxed">{openedLong}</p>
           )}
           {selectedEvent.confidenceNote && (
@@ -814,8 +834,37 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
         </div>
         )}
 
+        <details className="min-w-0" data-testid="event-details">
+          <summary className="min-h-11 cursor-pointer text-xs font-medium text-ink">Details</summary>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
+            <span
+              className="w-2 h-2 rounded-full shrink-0"
+              style={{ backgroundColor: cat.color }}
+            />
+            <span className="font-semibold text-ink">{cat.label}</span>
+            <span aria-hidden="true">·</span>
+            <span className="capitalize">{selectedEvent.confidence}</span>
+            {selectedEvent.status !== 'occurred' && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono uppercase text-[10px] font-semibold text-link">
+                  {selectedEvent.status}
+                </span>
+              </>
+            )}
+            {selectedEvent.isCommentary && <CommentaryBadge />}
+            {showsExpectedBadge(selectedEvent.isForecast, selectedEvent.timestampMs, pageClockMs) && (
+              <ExpectedBadge />
+            )}
+          </div>
+          <p className="mt-1 font-mono text-[11px] text-muted">{selectedEvent.id}</p>
+          {selectedEvent.severity !== 'unknown' && (
+            <p className="mt-1 text-[11px] font-semibold uppercase tracking-wider text-link">
+              Impact {selectedEvent.severity}
+            </p>
+          )}
         {typeof selectedEvent.createdByName === 'string' && (
-          <section aria-labelledby="event-attribution-heading" className="min-w-0">
+          <section aria-labelledby="event-attribution-heading" className="mt-2 min-w-0">
             <h3
               id="event-attribution-heading"
               className="text-[11px] font-semibold uppercase tracking-wider text-muted mb-1.5"
@@ -852,6 +901,10 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
             )}
           </section>
         )}
+        {onSubmitComment && (
+          <EventCommentForm eventId={selectedEvent.id} onSubmitComment={onSubmitComment} />
+        )}
+        </details>
 
         {(selectedEvent.perceivedImpactPathway ||
           selectedEvent.whoBenefits ||
@@ -860,7 +913,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
             {selectedEvent.perceivedImpactPathway && (
               <div>
                 <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink mb-1">
-                  Perceived impact pathway
+                  Why it mattered
                 </h3>
                 <p className="text-xs text-ink leading-relaxed">{selectedEvent.perceivedImpactPathway}</p>
               </div>
@@ -880,11 +933,6 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
             )}
           </div>
         )}
-        {selectedEvent.severity !== 'unknown' && (
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-link">
-            Impact {selectedEvent.severity}
-          </p>
-        )}
         {(selectedEvent.priceMoves ?? []).some((move) => move.priceDeltaPct !== null || move.bounceBack) && (
           <div>
             <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted mb-1.5">
@@ -897,7 +945,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
                   <li key={move.id}>
                     {move.ticker}
                     {move.priceDeltaPct === null ? '' : ` ${formatPct(move.priceDeltaPct)}`}
-                    {move.bounceBack ? ` · bounce ${move.bounceBack}` : ''}
+                    {move.bounceBack ? ` · ${bounceWords(move.bounceBack)}` : ''}
                   </li>
                 ))}
             </ul>
@@ -905,6 +953,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
         )}
 
         {/* Clickable Entities / Players (Pivot directly into Entity Network!) */}
+        {selectedEvent.entities.length > 0 ? (
         <div>
           <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted mb-1.5">
             Players, People & Organisations
@@ -938,8 +987,10 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
             })}
           </div>
         </div>
+        ) : null}
 
         {/* Causal Sequence Links */}
+        {incoming.length + outgoing.length > 0 || relevantDiscovered.length > 0 || canMutate ? (
         <div className="space-y-2.5 pt-2 border-t border-line">
           <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted">
             Causal Event Chain ({incoming.length + outgoing.length})
@@ -1146,6 +1197,7 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
           </form>
           )}
         </div>
+        ) : null}
 
         {/* Sources & Actions */}
         {selectedEvent.sources.length > 0 && (
@@ -1173,10 +1225,6 @@ export const EventDetailPanel: React.FC<EventDetailPanelProps> = ({
               ))}
             </ul>
           </div>
-        )}
-
-        {onSubmitComment && (
-          <EventCommentForm eventId={selectedEvent.id} onSubmitComment={onSubmitComment} />
         )}
 
         {canMutate && selectedEvent.addedBy !== 'sheet' && (

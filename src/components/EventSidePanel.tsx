@@ -144,7 +144,7 @@ export const EventSidePanel: React.FC<EventSidePanelProps> = ({
 
   useEffect(() => {
     selectedRowRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [selectedEventId, revealEventId, openGroupIds]);
+  }, [selectedEventId, selectedDay, selectedGroupId, revealEventId, openGroupIds]);
 
   const beginResize = (clientX: number, clientY: number) => {
     const current = sizeRef.current;
@@ -228,6 +228,11 @@ export const EventSidePanel: React.FC<EventSidePanelProps> = ({
           {sections.map((section) => (
             <section key={section.day} data-testid="event-panel-day" data-day={section.day}>
               <button
+                ref={
+                  selectedDay === section.day && !selectedGroupId && !selectedEventId
+                    ? selectedRowRef
+                    : undefined
+                }
                 type="button"
                 data-testid="event-panel-day-header"
                 data-day={section.day}
@@ -276,6 +281,11 @@ export const EventSidePanel: React.FC<EventSidePanelProps> = ({
                             />
                           </button>
                           <button
+                            ref={
+                              selectedGroupId === item.groupId && !selectedEventId
+                                ? selectedRowRef
+                                : undefined
+                            }
                             type="button"
                             data-testid="event-panel-group-header"
                             aria-selected={selectedGroupId === item.groupId}

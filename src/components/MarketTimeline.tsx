@@ -57,7 +57,6 @@ import { btcOverlayToggleVisible } from '../lib/chart-event-ticker';
 import { EventSidePanel } from './EventSidePanel';
 import { LedUpToList } from './LedUpToList';
 import { groupChartTickers, groupTickersForChart, tickersForEvents } from '../lib/chart-group-tickers';
-import { windowCoveringEvents } from '../lib/event-panel-list';
 import { storyFlags } from '../lib/chart-story-flags';
 import { storyLinkedMovers, storyReading, type StoryPanelReading } from '../lib/story-reading';
 import type { EventGroupMembership } from '../types/market-graph';
@@ -529,25 +528,11 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
 
   const listVisibleEvents = useMemo(() => {
     if (searchQuery.trim()) return [...panelEvents];
-    if (selectedGroupId) {
-      const group = eventGroups.find((item) => item.id === selectedGroupId);
-      const memberIds = new Set(group?.memberIds ?? []);
-      return panelEvents.filter((event) => memberIds.has(event.id));
-    }
-    if (selectedDate) {
-      const dayIds = new Set(
-        panelEvents.filter((event) => eventEasternDate(event) === selectedDate).map((event) => event.id)
-      );
-      for (const group of eventGroups) {
-        if (group.memberIds.some((id) => dayIds.has(id))) {
-          for (const id of group.memberIds) dayIds.add(id);
-        }
-      }
-      return panelEvents.filter((event) => dayIds.has(event.id));
-    }
     const windowed = panelEvents.filter(
       (event) => event.timestampMs >= minMs && event.timestampMs <= maxMs
     );
+    // A date or group selection highlights the row. Every date already in the
+    // chart window stays in the list so another date can be picked directly.
     if (!selectedEventId) return windowed;
     const selectedGroup = eventGroups.find(
       (group) => group.memberIds.includes(selectedEventId) && group.memberIds.length >= 2
@@ -556,16 +541,7 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
     const keep = new Set(windowed.map((event) => event.id));
     for (const id of selectedGroup.memberIds) keep.add(id);
     return panelEvents.filter((event) => keep.has(event.id));
-  }, [
-    panelEvents,
-    searchQuery,
-    minMs,
-    maxMs,
-    selectedDate,
-    selectedGroupId,
-    selectedEventId,
-    eventGroups,
-  ]);
+  }, [panelEvents, searchQuery, minMs, maxMs, selectedEventId, eventGroups]);
 
   const eventsByDay = useMemo(() => {
     const map = new Map<string, MarketEventNode[]>();
@@ -808,17 +784,11 @@ export const MarketTimeline: React.FC<MarketTimelineProps> = ({
               onSelectEvent(id);
               setFlashEventId(id);
             }}
-            onSelectDay={(day, eventIds) => {
+            onSelectDay={(day) => {
               onSelectDate?.(day);
-              const picked = listVisibleEvents.filter((event) => eventIds.includes(event.id));
-              const next = windowCoveringEvents(picked);
-              if (next) setCustomWindow(next);
             }}
-            onSelectGroup={(groupId, eventIds) => {
+            onSelectGroup={(groupId) => {
               onSelectGroup?.(groupId);
-              const picked = listVisibleEvents.filter((event) => eventIds.includes(event.id));
-              const next = windowCoveringEvents(picked);
-              if (next) setCustomWindow(next);
             }}
             revealEventId={revealEventId}
           />

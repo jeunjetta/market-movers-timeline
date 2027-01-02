@@ -46,11 +46,15 @@ test('a date selects the day, and the group arrow only expands the list', async 
   const day = panel.locator(`[data-testid="event-panel-day-header"][data-day="${dayKey}"]`);
   await expect(day).toBeVisible();
 
+  const daysBefore = await panel.getByTestId('event-panel-day-header').count();
+  expect(daysBefore).toBeGreaterThan(1);
   await day.click();
   await expect(day).toHaveAttribute('aria-selected', 'true');
   await expect(page).not.toHaveURL(/[?&]event=/);
   await expect(page.getByText('recorded on this US Eastern date')).toBeVisible();
   await expect(group).toBeVisible();
+  await expect(panel.getByTestId('event-panel-day-header')).toHaveCount(daysBefore);
+  await expect(day).toBeInViewport();
   const urlBeforeArrow = page.url();
   await expect(group.getByTestId('event-panel-row')).toHaveCount(0);
   await group.getByTestId('event-panel-group-arrow').click();
@@ -72,6 +76,8 @@ test('a date selects the day, and the group arrow only expands the list', async 
   await expect(group.getByTestId('event-panel-group-header')).toHaveAttribute('aria-selected', 'true');
   await expect(day).toHaveAttribute('aria-selected', 'false');
   await expect(page.getByText('2 events in this group')).toBeVisible();
+  await expect(panel.getByTestId('event-panel-day-header')).toHaveCount(daysBefore);
+  await expect(group.getByTestId('event-panel-group-header')).toBeInViewport();
 
   await child.click();
   await expect(child).toHaveAttribute('aria-selected', 'true');
